@@ -1,5 +1,11 @@
 # 全项目评估、精简、三版本与 UI 重设计：任务清单（2026-10-24）
 
+## 2026-11-29 · beta.69 Full 同存储模式升级演练
+
+演练提交 `96b5be4a`。复用 beta.67 与 beta.69 Full 的 Actions 原包。在 GitHub Actions 的 containerd overlayfs 与 cgroup v2 上，验证了镜像证明、同卷升级、5 条配置全量保留、SQLite 完整性与外键、停服备份以及 WAL 备份。最终 2 条合成账务合计 46 单位，预检后新增的一条在原库、停服备份和新版库中各出现一次。模拟锁冲突、库损坏、外键异常和账务不符时，候选保持未启动。
+
+首轮遗漏原包契约内的固定 Bun 测试镜像。次轮已核对两包身份，但用固定三项选项代替了旧库完整基线。演练工具改为严格比较完整镜像清单和完整原库选项，产品代码、归档及账务断言未改。生产切换待确认。[演练与摘要](https://github.com/ForceMind/MyAPI/actions/runs/46285814061) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/46285814061/artifacts/15319712545) · [完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/46285814152) · [身份和最小切换方案](handoff/README.md#2026-11-29--beta69-full-同存储模式升级演练通过)
+
 ## 2026-11-27 · beta.69 源码验收收口
 
 `0.2.0-beta.69` 应用源码定稿于 `dev` 上的 `72477e1164a90f5443c17707a94180c830d89f3f`，已完成三项独立后端修复并通过各自完整非浏览器 CI（均未执行浏览器、未发送真实模型请求、未合 `main`、未发布、未动生产）：

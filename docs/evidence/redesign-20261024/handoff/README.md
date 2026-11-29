@@ -2,6 +2,23 @@
 
 ## 零、最新交接状态（优先于下文历史阶段描述）
 
+### 2026-11-29 · beta.69 Full 同存储模式升级演练通过
+
+应用改动定稿于 `72477e1164a90f5443c17707a94180c830d89f3f`，Full 原包由 `93e3ee1f1f04e97ca05eea956a9eef2273c07985` 构建，两提交仅相差交接文档。复用 [Actions 原包 15266091479](https://github.com/ForceMind/MyAPI/actions/runs/46150815366/artifacts/15266091479)，原包到期时间为 2026-12-05 13:44:50 UTC。切换候选身份以演练报告为准：
+
+| 核验项 | SHA-256 |
+| --- | --- |
+| ZIP | `241602f09f5a30f3314b130b57c1aa0a2dc2a025cd083a22f9b05c5cde2b2c9a` |
+| 包内清单 | `7d62a1bd3e6fbb5524d46b25abdb4eec26cd3016d343c2c46f4bb0fa3dcf377c` |
+| TAR | `39e8a47ff7fe8a21a6c868cab34e53d88e9080464a481877f4907925c675df89` |
+| Buildx OCI 清单 | `149a58336332ab9d08f443d90526bdec25c63617869f5340368fc3afe5cc34a5` |
+| TAR OCI 清单 / containerd 加载后的镜像 ID | `6b58ae7336c2d64edb02de1a54a069513b142b89eb6db932a55f452d3a74c613` |
+| 镜像配置 | `51bba586c98a33eeac4e90a1bf826b0c1a4b2df6f8236b4e248f0b11db826b5d` |
+
+[升级演练](https://github.com/ForceMind/MyAPI/actions/runs/46285814061)在 Docker 29.4.2 的 `overlayfs / io.containerd.snapshotter.v1`、cgroup v2 上核对两个原包和各自的五层。beta.67 停止后校验原库并读回独立备份，再在同一卷启动 beta.69。5 条配置全量一致，预检后新增的 29 单位合成账务在原库、停服备份和新版库中各出现一次。最终 2 条、合计 46 单位。验证了 WAL 中未写回主文件的记录可备份。锁冲突、完整性、外键和账务不符均阻止候选启动。合成停服到健康为 1.305 秒，实际生产窗口需现场评估。常规 CI 12 项通过，10 项按条件跳过。[JSON 报告](https://github.com/ForceMind/MyAPI/actions/runs/46285814061/artifacts/15319712545) · [完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/46285814152)
+
+生产待维护者明确确认。先以只读方式重新核实现网版本、存储模式、数据卷、现有配置和开关，并核对原包、已加载镜像和未启动候选的身份。排空并确认旧服务退出和无其他写入者后，用最新 SQLite 做完整性、外键、账务和独立备份核对。全部通过才用原配置与原数据卷启动，回读健康、版本和切换基线账务。任一门禁失败即停止。保留原容器、镜像和备份。出现新写入或状态不明时冻结自动回切，禁止旧快照回灌或重放请求。演练未触及生产，全程未运行浏览器或调用真实模型。
+
 ### 2026-11-27 · beta.69 源码验收收口（SSE 错误帧、SQLite 并发锁与只读诊断 API）
 
 `0.2.0-beta.69` 应用源码定稿为 `72477e1164a90f5443c17707a94180c830d89f3f`（五处版本文件 `VERSION`、`package.json`、`docker-compose.yml`、`deploy/docker-compose.yml`、`deploy/.env.example` 均为 `0.2.0-beta.69`），包含三项已分别通过完整非浏览器 CI 的后端改动：
