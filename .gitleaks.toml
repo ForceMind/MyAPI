@@ -1,0 +1,53 @@
+title = "MyAPI gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Historical qualification evidence logs and manifests excluded from npm distribution"
+paths = [
+  '''^docs/evidence/''',
+]
+
+[[allowlists]]
+description = "Test fixtures and synthetic qualification scripts"
+paths = [
+  '''_test\.go$''',
+  '''\.test\.(mjs|ts|tsx)$''',
+  '''^tools/cache-compat-compare/fixtures\.json$''',
+  '''^tools/desktop/check\.mjs$''',
+  '''^tools/operations/docker-qualification\.mjs$''',
+  '''^tools/runtime/native-install-qualification\.mjs$''',
+  '''^web/scripts/report-i18n\.mjs$''',
+]
+
+[[allowlists]]
+description = "CI workflow tags, build IDs, and disposable test environment values"
+paths = [
+  '''^\.github/workflows/(cache-compat-compare|ci|docker-smoke|operations-smoke)\.yml$''',
+]
+
+[[allowlists]]
+description = "Documentation referencing local build image tags"
+paths = [
+  '''^docs/(COMPLETION_AUDIT|MYAPI_MASTER_PLAN|UPGRADE_REHEARSAL)\.md$''',
+]
+
+[[allowlists]]
+description = "Verified non-secret string literals and masking examples in Go source"
+condition = "AND"
+paths = [
+  '''^controller/token_(credential_rotation|maintenance|model_limits)\.go$''',
+  '''^middleware/auth\.go$''',
+  '''^relay/channel/task/jimeng/adaptor\.go$''',
+  '''^relay/channel/vertex/service_account\.go$''',
+  '''^relaykit/relayconvert/kitutil/mask\.go$''',
+]
+regexTarget = "line"
+regexes = [
+  '''"(credential_rotation_unknown|token_maintenance_unknown|token_maintenance_denied|token_model_limits_denied)"''',
+  '''c\.Header\("Auth-Version",''',
+  '''("req_key":|r\.ReqKey\s*={1,2})''',
+  '''ReplaceAll\(privateKeyPEM,''',
+  '''api_key:.*->\s*"api_key:\*\*\*"''',
+]
