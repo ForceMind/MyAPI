@@ -19,6 +19,8 @@ import rehearse_beta67_sqlite_cutover as cutover
 
 OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 PLATFORM = "linux/amd64"
+BUN_FIXTURE = "oven/bun:1@sha256:0733e50325078969732ebe3b15ce4c4be5082f18c4ac1a0f0ca4839c2e4e42a7"
+BUN_CONFIG = "sha256:d62d32ae5b2f0f1530043a409f2891dbe71ba133d4b0b690cfcbda8f5ec3657f"
 SQLITE_ENV = "SQLITE_PATH=/data/my-api.db"
 OPTIONS = {
     "SystemName": "MyAPI cutover fixture",
@@ -121,7 +123,11 @@ def verify_image(root, bundle):
             "edition": "full", "personal": "0", "platform": PLATFORM,
         }
         assert all(manifest[key] == value for key, value in expected.items()), "Bundle provenance mismatch"
-        assert manifest["images"] == [{"role": "app", "tag": bundle.tag, "id": bundle.config, "registryRef": None}]
+        assert manifest["images"] == [
+            {"role": "app", "tag": bundle.tag, "id": bundle.config, "registryRef": None},
+            {"role": "bun", "tag": f"myapi-smoke-fixture:bun-full-{bundle.run}-1",
+             "id": BUN_CONFIG, "registryRef": BUN_FIXTURE},
+        ], "Full non-personal bundle image inventory differs"
         tar_info = manifest["tar"]
         assert tar_info["file"] == "images.tar"
         assert 0 < zipped.getinfo("images.tar").file_size == tar_info["bytes"] <= 8 * 1024**3
