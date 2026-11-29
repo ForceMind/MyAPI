@@ -225,11 +225,15 @@ def create_container(image, data, session_secret):
         cutover.docker("container", "rm", "--force", instance)
 
 
-def check_database(path, expected):
+def check_database(path, expected, expected_options=None):
     assert cutover.accounting_snapshot(path) == expected, "Accounting differs from the fixture baseline"
     with cutover.read_database(path) as connection:
         assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "SQLite integrity check failed"
-        assert dict(connection.execute("SELECT key, value FROM options")) == OPTIONS, "Persisted options differ"
+        options = dict(connection.execute("SELECT key, value FROM options"))
+        assert all(options.get(key) == value for key, value in OPTIONS.items()), "Fixture options differ"
+        if expected_options is not None:
+            assert options == expected_options, "Persisted options differ from the beta.67 snapshot"
+        return options
 
 
 def check_runtime_options(instance, image):
@@ -240,7 +244,7 @@ def check_runtime_options(instance, image):
     assert all(status["data"][key] == value for key, value in STATUS_OPTIONS.items()), "Runtime options differ"
 
 
-def check_wal_backup(path, backup, expected):
+def check_wal_backup(path, backup, expected, expected_options):
     with contextlib.closing(sqlite3.connect(path)) as writer:
         assert writer.execute("PRAGMA journal_mode").fetchone() == ("wal",), "Candidate did not enable WAL"
         writer.execute("PRAGMA wal_autocheckpoint=0")
@@ -251,7 +255,7 @@ def check_wal_backup(path, backup, expected):
         cutover.create_backup(path, backup)
         with cutover.read_database(backup) as isolated:
             assert isolated.execute("SELECT value FROM rehearsal_btree").fetchone() == ("wal-only marker",)
-        check_database(backup, expected)
+        check_database(backup, expected, expected_options)
 
 
 def rehearse(root, old_image, new_image):
@@ -277,7 +281,7 @@ def rehearse(root, old_image, new_image):
         cutover.start_and_read_status(old, "0.2.0-beta.67")
         check_runtime_options(old, old_id)
         cutover.assert_unstarted(candidate)
-        check_database(path, cutover.expected_accounting(False))
+        expected_options = check_database(path, cutover.expected_accounting(False))
         cutover.record_charge(path, ids, cutover.LATE_CHARGE, 29)
         stop_started = time.monotonic()
         cutover.docker("stop", "--time", "30", old)
@@ -285,15 +289,15 @@ def rehearse(root, old_image, new_image):
         assert old_state["Status"] == "exited" and old_state["ExitCode"] == 0, "Old service did not exit cleanly"
         cutover.assert_unstarted(candidate)
         cutover.pass_cutover_gate(path, backup, expected)
-        check_database(path, expected)
-        check_database(backup, expected)
+        check_database(path, expected, expected_options)
+        check_database(backup, expected, expected_options)
         start_allowed = time.monotonic()
         cutover.start_and_read_status(candidate, "0.2.0-beta.69")
         healthy = time.monotonic()
         check_runtime_options(candidate, new_id)
         assert not cutover.docker_state(old)["Running"]
-        check_database(path, expected)
-        check_wal_backup(path, root / "candidate-wal-backup.db", expected)
+        check_database(path, expected, expected_options)
+        check_wal_backup(path, root / "candidate-wal-backup.db", expected, expected_options)
 
     rejected = []
     for reason in ("database_locked", "integrity", "foreign_keys", "accounting"):
@@ -324,7 +328,7 @@ def rehearse(root, old_image, new_image):
 
     return {
         "runtime": "0.2.0-beta.69 Full", "snapshot": "synthetic", "network": "none", "sqlite_journal_mode": "wal",
-        "verified_options": STATUS_OPTIONS,
+        "verified_options": STATUS_OPTIONS, "preserved_option_rows": len(expected_options),
         "preserved_sqlite_path": "/data/my-api.db", "preserved_session_and_timezone_environment": True,
         "accounting": {"rows_before_precheck": 1, "rows_after_upgrade": expected["totals"][0],
                        "final_quota_total": expected["totals"][1],
