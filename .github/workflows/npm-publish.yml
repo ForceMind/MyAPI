@@ -143,6 +143,8 @@ jobs:
           node ./node_modules/vitest/vitest.mjs run
           bun run build
           VITE_SELF_USE_MINIMAL=true bun run build
+          git checkout -- src/routeTree.gen.ts
+          git status --porcelain=v1 --untracked-files=all
       - name: Build release container
         run: docker build --tag local/my-api:release-check-${{ github.sha }} .
       - name: Verify CLI, manifest, and package contents
