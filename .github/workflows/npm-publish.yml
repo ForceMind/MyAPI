@@ -154,4 +154,6 @@ jobs:
           node --version
           npm --version
       - name: Publish with provenance
+        env:
+          MYAPI_RELEASE_TAG: ${{ inputs.tag }}
         run: npm publish --access public --provenance --tag "${{ steps.dist-tag.outputs.tag }}"
