@@ -66,6 +66,17 @@ jobs:
                   raise cutover.GateFailure("database_in_use")
               assert check.returncode == 1 and not check.stderr.strip(), "Cannot verify SQLite file use"
 
+          @contextlib.contextmanager
+          def readonly_connection_after_transaction(path):
+              uri = path.as_uri() + "?mode=ro"
+              with contextlib.closing(sqlite3.connect(uri, uri=True)) as reader:
+                  with reader:
+                      reader.execute("PRAGMA query_only=ON")
+                      reader.execute("BEGIN")
+                      assert reader.execute("SELECT COUNT(*) FROM logs").fetchone()[0] > 0
+                  assert not reader.in_transaction
+                  yield
+
           root = Path(os.environ["RUNNER_TEMP"]).resolve() / "quota-window-cutover"
           candidate_bundle = Bundle(
               "quota-window", 15356856955, 15355964406, "46376223400",
@@ -122,6 +133,8 @@ jobs:
               cutover.pass_cutover_gate(db, backup, expected)
               check_database(db, expected, expected_options)
               check_database(backup, expected, expected_options)
+              require_unused_database(db)
+              require_unused_database(backup)
               cutover.start_and_read_status(new, version)
               stop_to_healthy = round(time.monotonic() - stop_started, 3)
               check_runtime_options(new, new_id)
@@ -130,7 +143,7 @@ jobs:
               check_wal_backup(db, root / "wal-backup.db", expected, expected_options)
 
           rejected = []
-          for reason in ("database_in_use", "integrity", "foreign_keys", "accounting"):
+          for reason in ("database_in_use", "unclosed_readonly_connection", "integrity", "foreign_keys", "accounting"):
               fixture = root / reason
               fixture.mkdir()
               rejected_db = fixture / db.name
@@ -141,7 +154,15 @@ jobs:
                       cutover.damage_btree(rejected_db)
                   elif reason == "foreign_keys":
                       cutover.violate_foreign_key(rejected_db)
-                  scope = cutover.exclusive_writer(rejected_db) if reason == "database_in_use" else contextlib.nullcontext()
+                  scope = contextlib.nullcontext()
+                  expected_failure = reason
+                  if reason == "database_in_use":
+                      scope = cutover.exclusive_writer(rejected_db)
+                  elif reason == "unclosed_readonly_connection":
+                      with contextlib.closing(sqlite3.connect(rejected_db)) as setup:
+                          assert setup.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+                      scope = readonly_connection_after_transaction(rejected_db)
+                      expected_failure = "database_in_use"
                   with scope:
                       try:
                           require_unused_database(rejected_db)
@@ -150,17 +171,27 @@ jobs:
                               cutover.expected_accounting(reason != "accounting"), timeout=1,
                           )
                       except cutover.GateFailure as error:
-                          assert str(error) == reason, (reason, str(error))
+                          assert str(error) == expected_failure, (reason, str(error))
                       else:
                           raise AssertionError(f"{reason} did not block the cutover")
                   cutover.assert_unstarted(new)
                   assert not rejected_backup.exists()
+                  if reason == "unclosed_readonly_connection":
+                      require_unused_database(rejected_db)
+                      cutover.pass_cutover_gate(rejected_db, rejected_backup, expected)
+                      check_database(rejected_db, expected, expected_options)
+                      check_database(rejected_backup, expected, expected_options)
+                      require_unused_database(rejected_db)
+                      require_unused_database(rejected_backup)
+                      cutover.assert_unstarted(new)
               rejected.append(reason)
 
           report = {
               "docker_engine": engine, "previous": previous, "candidate": candidate,
               "version": version, "edition": "full", "network": "none", "sqlite_journal_mode": "wal",
               "old_service_exited_before_backup": True, "sqlite_files_unused_at_cutover": True,
+              "unclosed_readonly_connection_blocked_after_transaction": True,
+              "sqlite_files_unused_after_backup_and_verification": True,
               "configuration_and_switches_preserved": len(expected_options),
               "integrity_and_foreign_keys_checked": ["original", "offline backup", "upgraded", "WAL backup"],
               "backup_includes_uncheckpointed_wal_write": True,
