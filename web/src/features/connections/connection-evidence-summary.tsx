@@ -13,7 +13,8 @@ import { formatWindowCountdown, windowName } from './connection-format'
 import { ConnectionEvidenceContext } from './connection-evidence-context'
 import { describeConnectionWindow, isHistoricalConnectionWindow, savedBalanceAmount } from './window-state'
 
-const subscriptionWindowDurations = [5 * 3600, 7 * 24 * 3600]
+const fiveHourWindowDuration = 5 * 3600
+const subscriptionWindowDurations = [fiveHourWindowDuration, 7 * 24 * 3600]
 
 type EvidenceRow =
   | { item: ChannelQuotaChangeItem; duration: number | undefined }
@@ -22,7 +23,7 @@ type EvidenceRow =
 function subscriptionWindowDuration(item: ChannelQuotaChangeItem): number | undefined {
   if (item.metric_type !== 'codex_rate_limit' || item.source === 'codex_relay_usage_limit') return
   if (item.window_seconds && item.window_seconds > 0) return item.window_seconds
-  if (item.window_type === 'five_hour' || item.window_type === '5h') return subscriptionWindowDurations[0]
+  if (item.window_type === 'five_hour' || item.window_type === '5h') return fiveHourWindowDuration
   if (item.window_type === 'weekly') return subscriptionWindowDurations[1]
 }
 
@@ -75,7 +76,8 @@ export function ConnectionEvidenceSummary(props: {
     ? [
         ...subscriptionWindowDurations.flatMap<EvidenceRow>((duration) => {
           const matches = rows.filter((row) => row.duration === duration)
-          return matches.length > 0 ? matches : [{ item: null, duration }]
+          if (matches.length > 0 || duration === fiveHourWindowDuration) return matches
+          return [{ item: null, duration }]
         }),
         ...rows.filter((row) => row.duration === undefined || !subscriptionWindowDurations.includes(row.duration)),
       ]
