@@ -143,6 +143,52 @@ test('expanded card evidence retains account identity and source for each indepe
   expect(fixture.requests.slice(before)).toEqual([])
 })
 
+test.each([
+  { name: 'no five-hour observation', savedFiveHour: false },
+  { name: 'a five-hour observation without quota or reset data', savedFiveHour: true },
+])('the quota summary handles $name and keeps the weekly countdown', async ({ savedFiveHour }) => {
+  const now = 1_800_000_000
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(now * 1000)
+  const weekly = {
+    channel_id: 7,
+    name: CONNECTION.name,
+    metric_type: 'codex_rate_limit',
+    unit: 'percent',
+    window_type: 'weekly',
+    window_seconds: 604800,
+    status: 'success',
+    source: 'codex_wham_usage_secondary',
+    current_available: 90,
+    observed_at: now - 30,
+    reset_at: now + (6 * 24 + 5) * 3600,
+    series_id: 'a'.repeat(64),
+  }
+  const fiveHour = {
+    ...weekly,
+    window_type: 'five_hour',
+    window_seconds: 18000,
+    source: 'codex_wham_usage_primary',
+    current_available: null,
+    reset_at: null,
+    series_id: 'b'.repeat(64),
+  }
+  const fixture = await mountConnections({ windows: savedFiveHour ? [weekly, fiveHour] : [weekly] })
+  dispose = fixture.teardown
+  const card = within(await screen.findByRole('article', { name: CONNECTION.name }))
+  const current = within(await card.findByRole('list', { name: 'Current account windows' }))
+  const rows = current.getAllByRole('listitem')
+  expect(rows).toHaveLength(savedFiveHour ? 2 : 1)
+  if (savedFiveHour) {
+    expect(within(rows[0]).getByText(/^5 hours:.*Remaining quota: Unknown/)).toBeVisible()
+    expect(within(rows[0]).getByText('Reset time unknown')).toBeVisible()
+  } else {
+    expect(current.queryByText(/^5 hours\b/)).not.toBeInTheDocument()
+  }
+  expect(current.getByText(/^7 days.*90% left/)).toBeVisible()
+  expect(current.getByText('Resets in 6 days 5 hours')).toBeVisible()
+})
+
 test('the card shows individual countdowns from saved timestamps, retaining a measured zero', async () => {
   const now = 1_800_000_000
   vi.useFakeTimers({ toFake: ['Date'] })

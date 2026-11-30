@@ -257,7 +257,8 @@ it('narrow inventory retries saved evidence explicitly and updates its countdown
   await user.click(screen.getByRole('button', { name: 'Retry' }))
   const row = within(screen.getByRole('article'))
   const windows = within(await row.findByRole('list', { name: 'Current account windows' }))
-  expect(windows.getByText(/5 hours.*Remaining quota: Unknown.*Reset time unknown/)).toBeVisible()
+  expect(windows.getAllByRole('listitem')).toHaveLength(1)
+  expect(windows.queryByText(/^5 hours\b/)).not.toBeInTheDocument()
   expect(windows.getByText(/7 days.*66% left/)).toBeVisible()
   expect(windows.getByText('Resets in 30 minutes')).toBeVisible()
   await act(async () => {
