@@ -1,0 +1,183 @@
+name: Rehearse the Full quota-window update on containerd
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/quota-window-full-cutover.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  rehearse:
+    if: github.repository == 'ForceMind/MyAPI' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Retrieve the two immutable Actions bundles on the runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/quota-window-cutover"
+          mkdir "$dir"
+          for spec in '15266091479 beta69.zip' '15265527181 beta69.dockerbuild' \
+                      '15356856955 quota-window.zip' '15355964406 quota-window.dockerbuild'; do
+            read -r id file <<< "$spec"
+            gh api "repos/ForceMind/MyAPI/actions/artifacts/$id/zip" > "$dir/$file"
+          done
+
+      - name: Verify containerd identities and rehearse the existing WAL database cutover
+        working-directory: tools/operations
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -u -B - <<'PY'
+          import contextlib
+          import json
+          import os
+          from pathlib import Path
+          import secrets
+          import sqlite3
+          import subprocess
+          import time
+
+          from rehearse_beta69_sqlite_cutover import (
+              Bundle, NEW as previous_bundle, OPTIONS, check_database,
+              check_runtime_options, check_wal_backup, create_container, cutover,
+              verify_image,
+          )
+
+          def require_unused_database(path):
+              paths = [path, *(sidecar for suffix in ("-wal", "-shm")
+                               if (sidecar := path.with_name(path.name + suffix)).exists())]
+              check = subprocess.run(
+                  ["sudo", "-n", "fuser", *map(str, paths)],
+                  capture_output=True, text=True, timeout=10, check=False,
+              )
+              if check.returncode == 0:
+                  raise cutover.GateFailure("database_in_use")
+              assert check.returncode == 1 and not check.stderr.strip(), "Cannot verify SQLite file use"
+
+          root = Path(os.environ["RUNNER_TEMP"]).resolve() / "quota-window-cutover"
+          candidate_bundle = Bundle(
+              "quota-window", 15356856955, 15355964406, "46376223400",
+              "8128753419e9d482c8bfd17a77b52755b57ef26c", "5fc822b0cc122f1aac052b34212391cd51c2b67b",
+              "a8f14eaed49bf42d27a5463ae0d9e610827d62b19f3eace2cd9697642ec69a41", "076cacbee84b678fc537e68b6825e923c92d42d3d05f2a4f0566cd53e0dcbea7", "40f2d0cb62fc8639205de23120395f6d8cc85617ad533f95d65ee2bc3c0dd7f2",
+              "sha256:b0d57c47fc99d673608df51b7a6cdf4930d8ffc688f8dd897a0b0b5d9864f9a7", "sha256:619b7a141eeeb8685b6ab353ac2e0256a86c88cb0e4d0664d7108baad905abe7",
+          )
+          info = json.loads(cutover.docker("info", "--format", "{{json .}}"))
+          engine = {
+              "version": info["ServerVersion"], "storage_driver": info["Driver"],
+              "storage_type": dict(info["DriverStatus"]).get("driver-type"),
+              "cgroup_version": info["CgroupVersion"],
+          }
+          assert (info["OSType"], info["Architecture"], engine["cgroup_version"]) == ("linux", "x86_64", "2")
+          assert (engine["storage_driver"], engine["storage_type"]) == ("overlayfs", "io.containerd.snapshotter.v1")
+          assert info["OomKillDisable"] is False
+          previous = verify_image(root, previous_bundle)
+          candidate = verify_image(root, candidate_bundle)
+          old_id = previous["archive_oci_manifest_and_loaded_image_id"]
+          new_id = candidate["archive_oci_manifest_and_loaded_image_id"]
+          assert old_id == "sha256:6b58ae7336c2d64edb02de1a54a069513b142b89eb6db932a55f452d3a74c613"
+          assert old_id != new_id, "The images must be distinguished by their OCI identity"
+
+          live = root / "live"
+          live.mkdir()
+          db = live / "my-api.db"
+          backup = root / "precutover.db"
+          secret = secrets.token_hex(32)
+          version = "0.2.0-beta.69"
+          expected = cutover.expected_accounting(True)
+
+          with create_container(old_id, live, secret) as seed:
+              cutover.start_and_read_status(seed, version)
+              ids = cutover.seed_account(db)
+              with contextlib.closing(sqlite3.connect(db)) as connection, connection:
+                  assert connection.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+                  connection.executemany("INSERT INTO options(key, value) VALUES (?, ?)", OPTIONS.items())
+              cutover.record_charge(db, ids, cutover.OLD_CHARGE, 17)
+              cutover.docker("stop", "--time", "30", seed)
+              assert cutover.docker_state(seed)["ExitCode"] == 0
+
+          with create_container(old_id, live, secret) as old, create_container(new_id, live, secret) as new:
+              cutover.start_and_read_status(old, version)
+              check_runtime_options(old, old_id)
+              cutover.assert_unstarted(new)
+              expected_options = check_database(db, cutover.expected_accounting(False))
+              cutover.record_charge(db, ids, cutover.LATE_CHARGE, 29)
+              stop_started = time.monotonic()
+              cutover.docker("stop", "--time", "30", old)
+              old_state = cutover.docker_state(old)
+              assert old_state["Status"] == "exited" and old_state["ExitCode"] == 0
+              cutover.assert_unstarted(new)
+              require_unused_database(db)
+              cutover.pass_cutover_gate(db, backup, expected)
+              check_database(db, expected, expected_options)
+              check_database(backup, expected, expected_options)
+              cutover.start_and_read_status(new, version)
+              stop_to_healthy = round(time.monotonic() - stop_started, 3)
+              check_runtime_options(new, new_id)
+              assert not cutover.docker_state(old)["Running"]
+              check_database(db, expected, expected_options)
+              check_wal_backup(db, root / "wal-backup.db", expected, expected_options)
+
+          rejected = []
+          for reason in ("database_in_use", "integrity", "foreign_keys", "accounting"):
+              fixture = root / reason
+              fixture.mkdir()
+              rejected_db = fixture / db.name
+              rejected_backup = root / f"{reason}-backup.db"
+              cutover.create_backup(backup, rejected_db)
+              with create_container(new_id, fixture, secret) as new:
+                  if reason == "integrity":
+                      cutover.damage_btree(rejected_db)
+                  elif reason == "foreign_keys":
+                      cutover.violate_foreign_key(rejected_db)
+                  scope = cutover.exclusive_writer(rejected_db) if reason == "database_in_use" else contextlib.nullcontext()
+                  with scope:
+                      try:
+                          require_unused_database(rejected_db)
+                          cutover.pass_cutover_gate(
+                              rejected_db, rejected_backup,
+                              cutover.expected_accounting(reason != "accounting"), timeout=1,
+                          )
+                      except cutover.GateFailure as error:
+                          assert str(error) == reason, (reason, str(error))
+                      else:
+                          raise AssertionError(f"{reason} did not block the cutover")
+                  cutover.assert_unstarted(new)
+                  assert not rejected_backup.exists()
+              rejected.append(reason)
+
+          report = {
+              "docker_engine": engine, "previous": previous, "candidate": candidate,
+              "version": version, "edition": "full", "network": "none", "sqlite_journal_mode": "wal",
+              "old_service_exited_before_backup": True, "sqlite_files_unused_at_cutover": True,
+              "configuration_and_switches_preserved": len(expected_options),
+              "integrity_and_foreign_keys_checked": ["original", "offline backup", "upgraded", "WAL backup"],
+              "backup_includes_uncheckpointed_wal_write": True,
+              "late_charge_occurrences_per_database": 1, "final_accounting": expected["totals"],
+              "stop_to_healthy_seconds": stop_to_healthy, "rejected_cutover_gates": rejected,
+          }
+          rendered = json.dumps(report, indent=2) + "\n"
+          print(rendered)
+          (root / "report.json").write_text(rendered, encoding="utf-8")
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as output:
+              output.write("## Full containerd cutover rehearsal\n\n```json\n" + rendered + "```\n")
+          PY
+
+      - name: Preserve the SQLite cutover report
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: myapi-full-quota-window-cutover-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quota-window-cutover/report.json
+          if-no-files-found: error
+          retention-days: 30
