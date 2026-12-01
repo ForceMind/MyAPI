@@ -1,0 +1,60 @@
+name: Rehearse beta.70 Full upgrade on containerd
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/beta70-full-cutover.yml'
+      - 'tools/operations/rehearse_beta70_full_cutover.py'
+      - 'tools/operations/rehearse_live_monitor.mjs'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  rehearse:
+    if: github.repository == 'ForceMind/MyAPI' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE_ARTIFACT: '15487576367'
+      CANDIDATE_RECORD: '15487621286'
+      CANDIDATE_ZIP_SHA256: 52d58a8570d80da8ee8aabd05afd2b9a1a54325bda0052e97dd0b25a1313ae03
+      CANDIDATE_RECORD_SHA256: 1d8c7b64376a00f9b42be1d6f6fee6345fcbc8c28abdea4be699ccde36e37318
+      CANDIDATE_BUNDLE_MANIFEST: 166a60699790775c50735d80057fc2434a38e4afe896856d47f05c08533c6b8b
+      CANDIDATE_BUILDX_MANIFEST: sha256:99f5c912f461dda3f9ed156e086a09d5fa0dda7bf56927b4a4f945daaaa07431
+      CANDIDATE_CONFIG: sha256:ff0a3a8357473a7e0c84fb8f3e2f38a2798d158485d374b526d8007860a62b65
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Download the original Full bundles and build records on the runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$(gh api repos/ForceMind/MyAPI/actions/runs/46644419207 --jq '[.head_sha,.run_attempt,.conclusion] | @tsv')" == $'747fe1f2c00e320705cea1e09b9238db5ea27622\t1\tsuccess' ]]
+          dir="$RUNNER_TEMP/live-monitor-cutover"
+          mkdir "$dir"
+          for spec in '15356856955 quota-window.zip' '15355964406 quota-window.dockerbuild' \
+                      "$CANDIDATE_ARTIFACT beta70.zip" "$CANDIDATE_RECORD beta70.dockerbuild"; do
+            read -r id file <<< "$spec"
+            gh api "repos/ForceMind/MyAPI/actions/artifacts/$id/zip" > "$dir/$file"
+          done
+
+      - name: Verify both OCI images, rehearse WAL cutover and call the monitoring API
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -u -B tools/operations/rehearse_beta70_full_cutover.py
+
+      - name: Preserve the synthetic cutover report
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: myapi-beta70-containerd-sqlite-cutover-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/live-monitor-cutover/report.json
+          if-no-files-found: error
+          retention-days: 30
