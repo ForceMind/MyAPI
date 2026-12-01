@@ -2,6 +2,12 @@
 
 ## 零、最新交接状态（优先于下文历史阶段描述）
 
+### 2026-12-01 · beta.71 Full 更新交接
+
+候选源码为 `acf5f1af028e060b211a70249ca71450f1ff8524`。以现网 beta.69 Full `8128753419e9d482c8bfd17a77b52755b57ef26c` 为演练起点。候选原包先通过 Full + SQLite 临时验收，再在 containerd 演练中核对镜像身份、配置和账务。生产按同一原包及演练报告核验后切换。
+
+[源码 CI](https://github.com/ForceMind/MyAPI/actions/runs/46657435081) · [打包验收](https://github.com/ForceMind/MyAPI/actions/runs/46665849350) · [候选 Full 原包](https://github.com/ForceMind/MyAPI/actions/runs/46665849350/artifacts/15496583142) · [升级演练](https://github.com/ForceMind/MyAPI/actions/workflows/beta71-full-cutover.yml)
+
 ### 2026-12-01 · API Key 编辑内可直接进入模型范围
 
 在「更新 API 密钥 → 高级设置」点「编辑模型范围」。有未保存的改动时，选择「保存并继续」或「继续编辑」。从模型选择窗口退出后返回同一个 Key，重新读取已保存的详情。模型范围继续走现有专用接口，沿用权限、版本校验、禁止全部模型二次确认和保存后回读。
