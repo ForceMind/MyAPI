@@ -174,3 +174,4 @@ export type ApiKeysDialogType =
   | 'subscription-share'
   | 'access-policy'
   | 'model-scope'
+  | 'model-scope-from-update'

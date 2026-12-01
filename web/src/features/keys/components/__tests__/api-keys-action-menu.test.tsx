@@ -8,7 +8,7 @@ License, or (at your option) any later version.
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { getCoreRowModel, useReactTable } from '@tanstack/react-table'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
@@ -212,4 +212,84 @@ test('budget action in the menu selects this Key without revealing its secret', 
     expect.objectContaining({ signal: expect.any(AbortSignal) })
   )
   expect(post).not.toHaveBeenCalled()
+})
+
+test('the edit drawer opens model scope directly, protects unsaved changes, and returns to this Key', async () => {
+  const user = userEvent.setup()
+  const revision = 'a'.repeat(64)
+  let key = keys[0]
+  let scope = {
+    token_id: key.id,
+    token_name: key.name,
+    model_limits_enabled: true,
+    models: ['original-model'],
+    revision,
+  }
+  const fallback = vi.mocked(api.get).getMockImplementation()
+  vi.mocked(api.get).mockImplementation(async (url, config) => {
+    if (url === '/api/token/21') return { data: { success: true, data: key } }
+    if (url === '/api/token/21/model-limits') return { data: { success: true, data: scope } }
+    if (url === '/api/token/auto-groups') return { data: { success: true, data: { groups: [], max_count: 5 } } }
+    if (url === '/api/user/models') return { data: { success: true, data: ['original-model', 'added-model'] } }
+    if (fallback) return fallback(url, config)
+    throw new Error(`Unexpected GET ${url}`)
+  })
+  const put = vi.spyOn(api, 'put').mockImplementation(async (url, body) => {
+    if (url === '/api/token/') {
+      key = { ...key, name: (body as { name: string }).name }
+      scope = { ...scope, token_name: key.name }
+      return { data: { success: true, data: key } }
+    }
+    if (url === '/api/token/21/model-limits') {
+      const command = body as { models: string[] }
+      scope = { ...scope, models: command.models, revision: 'b'.repeat(64) }
+      key = { ...key, model_limits_enabled: true, model_limits: command.models.join(',') }
+      return { data: { success: true, data: scope } }
+    }
+    throw new Error(`Unexpected PUT ${url}`)
+  })
+  renderKeys()
+  await user.click(screen.getByRole('button', { name: 'Open menu' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  const drawer = () => screen.findByRole('dialog', { name: 'Update API Key' })
+  const editScope = async () => {
+    const panel = within(await drawer())
+    const advanced = panel.getByRole('button', { name: /Advanced Settings/ })
+    if (advanced.getAttribute('aria-expanded') === 'false') await user.click(advanced)
+    const button = panel.getByRole('button', { name: 'Edit model scope' })
+    await waitFor(() => expect(button).toBeEnabled())
+    await user.click(button)
+  }
+  await editScope()
+  const cleanScope = await screen.findByRole('dialog', { name: 'Model scope' })
+  await user.click(within(cleanScope).getByRole('button', { name: 'Cancel' }))
+  const name = within(await drawer()).getByRole('textbox', { name: 'Name' })
+  await waitFor(() => expect(name).toHaveValue('Owner fixture'))
+  await user.clear(name)
+  await user.type(name, 'Renamed fixture')
+  await editScope()
+  expect(await screen.findByText('Unsaved changes')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Keep editing' }))
+  expect(name).toHaveValue('Renamed fixture')
+  expect(put).not.toHaveBeenCalled()
+
+  await editScope()
+  await user.click(screen.getByRole('button', { name: 'Save and continue' }))
+  const scopeDialog = within(await screen.findByRole('dialog', { name: 'Model scope' }))
+  expect(put).toHaveBeenCalledWith(
+    '/api/token/',
+    expect.objectContaining({ id: 21, name: 'Renamed fixture' }),
+    expect.any(Object)
+  )
+  expect(put.mock.calls[0][1]).not.toHaveProperty('model_limits_enabled')
+  expect(put.mock.calls[0][1]).not.toHaveProperty('model_limits')
+  await user.click(await scopeDialog.findByRole('button', { name: 'added-model' }))
+  await user.click(scopeDialog.getByRole('button', { name: 'Save model scope' }))
+  expect(put).toHaveBeenCalledWith(
+    '/api/token/21/model-limits',
+    { expected_revision: revision, model_limits_enabled: true, models: ['original-model', 'added-model'] },
+    expect.any(Object)
+  )
+  await drawer()
+  expect(await screen.findByDisplayValue('Renamed fixture')).toBeVisible()
 })

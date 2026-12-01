@@ -38,7 +38,8 @@ function KeyClientImportDialog(props: { apiKey: ApiKey; tokenKey: string; onOpen
 export function ApiKeysDialogs(props: {
   onReviewSavedKeys?: (name: string) => Promise<void>
 }) {
-  const { open, setOpen, currentRow, resolvedKey, setResolvedKey } = useApiKeys()
+  const { open, setOpen, currentRow, setCurrentRow, resolvedKey, setResolvedKey } = useApiKeys()
+  const modelScopeFromUpdate = open === 'model-scope-from-update'
 
   return (
     <>
@@ -60,13 +61,20 @@ export function ApiKeysDialogs(props: {
           onClose={() => setOpen(null)}
         />
       )}
-      {open === 'model-scope' && currentRow && (
-        <ModelScopeDialog apiKey={currentRow} onClose={() => setOpen(null)} />
+      {(open === 'model-scope' || modelScopeFromUpdate) && currentRow && (
+        <ModelScopeDialog
+          apiKey={currentRow}
+          onClose={() => setOpen(modelScopeFromUpdate ? 'update' : null)}
+        />
       )}
       <ApiKeysMutateDrawer
         open={open === 'create' || open === 'update'}
         onOpenChange={(isOpen) => !isOpen && setOpen(null)}
         currentRow={open === 'update' ? currentRow || undefined : undefined}
+        onEditModelScope={(key) => {
+          setCurrentRow(key)
+          setOpen('model-scope-from-update')
+        }}
         onReviewSavedKeys={props.onReviewSavedKeys}
       />
       <ApiKeysDeleteDialog />

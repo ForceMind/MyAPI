@@ -20,7 +20,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import { ChevronDown, KeyRound, Settings2, WalletCards } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useForm, type SubmitErrorHandler } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -102,6 +102,7 @@ type ApiKeyMutateDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   currentRow?: ApiKey
+  onEditModelScope?: (key: ApiKey) => void
   onReviewSavedKeys?: (name: string) => Promise<void>
 }
 
@@ -123,6 +124,7 @@ export function ApiKeysMutateDrawer({
   open,
   onOpenChange,
   currentRow,
+  onEditModelScope,
   onReviewSavedKeys,
 }: ApiKeyMutateDrawerProps) {
   const { t } = useTranslation()
@@ -136,6 +138,8 @@ export function ApiKeysMutateDrawer({
   const unresolvedCreation = useRef<UncertainKeyCreation | null>(null)
   const [creationReview, setCreationReview] = useState<UncertainKeyCreation | null>(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [confirmModelScope, setConfirmModelScope] = useState(false)
+  const drawerGeneration = useRef(0)
   const openedQuotaVersion = useRef<string | undefined>(undefined)
   const openedMetadataFingerprint = useRef<string | undefined>(undefined)
   const openedModelScope = useRef<{
@@ -262,6 +266,11 @@ export function ApiKeysMutateDrawer({
   })
 
   const quotaDirty = Boolean(form.formState.dirtyFields.remain_quota_dollars)
+  const formDirty = form.formState.isDirty
+
+  useLayoutEffect(() => {
+    return () => { drawerGeneration.current += 1 }
+  }, [open, currentRowId])
 
   useEffect(() => {
     const target = open && isUpdate ? `update:${currentRowId}` : null
@@ -275,6 +284,7 @@ export function ApiKeysMutateDrawer({
   useEffect(() => {
     if (!open) {
       setInitializedTarget(null)
+      setConfirmModelScope(false)
       openedQuotaVersion.current = undefined
       openedMetadataFingerprint.current = undefined
       openedModelScope.current = null
@@ -371,10 +381,11 @@ export function ApiKeysMutateDrawer({
     }
   }, [groups, form, selectedGroup])
 
-  const onSubmit = async (data: ApiKeyFormValues) => {
+  const save = async (data: ApiKeyFormValues, continueToModelScope = false) => {
     if (!open || !isFormInitialized || !isCurrentSession() || submissionInFlight.current ||
       (!isUpdate && unresolvedCreation.current)) return
     submissionInFlight.current = true
+    const generation = drawerGeneration.current
     setIsSubmitting(true)
     try {
       let basePayload = transformFormDataToPayload(data)
@@ -437,8 +448,22 @@ export function ApiKeysMutateDrawer({
         if (result.success) {
           quotaAttemptRef.current = null
           toast.success(t(SUCCESS_MESSAGES.API_KEY_UPDATED))
-          onOpenChange(false)
           triggerRefresh()
+          if (continueToModelScope && onEditModelScope) {
+            if (generation !== drawerGeneration.current) return
+            const saved = result.data?.id === currentRow.id
+              ? result
+              : await getApiKey(currentRow.id)
+            if (!isCurrentSession() || generation !== drawerGeneration.current) return
+            if (saved.success && saved.data?.id === currentRow.id) {
+              setConfirmModelScope(false)
+              onEditModelScope(saved.data)
+              return
+            }
+            toast.error(t(ERROR_MESSAGES.LOAD_FAILED))
+            return
+          }
+          onOpenChange(false)
         } else {
           toast.error(result.message || t(ERROR_MESSAGES.UPDATE_FAILED))
         }
@@ -532,10 +557,21 @@ export function ApiKeysMutateDrawer({
   const onInvalid: SubmitErrorHandler<ApiKeyFormValues> = () => {
     toast.error(t('Please fix the highlighted fields before saving'))
   }
+  const onSubmit = form.handleSubmit((data) => save(data), onInvalid)
+
+  const editModelScope = () => {
+    const key = apiKeyData?.data
+    if (!key || key.id !== currentRowId || !onEditModelScope || !isCurrentSession() || submissionInFlight.current) return
+    if (formDirty) {
+      setConfirmModelScope(true)
+      return
+    }
+    onEditModelScope(key)
+  }
 
   const handleSetExpiry = (months: number, days: number, hours: number) => {
     if (months === 0 && days === 0 && hours === 0) {
-      form.setValue('expired_time', undefined)
+      form.setValue('expired_time', undefined, { shouldDirty: true })
       return
     }
 
@@ -544,7 +580,7 @@ export function ApiKeysMutateDrawer({
     now.setDate(now.getDate() + days)
     now.setHours(now.getHours() + hours)
 
-    form.setValue('expired_time', now)
+    form.setValue('expired_time', now, { shouldDirty: true })
   }
 
   const { meta: currencyMeta } = getCurrencyDisplay()
@@ -636,7 +672,7 @@ export function ApiKeysMutateDrawer({
         <Form {...form}>
           <form
             id='api-key-form'
-            onSubmit={form.handleSubmit(onSubmit, onInvalid)}
+            onSubmit={onSubmit}
             aria-busy={!isFormInitialized}
             inert={!isFormInitialized || isSubmitting || (!isUpdate && creationReview !== null) ? true : undefined}
             className={sideDrawerFormClassName('gap-5')}
@@ -986,11 +1022,42 @@ export function ApiKeysMutateDrawer({
                             </div>
                           </div>
                         ) : null}
-                        <p className='text-muted-foreground text-sm'>
-                          {t(
-                            'Close this editor, then use Model scope from the Key actions to change this setting.'
-                          )}
-                        </p>
+                        {onEditModelScope && (
+                          <Button
+                            type='button'
+                            variant='outline'
+                            className='h-auto min-h-11 w-full min-w-0 wrap-anywhere whitespace-normal sm:w-auto'
+                            disabled={!isFormInitialized || isSubmitting}
+                            onClick={editModelScope}
+                          >
+                            {t('Edit model scope')}
+                          </Button>
+                        )}
+                        {confirmModelScope && (
+                          <Alert>
+                            <AlertTitle>{t('Unsaved changes')}</AlertTitle>
+                            <AlertDescription>
+                              <p>{t('Save your changes before choosing models for this Key.')}</p>
+                              <div className='mt-3 flex flex-wrap gap-2'>
+                                <Button
+                                  type='button'
+                                  disabled={isSubmitting}
+                                  onClick={form.handleSubmit((data) => save(data, true), onInvalid)}
+                                >
+                                  {t('Save and continue')}
+                                </Button>
+                                <Button
+                                  type='button'
+                                  variant='outline'
+                                  disabled={isSubmitting}
+                                  onClick={() => setConfirmModelScope(false)}
+                                >
+                                  {t('Keep editing')}
+                                </Button>
+                              </div>
+                            </AlertDescription>
+                          </Alert>
+                        )}
                       </div>
                     ) : (
                       <FormField
@@ -1069,7 +1136,7 @@ export function ApiKeysMutateDrawer({
           </SheetClose>
           <Button
             type='button'
-            onClick={form.handleSubmit(onSubmit, onInvalid)}
+            onClick={onSubmit}
             disabled={!isFormInitialized || isSubmitting || (!isUpdate && creationReview !== null)}
             className='h-auto min-h-11 w-full min-w-0 py-2 wrap-anywhere whitespace-normal sm:w-auto'
           >

@@ -104,6 +104,7 @@ async function renderDrawer(currentRow: ApiKey, onOpenChange = vi.fn()) {
             open={open}
             currentRow={row}
             onOpenChange={onOpenChange}
+            onEditModelScope={vi.fn()}
           />
         </ApiKeysProvider>
       </I18nextProvider>
@@ -282,11 +283,7 @@ it.each([
       .click(screen.getByRole('button', { name: /Advanced Settings/ }))
 
     expect(screen.getByText(expectedMode)).toBeVisible()
-    expect(
-      screen.getByText(
-        'Close this editor, then use Model scope from the Key actions to change this setting.'
-      )
-    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Edit model scope' })).toBeVisible()
     if (expectedModels) {
       expect(screen.getByText(expectedModels)).toBeVisible()
     } else {
