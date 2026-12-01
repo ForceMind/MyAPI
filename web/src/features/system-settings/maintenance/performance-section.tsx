@@ -51,6 +51,7 @@ import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { api } from '@/lib/api'
+import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
 import {
@@ -64,6 +65,8 @@ import { SettingsSection } from '../components/settings-section'
 import { preserveSettingsEdits, useResetForm } from '../hooks/use-reset-form'
 import { useUpdateOption } from '../hooks/use-update-option'
 import { safeNumberFieldProps } from '../utils/numeric-field'
+
+import { LiveMonitor } from './LiveMonitor'
 
 /**
  * IMPORTANT: react-hook-form 7 interprets dotted `name` strings as nested
@@ -188,6 +191,7 @@ type PerformanceStats = {
 }
 
 export function PerformanceSection(props: Props) {
+  const canMonitor = useAuthStore((state) => state.auth.user?.role === ROLE.SUPER_ADMIN)
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
   const [stats, setStats] = useState<PerformanceStats | null>(null)
@@ -368,6 +372,7 @@ export function PerformanceSection(props: Props) {
 
   return (
     <SettingsSection title={t('Performance Settings')}>
+      {canMonitor && <LiveMonitor key={identity} container={stats?.config?.is_running_in_container} />}
       <Form {...form}>
         <SettingsForm onSubmit={form.handleSubmit(onSubmit)}>
           <SettingsPageFormActions

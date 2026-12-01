@@ -90,6 +90,8 @@ func OperationsBridge(ctx context.Context, actorID int, action, planID, digest s
 	case "plans":
 	case "instances":
 		path = "/v1/instances"
+	case "live-monitor":
+		path = "/v1/live-monitor"
 	case "plan", "approve":
 		if !operationsPlanID.MatchString(planID) {
 			return nil, &OperationsError{Status: http.StatusBadRequest, Code: "OPERATIONS_INVALID_PLAN"}

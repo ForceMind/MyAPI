@@ -1,6 +1,7 @@
 import { check, exactKeys, OperationsError, safeCode, secretEqual } from './safety.mjs'
 import { OperationsEngine } from './engine.mjs'
 import { publicPlan } from './store.mjs'
+import { readHostMonitor } from './live-monitor.mjs'
 
 async function body(request) {
   check(request.headers['content-type']?.split(';')[0] === 'application/json', 'INVALID_CONTENT_TYPE', 415)
@@ -31,6 +32,7 @@ export async function createOperationsService(config, dependencies = {}) {
     return result
   }
   let activeRequests = 0
+  let samplingHost = false
   const handle = bridge => async (request, response) => {
     let admitted = false
     try {
@@ -43,7 +45,7 @@ export async function createOperationsService(config, dependencies = {}) {
       const match = /^\/v1\/plans\/([a-f0-9]{64})(?:\/(approve|execute))?$/.exec(route)
       const publicAllowed = request.method === 'GET' && ['/v1/capabilities', '/v1/instances', '/v1/plans'].includes(route) || request.method === 'POST' && route === '/v1/plans' ||
         match && (request.method === 'GET' && !match[2] || request.method === 'POST' && match[2] === 'execute')
-      const bridgeAllowed = request.method === 'GET' && ['/v1/instances', '/v1/plans'].includes(route) || match &&
+      const bridgeAllowed = request.method === 'GET' && ['/v1/instances', '/v1/plans', '/v1/live-monitor'].includes(route) || match &&
         (request.method === 'GET' && !match[2] || request.method === 'POST' && match[2] === 'approve')
       check(bridge ? bridgeAllowed : publicAllowed, 'ROUTE_NOT_FOUND', 404)
       const secret = bearer(request)
@@ -63,6 +65,21 @@ export async function createOperationsService(config, dependencies = {}) {
         }
         check(operations.size > 0, 'UNAUTHORIZED', 401)
         data = { operations: [...operations] }
+      } else if (route === '/v1/live-monitor') {
+        check(bridgeInstance.live_monitor === true, 'ROUTE_NOT_FOUND', 404)
+        check(!samplingHost, 'REQUEST_BUSY', 429)
+        samplingHost = true
+        const disconnect = new AbortController()
+        const abort = () => disconnect.abort()
+        response.once('close', abort)
+        try {
+          data = await (dependencies.readHostMonitor ?? readHostMonitor)(
+            AbortSignal.any([disconnect.signal, AbortSignal.timeout(1000)]),
+          )
+        } finally {
+          response.off('close', abort)
+          samplingHost = false
+        }
       } else if (route === '/v1/instances') {
         const allowed = bridge ? [{ instance: bridgeInstance, identity: actor }] : await publicIdentities(secret, 'operations.read')
         data = await Promise.all(allowed.map(({ instance }) => engine.instanceStatus(instance)))

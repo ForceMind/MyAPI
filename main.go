@@ -254,8 +254,9 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:    listenAddress,
-		Handler: server,
+		Addr:      listenAddress,
+		Handler:   server,
+		ConnState: service.TrackLiveMonitorHTTPConnection,
 	}
 
 	go func() {

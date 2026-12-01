@@ -80,6 +80,12 @@ func safeOperationsData(action string, raw json.RawMessage) (json.RawMessage, er
 		return true
 	}
 	switch action {
+	case "live-monitor":
+		host, err := decodeLiveMonitorHost(raw)
+		if err != nil {
+			return nil, invalid
+		}
+		return common.Marshal(host)
 	case "instances":
 		var instances []OperationsInstance
 		if common.Unmarshal(raw, &instances) != nil || instances == nil {

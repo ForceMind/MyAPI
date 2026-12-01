@@ -24,7 +24,12 @@ async function validateStorage(config, uid, additionalDirectories = []) {
   check(Array.isArray(config.instances) && config.instances.length > 0 && config.instances.length <= 32, 'INVALID_INSTANCES')
   const ids = new Set(), containers = new Set(), data = new Set()
   for (const instance of config.instances) {
-    exactKeys(instance, ['id', 'container', 'data_dir', 'sqlite_file', 'health_url'], 'INVALID_INSTANCE')
+    const keys = ['id', 'container', 'data_dir', 'sqlite_file', 'health_url']
+    if (Object.hasOwn(instance ?? {}, 'live_monitor')) {
+      check(typeof instance.live_monitor === 'boolean', 'INVALID_INSTANCE')
+      keys.push('live_monitor')
+    }
+    exactKeys(instance, keys, 'INVALID_INSTANCE')
     check(typeof instance.id === 'string' && /^[a-z0-9][a-z0-9-]{0,47}$/.test(instance.id) && !ids.has(instance.id) &&
       typeof instance.container === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(instance.container) && !containers.has(instance.container) &&
       absolute(instance.data_dir) && absolute(instance.sqlite_file) && instance.sqlite_file.startsWith(instance.data_dir + path.sep) && ![...data].some(directory => directory === instance.data_dir || directory.startsWith(instance.data_dir + path.sep) || instance.data_dir.startsWith(directory + path.sep)), 'INVALID_INSTANCE')

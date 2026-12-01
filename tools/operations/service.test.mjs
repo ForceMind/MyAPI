@@ -19,6 +19,7 @@ async function fixture(t, options = {}) {
   for (const directory of [state, data, backups]) await mkdir(directory, { mode: 0o700 })
   await writeFile(path.join(data, 'my-api.db'), 'synthetic database', { mode: 0o600 })
   const instance = { id: 'primary', container: 'my-api', data_dir: data, sqlite_file: path.join(data, 'my-api.db'), health_url: 'http://127.0.0.1:3000/' }
+  if (options.liveMonitor) instance.live_monitor = true
   const config = { state_dir: state, backups_dir: backups, instances: [instance], docker_socket: '/var/run/docker.sock' }
   let qualificationValid = true
   let revoked = false, owner = 1, keyId = 7, now = 1000, changed = false, sourceVersion = '0.2.0-beta.34'
@@ -38,7 +39,7 @@ async function fixture(t, options = {}) {
   }
   const summary = { db: { bytes: 18, sha256: 'f'.repeat(64) }, '-wal': null, '-shm': null }
   const service = await createOperationsService(config, {
-    bridgeToken, docker,
+    bridgeToken, docker, readHostMonitor: options.readHostMonitor,
     github: { async verify() { calls.push(['github.verify']); if (!qualificationValid) throw new OperationsError('GITHUB_QUALIFICATION_FAILED'); return { zip_sha256: 'f'.repeat(64), zip_bytes: 42 } }, async download() { calls.push(['github.download']); options.onDownload?.(); if (options.downloadGate) await options.downloadGate } },
     async validateManagementKey(instance, request) {
       validations.push(structuredClone(request))
@@ -66,6 +67,27 @@ async function fixture(t, options = {}) {
   t.after(async () => { await service.close(); await Promise.all(servers.map(server => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))); await rm(root, { recursive: true, force: true }) })
   return { root, config, service, source, calls, validations, request, prepare, approve, execute, revoke: () => { revoked = true }, change: () => { changed = true }, setOwner: value => { owner = value }, setKey: value => { keyId = value }, setTime: value => { now = value }, setVersion: value => { sourceVersion = value }, failQualification: () => { qualificationValid = false } }
 }
+
+test('host sampling requires the private bridge, a Root actor and explicit instance opt-in', async t => {
+  let samples = 0
+  const snapshot = { cpu_total: 100, cpu_busy: 0, processes: [] }
+  const readHostMonitor = async signal => {
+    signal.throwIfAborted()
+    samples++
+    return snapshot
+  }
+  const disabled = await fixture(t, { readHostMonitor })
+  assert.equal((await disabled.request('/v1/live-monitor', { bridge: true })).status, 404)
+  const f = await fixture(t, { liveMonitor: true, readHostMonitor })
+  assert.equal((await f.request('/v1/live-monitor')).status, 404)
+  assert.equal((await f.request('/v1/live-monitor', { bridge: true, token: secret })).status, 401)
+  assert.equal((await f.request('/v1/live-monitor', { bridge: true, headers: { 'X-MyAPI-Actor-ID': '2' } })).status, 401)
+  assert.equal(samples, 0)
+  const result = await f.request('/v1/live-monitor', { bridge: true })
+  assert.equal(result.status, 200)
+  assert.deepEqual(result.body, { success: true, data: snapshot })
+  assert.equal(samples, 1)
+})
 
 test('public channel cannot approve; bridge cannot prepare or execute, and requires a distinct token', async t => {
   const f = await fixture(t); const plan = await f.prepare()
