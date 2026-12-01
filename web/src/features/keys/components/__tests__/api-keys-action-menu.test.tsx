@@ -249,8 +249,7 @@ test('the edit drawer opens model scope directly, protects unsaved changes, and 
     throw new Error(`Unexpected PUT ${url}`)
   })
   renderKeys()
-  await user.click(screen.getByRole('button', { name: 'Open menu' }))
-  await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
   const drawer = () => screen.findByRole('dialog', { name: 'Update API Key' })
   const editScope = async () => {
     const panel = within(await drawer())
@@ -290,6 +289,7 @@ test('the edit drawer opens model scope directly, protects unsaved changes, and 
     { expected_revision: revision, model_limits_enabled: true, models: ['original-model', 'added-model'] },
     expect.any(Object)
   )
-  await drawer()
-  expect(await screen.findByDisplayValue('Renamed fixture')).toBeVisible()
+  const reopened = within(await drawer())
+  expect(await reopened.findByDisplayValue('Renamed fixture')).toBeVisible()
+  expect(await reopened.findByText('original-model,added-model')).toBeVisible()
 })
