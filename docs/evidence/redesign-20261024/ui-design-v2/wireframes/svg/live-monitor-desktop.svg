@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="976" viewBox="0 0 1080 976" role="img" aria-labelledby="title desc"><title id="title">实时监控 · 桌面交互线稿</title><desc id="desc">上半部是正在采样的合成示例，下半部是同一页面在其他状态下的操作。仅供交互评审。</desc><rect width="100%" height="100%" fill="white"/><g font-family="system-ui, 'Microsoft YaHei', sans-serif">
+<text x="38" y="33" font-size="20" font-weight="650" fill="#26323d" text-anchor="start">MyAPI</text>
+<text x="1042" y="32" font-size="14" font-weight="400" fill="#465461" text-anchor="end">概览　 上游　 API Key　 请求　 设置</text>
+<path d="M0 50 L1080 50" stroke="#c7cdd2" fill="none"/>
+<text x="38" y="77" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">系统设置 / 性能与缓存</text>
+<text x="38" y="111" font-size="27" font-weight="650" fill="#26323d" text-anchor="start">实时监控</text>
+<text x="38" y="136" font-size="12" font-weight="400" fill="#54616d" text-anchor="start">交互线稿 · 示例数据</text>
+<text x="742" y="112" font-size="14" font-weight="650" fill="#26323d" text-anchor="start">● 采样中 · 每 5 秒刷新</text>
+<rect x="950" y="84" width="92" height="36" rx="5" fill="#fff" stroke="#687681"/>
+<text x="996" y="108" font-size="14" font-weight="650" fill="#26323d" text-anchor="middle">停止监控</text>
+<rect x="38" y="165" width="1004" height="223" rx="6" fill="#fff" stroke="#bac2ca"/>
+<text x="53" y="194" font-size="19" font-weight="650" fill="#26323d" text-anchor="start">整台服务器</text>
+<text x="54" y="221" font-size="12" font-weight="400" fill="#26323d" text-anchor="start">CPU</text>
+<text x="54" y="244" font-size="18" font-weight="650" fill="#26323d" text-anchor="start">93%</text>
+<text x="297" y="221" font-size="12" font-weight="400" fill="#26323d" text-anchor="start">内存</text>
+<text x="297" y="244" font-size="18" font-weight="650" fill="#26323d" text-anchor="start">6.2 / 8 GB</text>
+<text x="540" y="221" font-size="12" font-weight="400" fill="#26323d" text-anchor="start">磁盘可用</text>
+<text x="540" y="244" font-size="18" font-weight="650" fill="#26323d" text-anchor="start">48 GB</text>
+<text x="783" y="221" font-size="12" font-weight="400" fill="#26323d" text-anchor="start">系统负载（1 分钟）</text>
+<text x="783" y="244" font-size="18" font-weight="650" fill="#26323d" text-anchor="start">3.8</text>
+<text x="54" y="268" font-size="13" font-weight="650" fill="#26323d" text-anchor="start">CPU 趋势</text>
+<text x="70" y="285" font-size="10" font-weight="400" fill="#52616b" text-anchor="end">100</text>
+<path d="M76 281 L1024 281" stroke="#c7cdd2" fill="none"/>
+<text x="70" y="304" font-size="10" font-weight="400" fill="#52616b" text-anchor="end">50</text>
+<path d="M76 300 L1024 300" stroke="#c7cdd2" fill="none"/>
+<text x="70" y="323" font-size="10" font-weight="400" fill="#52616b" text-anchor="end">0</text>
+<path d="M76 319 L1024 319" stroke="#c7cdd2" fill="none"/>
+<polyline points="76,298.48 181.33333333333331,291.26 286.66666666666663,293.92 392,290.5 497.3333333333333,287.84 602.6666666666666,286.7 708,292.02 813.3333333333334,284.42 918.6666666666666,287.84 1024,283.65999999999997" fill="none" stroke="#40515e" stroke-width="2"/>
+<text x="76" y="334" font-size="10" font-weight="400" fill="#26323d" text-anchor="start">14:20</text>
+<text x="1024" y="334" font-size="10" font-weight="400" fill="#52616b" text-anchor="end">14:40</text>
+<text x="54" y="357" font-size="12" font-weight="400" fill="#26323d" text-anchor="start">磁盘读 / 写　32 / 19 MB/s</text>
+<text x="540" y="357" font-size="12" font-weight="400" fill="#26323d" text-anchor="start">网络收 / 发　126 / 48 Mbps</text>
+<rect x="38" y="402" width="542" height="174" rx="6" fill="#fff" stroke="#bac2ca"/>
+<text x="53" y="431" font-size="18" font-weight="650" fill="#26323d" text-anchor="start">进程占用</text>
+<text x="53" y="463" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">进程</text>
+<text x="254.8" y="463" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">PID</text>
+<text x="346.94" y="463" font-size="13" font-weight="650" fill="#26323d" text-anchor="start">CPU ↓</text>
+<text x="460.76" y="463" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">内存 ↕</text>
+<path d="M52 473 L566 473" stroke="#c7cdd2" fill="none"/>
+<text x="53" y="495" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">myapi</text>
+<text x="254.8" y="495" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">1284</text>
+<text x="346.94" y="495" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">68%</text>
+<text x="460.76" y="495" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">412 MB</text>
+<text x="53" y="517" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">postgres</text>
+<text x="254.8" y="517" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">872</text>
+<text x="346.94" y="517" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">14%</text>
+<text x="460.76" y="517" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">260 MB</text>
+<text x="53" y="539" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">nginx</text>
+<text x="254.8" y="539" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">930</text>
+<text x="346.94" y="539" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">3%</text>
+<text x="460.76" y="539" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">32 MB</text>
+<text x="53" y="561" font-size="12" font-weight="400" fill="#26323d" text-anchor="start">点 CPU 或内存，按占用从高到低排列。</text>
+<rect x="594" y="402" width="448" height="174" rx="6" fill="#fff" stroke="#bac2ca"/>
+<text x="609" y="431" font-size="18" font-weight="650" fill="#26323d" text-anchor="start">MyAPI 服务</text>
+<text x="610" y="460" font-size="14" font-weight="400" fill="#26323d" text-anchor="start">进程 CPU</text>
+<text x="1025" y="460" font-size="15" font-weight="650" fill="#26323d" text-anchor="end">68%</text>
+<text x="610" y="486" font-size="14" font-weight="400" fill="#26323d" text-anchor="start">进程内存</text>
+<text x="1025" y="486" font-size="15" font-weight="650" fill="#26323d" text-anchor="end">412 MB</text>
+<text x="610" y="512" font-size="14" font-weight="400" fill="#26323d" text-anchor="start">入站连接</text>
+<text x="1025" y="512" font-size="15" font-weight="650" fill="#26323d" text-anchor="end">24</text>
+<text x="610" y="538" font-size="14" font-weight="400" fill="#26323d" text-anchor="start">上游连接</text>
+<text x="1025" y="538" font-size="15" font-weight="650" fill="#26323d" text-anchor="end">8</text>
+<path d="M38 610 L1042 610" stroke="#c7cdd2" fill="none"/>
+<text x="38" y="644" font-size="20" font-weight="650" fill="#26323d" text-anchor="start">同一操作区的其他状态</text>
+<text x="38" y="667" font-size="12" font-weight="400" fill="#26323d" text-anchor="start">下列状态替换页首的采样状态与按钮。示例时间指最后一次成功采样。</text>
+<rect x="38" y="684" width="495" height="96" rx="6" fill="#f8f9fa" stroke="#bac2ca"/>
+<text x="51" y="710" font-size="16" font-weight="650" fill="#26323d" text-anchor="start">尚未采样</text>
+<rect x="432" y="693" width="88" height="36" rx="5" fill="#34414d" stroke="#687681"/>
+<text x="476" y="717" font-size="14" font-weight="650" fill="#fff" text-anchor="middle">开始监控</text>
+<text x="51" y="746" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">首次打开只显示操作入口。</text>
+<text x="51" y="767" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">仅容器可见时标明范围。</text>
+<rect x="547" y="684" width="495" height="96" rx="6" fill="#f8f9fa" stroke="#bac2ca"/>
+<text x="560" y="710" font-size="16" font-weight="650" fill="#26323d" text-anchor="start">正在读取首个样本</text>
+<rect x="941" y="693" width="88" height="36" rx="5" fill="#fff" stroke="#687681"/>
+<text x="985" y="717" font-size="14" font-weight="650" fill="#26323d" text-anchor="middle">停止监控</text>
+<text x="560" y="746" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">拿到样本后显示数值。</text>
+<text x="560" y="767" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">速率在第二次有效采样后显示。</text>
+<rect x="38" y="789" width="495" height="96" rx="6" fill="#f8f9fa" stroke="#bac2ca"/>
+<text x="51" y="815" font-size="16" font-weight="650" fill="#26323d" text-anchor="start">已停止</text>
+<rect x="432" y="798" width="88" height="36" rx="5" fill="#fff" stroke="#687681"/>
+<text x="476" y="822" font-size="14" font-weight="650" fill="#26323d" text-anchor="middle">继续监控</text>
+<text x="51" y="851" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">保留最后快照 · 14:40:05。</text>
+<text x="51" y="872" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">切换标签页后也停在这里。</text>
+<rect x="547" y="789" width="495" height="96" rx="6" fill="#f8f9fa" stroke="#bac2ca"/>
+<text x="560" y="815" font-size="16" font-weight="650" fill="#26323d" text-anchor="start">连接已断开</text>
+<rect x="941" y="798" width="88" height="36" rx="5" fill="#fff" stroke="#687681"/>
+<text x="985" y="822" font-size="14" font-weight="650" fill="#26323d" text-anchor="middle">重新连接</text>
+<text x="560" y="851" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">最后成功采样 · 14:40:05。</text>
+<text x="560" y="872" font-size="13" font-weight="400" fill="#26323d" text-anchor="start">点重新连接后才发起新一轮。</text>
+<text x="38" y="906" font-size="15" font-weight="650" fill="#26323d" text-anchor="start">数据不可用</text>
+<text x="38" y="930" font-size="14" font-weight="400" fill="#26323d" text-anchor="start">宿主机未接入时，收起整机走势，标明「仅能查看 MyAPI 容器」。</text>
+<text x="38" y="953" font-size="14" font-weight="400" fill="#26323d" text-anchor="start">单项无法读取显示「未知」。首次取样即断开时，显示「尚无成功样本」。</text>
+</g></svg>
