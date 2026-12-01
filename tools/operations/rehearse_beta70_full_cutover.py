@@ -6,8 +6,8 @@ import os
 from pathlib import Path
 import secrets
 import sqlite3
-import sys
 import subprocess
+import sys
 import time
 
 from rehearse_beta69_sqlite_cutover import (
@@ -82,6 +82,7 @@ candidate = verify_image(root, candidate_bundle)
 old_id = previous["archive_oci_manifest_and_loaded_image_id"]
 new_id = candidate["archive_oci_manifest_and_loaded_image_id"]
 assert old_id == "sha256:f2b642f378edaaf917343ee4718b2ae466e5412c6aa4f6f131887e7443e9bf3f"
+assert new_id == "sha256:e589bb83feb9bb12c1edb94b71d5db3b88f24a99de768b3dbb798d2444e8e8f2"
 assert old_id != new_id, "The images must be distinguished by their OCI identity"
 
 live = root / "live"
@@ -91,7 +92,8 @@ backup = root / "precutover.db"
 secret = secrets.token_hex(32)
 previous_version = "0.2.0-beta.69"
 candidate_version = "0.2.0-beta.70"
-credentials = {"root": secrets.token_hex(24), "member": secrets.token_hex(24)}
+# Administrative user creation accepts passwords of at most 20 characters.
+credentials = {"root": secrets.token_hex(24), "member": secrets.token_hex(9)}
 expected = cutover.expected_accounting(True)
 
 with create_container(old_id, live, secret) as seed:
