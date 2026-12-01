@@ -82,15 +82,19 @@ function readView(sample: Snapshot, prior: Snapshot | null): View {
   const seconds = prior ? (sample.sampled_at - prior.sampled_at) / 1000 : 0
   const previous = new Map(lastHost?.processes?.map(row => [row.pid, row]))
   const myapiCPU = processCPU(sample.process, prior?.process, ownTotal)
+  let processes: View['processes'] = null
+  if (host?.processes) {
+    processes = host.processes.map(row => ({ row, cpu: processCPU(row, previous.get(row.pid), total) }))
+  } else if (sample.scope === 'container') {
+    processes = [{ row: sample.process, cpu: myapiCPU }]
+  }
   return {
     sample,
     myapiCPU,
     cpu: percent(host?.cpu_busy ?? null, lastHost?.cpu_busy, total),
     disk: rate(host?.disk, lastHost?.disk, seconds),
     network: rate(host?.network, lastHost?.network, seconds),
-    processes: host
-      ? host.processes?.map(row => ({ row, cpu: processCPU(row, previous.get(row.pid), total) })) ?? null
-      : sample.scope === 'container' ? [{ row: sample.process, cpu: myapiCPU }] : null,
+    processes,
   }
 }
 
@@ -99,7 +103,7 @@ function Trend({ points }: { points: Point[] }) {
   if (!points.some(point => point.cpu != null)) return <p className='text-muted-foreground py-5 text-sm'>{t('Waiting for the next sample')}</p>
 
   const first = points[0].time
-  const last = points[points.length - 1].time
+  const last = points.at(-1)?.time ?? first
   const span = Math.max(last - first, interval)
   let path = ''
   let connected = false
@@ -212,7 +216,9 @@ export function LiveMonitor({ container }: { container?: boolean }) {
     stopped: t('Monitoring stopped'),
     disconnected: t('Monitoring connection lost'),
   }[phase]
-  const action = phase === 'stopped' ? t('Resume monitoring') : phase === 'disconnected' ? t('Reconnect') : t('Start monitoring')
+  let action = t('Start monitoring')
+  if (phase === 'stopped') action = t('Resume monitoring')
+  if (phase === 'disconnected') action = t('Reconnect')
   const sample = view?.sample
   const host = sample?.host
   const containerOnly = sample ? sample.scope === 'container' : container === true
@@ -226,6 +232,11 @@ export function LiveMonitor({ container }: { container?: boolean }) {
     if (value < 1024 ** 2) return `${numeric(value / 1024)} KiB`
     if (value < 1024 ** 3) return `${numeric(value / 1024 ** 2)} MiB`
     return `${numeric(value / 1024 ** 3)} GiB`
+  }
+  const formatRate = (value: Counters | null | undefined, source: Counters | null | undefined) => {
+    if (value) return `${bytes(value.read)}/s / ${bytes(value.write)}/s`
+    if (source && running) return t('Waiting for the next sample')
+    return unknown
   }
   const rows = view?.processes ? [...view.processes].sort((a, b) => {
     const value = (entry: typeof a) => sort === 'cpu' ? entry.cpu : entry.row.rss
@@ -266,8 +277,8 @@ export function LiveMonitor({ container }: { container?: boolean }) {
           </dl>
           {host && <Trend points={points} />}
           <dl className='grid grid-cols-1 gap-3 border-t pt-3 sm:grid-cols-2'>
-            <Metric label={t('Disk read / write')} value={view?.disk ? `${bytes(view.disk.read)}/s / ${bytes(view.disk.write)}/s` : host?.disk && running ? t('Waiting for the next sample') : unknown} />
-            <Metric label={t('Network receive / send')} value={view?.network ? `${bytes(view.network.read)}/s / ${bytes(view.network.write)}/s` : host?.network && running ? t('Waiting for the next sample') : unknown} />
+            <Metric label={t('Disk read / write')} value={formatRate(view?.disk, host?.disk)} />
+            <Metric label={t('Network receive / send')} value={formatRate(view?.network, host?.network)} />
           </dl>
         </div>
       )}
