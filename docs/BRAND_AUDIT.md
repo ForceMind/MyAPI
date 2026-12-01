@@ -63,7 +63,7 @@ CI 应把 `blocking_count` 作为唯一失败条件；`findings` 中的 `legal`�
 | JWT issuer/audience 与签名域 | 令牌验证和跨节点会话一致性 | 先支持 MyAPI 新值签发与旧值只读验证，完成会话轮换后再退役旧值 |
 | `new_api_refresh` Cookie | 浏览器刷新会话 | 双 Cookie 读取、单一新 Cookie 签发，等待旧会话自然过期 |
 | `new-api:*` Redis namespace | 渠道亲和性、缓存和锁 | 双读/单写或版本化 namespace，避免切换时丢锁和缓存污染 |
-| `new_api_error`/`new_api_panic` 等错误类型 | 客户端错误解析与兼容测试 | 增加 provider-neutral MyAPI 错误类型并保留旧值兼容期，按 API 版本退役 |
+| `new_api_error`/`new_api_panic` | 客户端错误解析、服务端诊断与历史日志 | MyAPI 自有错误直接切换为 `myapi_error`/`myapi_panic`，保留 HTTP 状态、业务 `code` 和上游类型的既有处理规则。历史日志保留原值。 |
 | `X-New-Api-Other-Ratios` 等 wire header | 上游/客户端协议兼容 | 新旧 header 并读，明确弃用日期，不改变既有数值语义 |
 
 迁移前必须补充：影响面清单、双读优先级、回滚条件、跨节点部署演练和

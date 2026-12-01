@@ -344,7 +344,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			outcome = "refused"
 		}
 		failover.FinishAttempt(c, outcome, newAPIError.StatusCode, false)
-		if (relayInfo.StrictTokenBudget && strings.HasPrefix(string(newAPIError.GetErrorCode()), "token_budget_")) || strings.HasPrefix(string(newAPIError.GetErrorCode()), "account_threshold_") || isTextUsageDispatchGuardError(newAPIError) || newAPIError.GetErrorType() == types.ErrorTypeNewAPIError && newAPIError.GetErrorCode() == types.ErrorCode("relay_eligibility_changed") {
+		if (relayInfo.StrictTokenBudget && strings.HasPrefix(string(newAPIError.GetErrorCode()), "token_budget_")) || strings.HasPrefix(string(newAPIError.GetErrorCode()), "account_threshold_") || isTextUsageDispatchGuardError(newAPIError) || newAPIError.GetErrorType() == types.ErrorTypeMyAPIError && newAPIError.GetErrorCode() == types.ErrorCode("relay_eligibility_changed") {
 			break
 		}
 
@@ -470,7 +470,7 @@ func currentRelayPolicyGroup(c *gin.Context, fallback string) string {
 }
 
 func isTextUsageDispatchGuardError(err *types.NewAPIError) bool {
-	return err != nil && err.GetErrorType() == types.ErrorTypeNewAPIError && err.GetErrorCode() == types.ErrorCode("usage_dispatch_unresolved") && types.IsSkipRetryError(err)
+	return err != nil && err.GetErrorType() == types.ErrorTypeMyAPIError && err.GetErrorCode() == types.ErrorCode("usage_dispatch_unresolved") && types.IsSkipRetryError(err)
 }
 
 func shouldRetry(c *gin.Context, openaiErr *types.NewAPIError, retryTimes int) bool {
@@ -629,7 +629,7 @@ func RelayMidjourney(c *gin.Context) {
 func RelayNotImplemented(c *gin.Context) {
 	err := types.OpenAIError{
 		Message: "API not implemented",
-		Type:    "new_api_error",
+		Type:    string(types.ErrorTypeMyAPIError),
 		Param:   "",
 		Code:    "api_not_implemented",
 	}

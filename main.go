@@ -28,6 +28,7 @@ import (
 	perfmetrics "github.com/ForceMind/MyAPI/pkg/perf_metrics"
 	"github.com/ForceMind/MyAPI/relay"
 	kitutil "github.com/ForceMind/MyAPI/relaykit/relayconvert/kitutil"
+	"github.com/ForceMind/MyAPI/relaykit/types"
 	"github.com/ForceMind/MyAPI/router"
 	"github.com/ForceMind/MyAPI/service"
 	"github.com/ForceMind/MyAPI/service/authz"
@@ -224,7 +225,7 @@ func main() {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": gin.H{
 				"message": fmt.Sprintf("Panic detected, error: %v. Please submit an issue here: https://github.com/ForceMind/MyAPI/issues", err),
-				"type":    "new_api_panic",
+				"type":    types.ErrorTypeMyAPIPanic,
 			},
 		})
 	}))

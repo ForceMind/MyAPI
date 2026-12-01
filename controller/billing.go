@@ -35,7 +35,7 @@ func GetSubscription(c *gin.Context) {
 	if err != nil {
 		openAIError := types.OpenAIError{
 			Message: err.Error(),
-			Type:    "upstream_error",
+			Type:    string(types.ErrorTypeMyAPIError),
 		}
 		c.JSON(200, gin.H{
 			"error": openAIError,
@@ -44,7 +44,7 @@ func GetSubscription(c *gin.Context) {
 	}
 	quota, err := common.CheckedQuotaBalance(remainQuota, usedQuota)
 	if err != nil {
-		c.JSON(200, gin.H{"error": types.OpenAIError{Message: err.Error(), Type: "upstream_error"}})
+		c.JSON(200, gin.H{"error": types.OpenAIError{Message: err.Error(), Type: string(types.ErrorTypeMyAPIError)}})
 		return
 	}
 	amount := float64(quota)
@@ -93,7 +93,7 @@ func GetUsage(c *gin.Context) {
 	if err != nil {
 		openAIError := types.OpenAIError{
 			Message: err.Error(),
-			Type:    "new_api_error",
+			Type:    string(types.ErrorTypeMyAPIError),
 		}
 		c.JSON(200, gin.H{
 			"error": openAIError,

@@ -331,7 +331,7 @@ func TestRedisModelRateLimitConcurrentRequestsNeverOversell(t *testing.T) {
 	for _, recorder := range rejected {
 		assert.Equal(t, http.StatusTooManyRequests, recorder.Code)
 		assert.Contains(t, recorder.Body.String(), "您已达到请求数限制")
-		assert.Contains(t, recorder.Body.String(), `"type":"new_api_error"`)
+		assert.Contains(t, recorder.Body.String(), `"type":"myapi_error"`)
 	}
 	for _, recorder := range completed {
 		assert.Equal(t, http.StatusNoContent, recorder.Code)
