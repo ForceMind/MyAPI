@@ -35,6 +35,8 @@
 
 候选源码为 `747fe1f2c00e320705cea1e09b9238db5ea27622`。打包与演练在 GitHub Actions 运行。演练起点为服务器任务最后确认的 `8128753419e9d482c8bfd17a77b52755b57ef26c`，对应 beta.69 Full。两端均使用现有 Full 原包。
 
+候选归档在 containerd 中加载后的镜像 ID 为 `sha256:e589bb83feb9bb12c1edb94b71d5db3b88f24a99de768b3dbb798d2444e8e8f2`，与归档 OCI 清单及加载后重导出的清单一致。
+
 - [候选源码 CI](https://github.com/ForceMind/MyAPI/actions/runs/46631543211)
 - [Full + SQLite 打包和临时验收](https://github.com/ForceMind/MyAPI/actions/runs/46644419207)
 - [候选 Full 原包](https://github.com/ForceMind/MyAPI/actions/runs/46644419207/artifacts/15487576367)

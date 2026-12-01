@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 
 const root = 'monitorroot'
+const admin = 'monitoradmin'
 const member = 'monitoruser'
 const credentials = JSON.parse(await Bun.stdin.text())
 const mode = process.argv[2]
@@ -46,9 +47,14 @@ if (mode === 'setup') {
     SelfUseModeEnabled: false, DemoSiteEnabled: false,
   } }), 'Initialize the isolated fixture')
   const token = await login(root, credentials.root, 100)
-  successful(await request('/api/user/', { token, body: {
-    username: member, password: credentials.member, display_name: member, role: 1,
-  } }), 'Create the ordinary fixture account')
+  for (const user of [
+    { username: admin, password: credentials.admin, role: 10 },
+    { username: member, password: credentials.member, role: 1 },
+  ]) {
+    successful(await request('/api/user/', { token, body: {
+      ...user, display_name: user.username,
+    } }), 'Create the fixture account')
+  }
   console.log(JSON.stringify({ initialized: true }))
 } else {
   assert.equal(mode, 'verify')
@@ -58,6 +64,10 @@ if (mode === 'setup') {
   const forbidden = await request(path, { token: memberToken })
   assert.equal(forbidden.status, 403)
   assert.equal(forbidden.body.code, 'AUTH_INSUFFICIENT_PRIVILEGE')
+  const adminToken = await login(admin, credentials.admin, 10)
+  const adminForbidden = await request(path, { token: adminToken })
+  assert.equal(adminForbidden.status, 403)
+  assert.equal(adminForbidden.body.code, 'AUTH_INSUFFICIENT_PRIVILEGE')
   const rootToken = await login(root, credentials.root, 100)
   const sampled = await request(path, { token: rootToken })
   const data = successful(sampled, 'Root monitoring request')
@@ -73,6 +83,7 @@ if (mode === 'setup') {
     root_http_status: sampled.status,
     anonymous_http_status: anonymous.status,
     ordinary_user_http_status: forbidden.status,
+    admin_http_status: adminForbidden.status,
     cache_control: sampled.headers.get('cache-control'),
     scope: data.scope,
     host_unavailable: data.host === null,

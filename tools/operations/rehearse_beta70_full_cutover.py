@@ -93,7 +93,7 @@ secret = secrets.token_hex(32)
 previous_version = "0.2.0-beta.69"
 candidate_version = "0.2.0-beta.70"
 # Administrative user creation accepts passwords of at most 20 characters.
-credentials = {"root": secrets.token_hex(24), "member": secrets.token_hex(9)}
+credentials = {"root": secrets.token_hex(24), "admin": secrets.token_hex(9), "member": secrets.token_hex(9)}
 expected = cutover.expected_accounting(True)
 
 with create_container(old_id, live, secret) as seed:
