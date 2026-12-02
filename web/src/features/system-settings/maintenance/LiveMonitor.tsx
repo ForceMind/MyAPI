@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 
 type Counters = { read: number; write: number }
@@ -98,8 +99,8 @@ function readView(sample: Snapshot, prior: Snapshot | null): View {
   }
 }
 
-function Trend({ points }: { points: Point[] }) {
-  const { t, i18n } = useTranslation()
+function Trend({ points, locale }: { points: Point[]; locale?: string }) {
+  const { t } = useTranslation()
   if (!points.some(point => point.cpu != null)) return <p className='text-muted-foreground py-5 text-sm'>{t('Waiting for the next sample')}</p>
 
   const first = points[0].time
@@ -118,7 +119,7 @@ function Trend({ points }: { points: Point[] }) {
     path += connected ? ` L${x.toFixed(1)},${y.toFixed(1)}` : ` ${move}h0`
     connected = true
   }
-  const time = new Intl.DateTimeFormat(i18n.language, { timeStyle: 'medium' })
+  const time = new Intl.DateTimeFormat(locale, { timeStyle: 'medium' })
   return (
     <div className='mt-4'>
       <h5 className='text-sm font-medium'>{t('CPU trend')}</h5>
@@ -222,7 +223,8 @@ export function LiveMonitor({ container }: { container?: boolean }) {
   const sample = view?.sample
   const host = sample?.host
   const containerOnly = sample ? sample.scope === 'container' : container === true
-  const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 })
+  const locale = toIntlLocale(i18n.resolvedLanguage ?? i18n.language)
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
   const unknown = sample ? t('Unknown') : '—'
   const numeric = (value: number | null | undefined) => value == null ? unknown : number.format(value)
   const formatPercent = (value: number | null | undefined) => value == null ? unknown : `${numeric(value)}%`
@@ -242,7 +244,7 @@ export function LiveMonitor({ container }: { container?: boolean }) {
     const value = (entry: typeof a) => sort === 'cpu' ? entry.cpu : entry.row.rss
     return (value(b) ?? -1) - (value(a) ?? -1) || a.row.pid - b.row.pid
   }) : []
-  const lastSample = sample ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'medium' }).format(sample.sampled_at) : null
+  const lastSample = sample ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' }).format(sample.sampled_at) : null
 
   return (
     <section aria-labelledby={titleId} className='min-w-0 space-y-4'>
@@ -275,7 +277,7 @@ export function LiveMonitor({ container }: { container?: boolean }) {
             <Metric label={t('Available disk space')} value={bytes(host?.disk_free)} />
             <Metric label={t('System load (1 minute)')} value={numeric(host?.load)} />
           </dl>
-          {host && <Trend points={points} />}
+          {host && <Trend points={points} locale={locale} />}
           <dl className='grid grid-cols-1 gap-3 border-t pt-3 sm:grid-cols-2'>
             <Metric label={t('Disk read / write')} value={formatRate(view?.disk, host?.disk)} />
             <Metric label={t('Network receive / send')} value={formatRate(view?.network, host?.network)} />

@@ -3,12 +3,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { LiveMonitor } from '../LiveMonitor'
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+const { get, language } = vi.hoisted(() => ({
+  get: vi.fn(),
+  language: { current: 'en' },
+}))
 vi.mock('@/lib/api', () => ({ api: { get } }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: { time?: string }) => key.replace('{{time}}', options?.time ?? ''),
-    i18n: { language: 'en' },
+    i18n: { language: language.current },
   }),
 }))
 
@@ -25,6 +28,7 @@ const sample = {
 const response = { data: { success: true, data: sample } }
 
 beforeEach(() => {
+  language.current = 'en'
   vi.useFakeTimers()
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
 })
@@ -34,6 +38,56 @@ afterEach(() => {
   vi.useRealTimers()
   get.mockReset()
   vi.restoreAllMocks()
+})
+
+it.each([
+  ['zhCN', 'zh-CN'],
+  ['zhTW', 'zh-TW'],
+])('opens and formats live samples and times with the %s language setting', async (languageCode, locale) => {
+  language.current = languageCode
+  const host = {
+    cpu_total: 100,
+    cpu_busy: 25,
+    memory_used: 1024,
+    memory_size: 2048,
+    disk_free: null,
+    load: 0,
+    disk: null,
+    network: null,
+    processes: [],
+    processes_truncated: false,
+  }
+  const first = { ...sample, scope: 'host', host, inbound: 1234 }
+  const second = {
+    ...first,
+    sampled_at: first.sampled_at + 5000,
+    host: { ...host, cpu_total: 200, cpu_busy: 75 },
+  }
+  get.mockResolvedValueOnce({ data: { success: true, data: first } })
+  get.mockResolvedValueOnce({ data: { success: true, data: second } })
+
+  render(<LiveMonitor />)
+  expect(screen.getByText('Monitoring has not started')).toBeVisible()
+  expect(get).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Start monitoring' }))
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(screen.getByText('Inbound HTTP connections').nextElementSibling).toHaveTextContent(
+    new Intl.NumberFormat(locale).format(1234)
+  )
+
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  const time = new Intl.DateTimeFormat(locale, { timeStyle: 'medium' })
+  expect(screen.getByRole('img', { name: 'CPU trend' })).toBeVisible()
+  expect(screen.getByText(time.format(first.sampled_at))).toBeVisible()
+  expect(screen.getByText(time.format(second.sampled_at))).toBeVisible()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Stop monitoring' }))
+  const last = new Intl.DateTimeFormat(locale, {
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+  }).format(second.sampled_at)
+  expect(screen.getByText("Last successful sample: " + last)).toBeVisible()
+  expect(get).toHaveBeenCalledTimes(2)
 })
 
 it('waits for a manual start and leaves no overlapping or late polling after a stop', async () => {
