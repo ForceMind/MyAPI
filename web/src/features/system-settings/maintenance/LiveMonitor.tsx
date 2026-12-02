@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 
@@ -48,9 +49,10 @@ type View = {
 }
 
 type Phase = 'idle' | 'loading' | 'running' | 'stopped' | 'disconnected'
-type Point = { time: number; cpu: number | null }
+type Point = { time: number; cpu: number | null; myapiCPU: number | null }
 
 const interval = 5000
+const trendWindow = 5 * 60 * 1000
 const maxPoints = 241
 
 function counterDelta(current: number | null | undefined, prior: number | null | undefined) {
@@ -99,9 +101,10 @@ function readView(sample: Snapshot, prior: Snapshot | null): View {
   }
 }
 
-function Trend({ points, locale }: { points: Point[]; locale?: string }) {
+function Trend({ points, locale, service = false }: { points: Point[]; locale?: string; service?: boolean }) {
   const { t } = useTranslation()
-  if (!points.some(point => point.cpu != null)) return <p className='text-muted-foreground py-5 text-sm'>{t('Waiting for the next sample')}</p>
+  const label = service ? t('MyAPI CPU trend') : t('CPU trend')
+  if (!points.some(point => (service ? point.myapiCPU : point.cpu) != null)) return <p className='text-muted-foreground py-5 text-sm'>{t('Waiting for the next sample')}</p>
 
   const first = points[0].time
   const last = points.at(-1)?.time ?? first
@@ -109,12 +112,13 @@ function Trend({ points, locale }: { points: Point[]; locale?: string }) {
   let path = ''
   let connected = false
   for (const point of points) {
-    if (point.cpu == null) {
+    const cpu = service ? point.myapiCPU : point.cpu
+    if (cpu == null) {
       connected = false
       continue
     }
     const x = 10 + 580 * ((point.time - first) / span)
-    const y = 5 + 100 - point.cpu
+    const y = 5 + 100 - cpu
     const move = `M${x.toFixed(1)},${y.toFixed(1)}`
     path += connected ? ` L${x.toFixed(1)},${y.toFixed(1)}` : ` ${move}h0`
     connected = true
@@ -122,12 +126,15 @@ function Trend({ points, locale }: { points: Point[]; locale?: string }) {
   const time = new Intl.DateTimeFormat(locale, { timeStyle: 'medium' })
   return (
     <div className='mt-4'>
-      <h5 className='text-sm font-medium'>{t('CPU trend')}</h5>
+      <div className='flex flex-wrap items-baseline justify-between gap-2'>
+        <h5 className='text-sm font-medium'>{label}</h5>
+        <span className='text-muted-foreground text-xs'>{t('Last 5 minutes')}</span>
+      </div>
       <div className='mt-2 flex items-stretch gap-2'>
         <div aria-hidden className='text-muted-foreground flex flex-col justify-between text-xs'>
           <span>100%</span><span>50%</span><span>0%</span>
         </div>
-        <svg role='img' aria-label={t('CPU trend')} viewBox='0 0 600 110' preserveAspectRatio='none' className='h-28 w-full'>
+        <svg role='img' aria-label={label} viewBox='0 0 600 110' preserveAspectRatio='none' className='h-28 min-w-0 flex-1'>
           <path d='M0,5H600 M0,55H600 M0,105H600' stroke='currentColor' className='text-border' />
           <path d={path} fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' vectorEffect='non-scaling-stroke' className='text-primary' />
         </svg>
@@ -137,12 +144,13 @@ function Trend({ points, locale }: { points: Point[]; locale?: string }) {
   )
 }
 
-export function LiveMonitor({ container }: { container?: boolean }) {
+export function LiveMonitor({ container, active = true }: { container?: boolean; active?: boolean }) {
   const { t, i18n } = useTranslation()
   const titleId = useId()
   const [phase, setPhase] = useState<Phase>('idle')
   const [view, setView] = useState<View | null>(null)
   const [points, setPoints] = useState<Point[]>([])
+  const [processesOpen, setProcessesOpen] = useState(false)
   const [sort, setSort] = useState<'cpu' | 'rss'>('cpu')
   const session = useRef<AbortController | null>(null)
   const timer = useRef<number | undefined>(undefined)
@@ -153,12 +161,17 @@ export function LiveMonitor({ container }: { container?: boolean }) {
     window.clearTimeout(timer.current)
   }, [])
 
+  const stop = useCallback(() => {
+    if (!session.current) return
+    cancel()
+    setPhase('stopped')
+  }, [cancel])
+
+  useLayoutEffect(() => {
+    if (!active) stop()
+  }, [active, stop])
+
   useEffect(() => {
-    const stop = () => {
-      if (!session.current) return
-      cancel()
-      setPhase('stopped')
-    }
     const hide = () => {
       if (document.hidden) stop()
     }
@@ -176,10 +189,10 @@ export function LiveMonitor({ container }: { container?: boolean }) {
       window.removeEventListener('offline', offline)
       cancel()
     }
-  }, [cancel])
+  }, [cancel, stop])
 
   function start() {
-    if (session.current || document.hidden) return
+    if (!active || session.current || document.hidden) return
     const run = new AbortController()
     session.current = run
     setPhase('loading')
@@ -197,7 +210,11 @@ export function LiveMonitor({ container }: { container?: boolean }) {
         const next = readView(data.data, prior)
         prior = data.data
         setView(next)
-        setPoints(history => [...history, { time: next.sample.sampled_at, cpu: next.cpu }].slice(-maxPoints))
+        const time = next.sample.sampled_at
+        setPoints((history) => [
+          ...history.filter((point) => point.time >= time - trendWindow && point.time < time),
+          { time, cpu: next.cpu, myapiCPU: next.myapiCPU },
+        ].slice(-maxPoints))
         setPhase('running')
         timer.current = window.setTimeout(() => { void poll() }, Math.max(0, interval - (performance.now() - started)))
       } catch {
@@ -240,7 +257,7 @@ export function LiveMonitor({ container }: { container?: boolean }) {
     if (source && running) return t('Waiting for the next sample')
     return unknown
   }
-  const rows = view?.processes ? [...view.processes].sort((a, b) => {
+  const rows = processesOpen && view?.processes ? [...view.processes].sort((a, b) => {
     const value = (entry: typeof a) => sort === 'cpu' ? entry.cpu : entry.row.rss
     return (value(b) ?? -1) - (value(a) ?? -1) || a.row.pid - b.row.pid
   }) : []
@@ -256,9 +273,11 @@ export function LiveMonitor({ container }: { container?: boolean }) {
             {status}
           </p>
           {phase === 'idle' && <p className='text-muted-foreground text-sm'>{t('Start to sample every 5 seconds. Leaving this page stops monitoring.')}</p>}
-          {(phase === 'stopped' || phase === 'disconnected') && <p className='text-muted-foreground text-sm'>{lastSample ? t('Last successful sample: {{time}}', { time: lastSample }) : t('No successful sample yet')}</p>}
+          {(sample || phase === 'stopped' || phase === 'disconnected') && <p className='text-muted-foreground text-sm'>{lastSample ? t('Last successful sample: {{time}}', { time: lastSample }) : t('No successful sample yet')}</p>}
         </div>
-        {running ? <Button type='button' variant='outline' onClick={() => { cancel(); setPhase('stopped') }}>{t('Stop monitoring')}</Button> : <Button type='button' onClick={start}>{action}</Button>}
+        <Button type='button' variant={running ? 'outline' : 'default'} className='min-h-11' onClick={running ? stop : start}>
+          {running ? t('Stop monitoring') : action}
+        </Button>
       </header>
 
       {containerOnly && (
@@ -268,65 +287,76 @@ export function LiveMonitor({ container }: { container?: boolean }) {
         </div>
       )}
 
-      {!containerOnly && (
+      {!sample && !containerOnly && (
+        <p className='text-muted-foreground text-sm'>{t('Monitoring scope will appear after the first sample')}</p>
+      )}
+
+      {sample && !containerOnly && (
         <div className='space-y-3 rounded-lg border p-4'>
           <h5 className='font-medium'>{t('Entire server')}</h5>
-          <dl className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
+          <dl className='grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6'>
             <Metric label={t('CPU')} value={formatPercent(view?.cpu)} />
             <Metric label={t('Memory')} value={host?.memory_used != null && host.memory_size != null ? `${bytes(host.memory_used)} / ${bytes(host.memory_size)}` : unknown} />
             <Metric label={t('Available disk space')} value={bytes(host?.disk_free)} />
             <Metric label={t('System load (1 minute)')} value={numeric(host?.load)} />
-          </dl>
-          {host && <Trend points={points} locale={locale} />}
-          <dl className='grid grid-cols-1 gap-3 border-t pt-3 sm:grid-cols-2'>
             <Metric label={t('Disk read / write')} value={formatRate(view?.disk, host?.disk)} />
             <Metric label={t('Network receive / send')} value={formatRate(view?.network, host?.network)} />
           </dl>
+          {host && <Trend points={points} locale={locale} />}
         </div>
       )}
 
-      <div className='grid min-w-0 gap-4 xl:grid-cols-2'>
-        <section className='min-w-0 rounded-lg border p-4'>
-          <h5 className='font-medium'>{t('Process usage')}</h5>
-          {host?.processes_truncated && <p className='text-muted-foreground mt-1 text-xs'>{t('Process list is based on a partial sample')}</p>}
-          {rows.length > 0 ? (
-            <table className='mt-2 w-full table-fixed text-left text-sm'>
-              <thead className='text-muted-foreground border-b'>
-                <tr>
-                  <th scope='col' className='w-1/3 py-1'>{t('Process')}</th>
-                  <th scope='col' className='w-1/6 py-1'>PID</th>
-                  <th scope='col' aria-sort={sort === 'cpu' ? 'descending' : 'none'}>
-                    <Button type='button' variant='ghost' size='sm' className='px-1' onClick={() => setSort('cpu')}>{t('CPU')}{sort === 'cpu' && ' ↓'}</Button>
-                  </th>
-                  <th scope='col' aria-sort={sort === 'rss' ? 'descending' : 'none'}>
-                    <Button type='button' variant='ghost' size='sm' className='px-1' onClick={() => setSort('rss')}>{t('Memory')}{sort === 'rss' && ' ↓'}</Button>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.slice(0, 10).map(({ row, cpu }) => (
-                  <tr key={row.pid} className='border-b last:border-b-0'>
-                    <th scope='row' className='py-2 pr-1 text-left font-medium break-all'>{row.name}</th>
-                    <td className='py-2 pr-1 tabular-nums'>{row.pid}</td>
-                    <td className='p-1 tabular-nums'>{formatPercent(cpu)}</td>
-                    <td className='p-1 tabular-nums'>{bytes(row.rss)}</td>
+      {sample && (
+        <>
+          <section className='min-w-0 rounded-lg border p-4'>
+            <h5 className='mb-2 font-medium'>{t('MyAPI service')}</h5>
+            <dl className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
+              <Metric label={t('CPU')} value={formatPercent(view?.myapiCPU)} />
+              <Metric label={t('Memory')} value={bytes(sample.process.rss)} />
+              <Metric label={t('Inbound HTTP connections')} value={numeric(sample.inbound)} />
+              <Metric label={t('Upstream connections')} value={numeric(sample.upstream)} />
+            </dl>
+            <Trend points={points} locale={locale} service />
+          </section>
+          <Collapsible open={processesOpen} onOpenChange={setProcessesOpen} className='min-w-0 space-y-3'>
+            <CollapsibleTrigger render={<Button variant='outline' className='min-h-11' />}>
+              {t('Process details')}
+            </CollapsibleTrigger>
+            <CollapsibleContent className='min-w-0 rounded-lg border p-3'>
+              <h5 className='font-medium'>{t('Process usage')}</h5>
+            {host?.processes_truncated && <p className='text-muted-foreground mt-1 text-xs'>{t('Process list is based on a partial sample')}</p>}
+            {rows.length > 0 ? (
+              <div className='mt-2 overflow-x-auto'>
+              <table className='w-full min-w-72 table-fixed text-left text-sm'>
+                <thead className='text-muted-foreground border-b'>
+                  <tr>
+                    <th scope='col' className='w-1/3 py-1'>{t('Process')}</th>
+                    <th scope='col' className='w-1/6 py-1'>PID</th>
+                    <th scope='col' aria-sort={sort === 'cpu' ? 'descending' : 'none'}>
+                      <Button type='button' variant='ghost' size='sm' className='px-1' onClick={() => setSort('cpu')}>{t('CPU')}{sort === 'cpu' && ' ↓'}</Button>
+                    </th>
+                    <th scope='col' aria-sort={sort === 'rss' ? 'descending' : 'none'}>
+                      <Button type='button' variant='ghost' size='sm' className='px-1' onClick={() => setSort('rss')}>{t('Memory')}{sort === 'rss' && ' ↓'}</Button>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : <p className='text-muted-foreground mt-2 text-sm'>{sample ? t('Process data unavailable') : t('Visible processes appear after sampling starts')}</p>}
-        </section>
-
-        <section className='min-w-0 rounded-lg border p-4'>
-          <h5 className='mb-2 font-medium'>{t('MyAPI service')}</h5>
-          <dl className='grid grid-cols-2 gap-3'>
-            <Metric label={t('CPU')} value={formatPercent(view?.myapiCPU)} />
-            <Metric label={t('Memory')} value={bytes(sample?.process.rss)} />
-            <Metric label={t('Inbound HTTP connections')} value={numeric(sample?.inbound)} />
-            <Metric label={t('Upstream connections')} value={numeric(sample?.upstream)} />
-          </dl>
-        </section>
-      </div>
+                </thead>
+                <tbody>
+                  {rows.slice(0, 10).map(({ row, cpu }) => (
+                    <tr key={row.pid} className='border-b last:border-b-0'>
+                      <th scope='row' className='py-2 pr-1 text-left font-medium break-all'>{row.name}</th>
+                      <td className='py-2 pr-1 tabular-nums'>{row.pid}</td>
+                      <td className='p-1 tabular-nums'>{formatPercent(cpu)}</td>
+                      <td className='p-1 tabular-nums'>{bytes(row.rss)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              </div>
+            ) : <p className='text-muted-foreground mt-2 text-sm'>{t('Process data unavailable')}</p>}
+            </CollapsibleContent>
+          </Collapsible>
+        </>
+      )}
     </section>
   )
 }

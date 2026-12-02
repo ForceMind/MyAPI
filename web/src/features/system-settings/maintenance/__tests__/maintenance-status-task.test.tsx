@@ -23,6 +23,7 @@ it('a performance read failure is visible and retries explicitly without inventi
   })
   const user = userEvent.setup()
   await renderListRoute({ client, path: '/system-settings/operations/performance', element: <PerformanceSection defaultValues={defaults} /> })
+  await userEvent.setup().click(screen.getByRole('tab', { name: 'Cache & maintenance' }))
   const failure = await screen.findByRole('alert')
   expect(failure).toHaveTextContent('Synthetic statistics unavailable')
   await user.click(within(failure).getByRole('button', { name: 'Retry' }))
@@ -37,7 +38,10 @@ it('cache cleanup preserves the original ten-minute confirmation and pending loc
   const remove = vi.spyOn(api, 'delete').mockReturnValue(pending)
   const user = userEvent.setup()
   await renderListRoute({ client, path: '/system-settings/operations/performance', element: <PerformanceSection defaultValues={defaults} /> })
-  await user.click(screen.getByRole('button', { name: 'Clean up inactive cache' }))
+  await userEvent.setup().click(screen.getByRole('tab', { name: 'Cache & maintenance' }))
+  await user.click(screen.getByRole('button', { name: 'More maintenance actions' }))
+  const cleanupButton = screen.getByRole('button', { name: 'Clean up inactive cache' })
+  await user.click(cleanupButton)
   const confirmation = await screen.findByRole('alertdialog', { name: 'Confirm cleanup of inactive disk cache?' })
   expect(confirmation).toHaveTextContent('more than 10 minutes')
   await user.click(within(confirmation).getByRole('button', { name: 'Confirm' }))
@@ -49,6 +53,8 @@ it('cache cleanup preserves the original ten-minute confirmation and pending loc
   expect(remove).toHaveBeenCalledTimes(1)
   expect(remove).toHaveBeenCalledWith('/api/performance/disk_cache', { skipAuthRefresh: true })
   expect(remove.mock.calls[0]?.[0]).toBe('/api/performance/disk_cache')
+  await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }))
+  expect(cleanupButton).toHaveFocus()
 })
 
 it('unreadable server log storage metadata is an error rather than a disabled or empty log directory', async () => {
@@ -69,6 +75,7 @@ it('missing optional cache statistics remain unavailable rather than displaying 
     return { data: { success: true, data: {} } }
   })
   await renderListRoute({ client, path: '/system-settings/operations/performance', element: <PerformanceSection defaultValues={defaults} /> })
+  await userEvent.setup().click(screen.getByRole('tab', { name: 'Cache & maintenance' }))
   expect(await screen.findByText('Cache statistics unavailable')).toBeVisible()
   expect(screen.queryByText('0 Bytes')).not.toBeInTheDocument()
 })
