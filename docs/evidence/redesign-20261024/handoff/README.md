@@ -2,6 +2,12 @@
 
 ## 零、最新交接状态（优先于下文历史阶段描述）
 
+### 2026-12-02 · beta.71 Full 合并更新
+
+应用源码 f66cb4604eb0ff0dc8641e47f63ac197bd0e611d，树 2448b9275bd7adfc5d6f74ddea21168c7e3640a9。包含监控中文格式、渠道额度误报与重置倒计时、渠道文案补齐。候选与现网均显示 beta.71，必须核对源码、树和原包的运行 OCI。现网起点为 acf5f1af 的 Full 原包。保持同一 SQLite/WAL、配置和开关，排空旧写入后验证完整性、外键、账务和独立备份。切换失败保留现网数据和停止点，禁止回灌旧快照或调用模型重放。
+
+[源码 CI](https://github.com/ForceMind/MyAPI/actions/runs/46853300784) · [Full 打包与 API 验收](https://github.com/ForceMind/MyAPI/actions/runs/46870245750) · [Full 原包](https://github.com/ForceMind/MyAPI/actions/runs/46870245750/artifacts/15597854248) · [同存储演练](https://github.com/ForceMind/MyAPI/actions/workflows/beta71-full-cutover.yml)。演练和生产结果分别以对应回执为准。
+
 ### 2026-12-01 · beta.71 Full 更新交接
 
 候选源码为 `acf5f1af028e060b211a70249ca71450f1ff8524`。以现网 beta.69 Full `8128753419e9d482c8bfd17a77b52755b57ef26c` 为演练起点。候选原包先通过 Full + SQLite 临时验收，再在 containerd 演练中核对镜像身份、配置和账务。生产按同一原包及演练报告核验后切换。

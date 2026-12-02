@@ -1,4 +1,4 @@
-name: Rehearse beta.71 Full upgrade on containerd
+name: Rehearse combined beta.71 Full update on containerd
 
 on:
   push:
@@ -17,13 +17,13 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     env:
-      CANDIDATE_ARTIFACT: '15496583142'
-      CANDIDATE_RECORD: '15498975100'
-      CANDIDATE_ZIP_SHA256: 62ca6d3b181b0c1ca1f028a393177b679ae0b14ed449549c2b2a03beaa7e7260
-      CANDIDATE_RECORD_SHA256: 86d487fece10f2f4dc602512443c2250b8c1f0c1eb3df5b4c695005ddc2fe54a
-      CANDIDATE_BUNDLE_MANIFEST: 0191aa4e0c97325fabe08b9ce99247172cecd85e19a86dc4c46b140cccf65828
-      CANDIDATE_BUILDX_MANIFEST: sha256:c614633f3df59921d7a977e87f64a95bd76fe04ea1154ed228747833797bc71c
-      CANDIDATE_CONFIG: sha256:c79cf2cabf8febfacc574e5ebf8f7b217606a06994b6e871d2888e697955faec
+      CANDIDATE_ARTIFACT: '15597854248'
+      CANDIDATE_RECORD: '15596889444'
+      CANDIDATE_ZIP_SHA256: 3aa340093b8b4461f540232edf3f1433ea45f55b69759f30e7673b6186aa6ff6
+      CANDIDATE_RECORD_SHA256: 20c27715bacaaee40ec8a6378e3ef7e99e58f6adcf1249e6ed8649d89e9253aa
+      CANDIDATE_BUNDLE_MANIFEST: a34299f27b994518c0f0c9b90cfe7db6ba4e6573027c524a87dd0766125a1955
+      CANDIDATE_BUILDX_MANIFEST: sha256:301c0322291f9d978415fd5881a4c6caf8633e46a9ad1ab212b8810f313826bc
+      CANDIDATE_CONFIG: sha256:bed72aca8eb0cf4f84693031fd0470cfb55fb7d14608dcd077050cd6e0932910
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -36,10 +36,11 @@ jobs:
           set -euo pipefail
           umask 077
           [[ "$(gh api repos/ForceMind/MyAPI/actions/runs/46665849350 --jq '[.head_sha,.run_attempt,.conclusion] | @tsv')" == $'acf5f1af028e060b211a70249ca71450f1ff8524\t1\tsuccess' ]]
+          [[ "$(gh api repos/ForceMind/MyAPI/actions/runs/46870245750 --jq '[.head_sha,.run_attempt,.conclusion] | @tsv')" == $'f66cb4604eb0ff0dc8641e47f63ac197bd0e611d\t1\tsuccess' ]]
           dir="$RUNNER_TEMP/live-monitor-cutover"
           mkdir "$dir"
-          for spec in '15356856955 quota-window.zip' '15355964406 quota-window.dockerbuild' \
-                      "$CANDIDATE_ARTIFACT beta71.zip" "$CANDIDATE_RECORD beta71.dockerbuild"; do
+          for spec in '15496583142 beta71-live.zip' '15498975100 beta71-live.dockerbuild' \
+                      "$CANDIDATE_ARTIFACT beta71-combined.zip" "$CANDIDATE_RECORD beta71-combined.dockerbuild"; do
             read -r id file <<< "$spec"
             gh api "repos/ForceMind/MyAPI/actions/artifacts/$id/zip" > "$dir/$file"
           done

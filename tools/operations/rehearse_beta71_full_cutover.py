@@ -40,7 +40,7 @@ def readonly_connection_after_transaction(path):
 
 def monitor_check(instance, mode, credentials):
     harness = Path(__file__).with_name("rehearse_live_monitor.mjs").resolve()
-    tag = "myapi-smoke-fixture:bun-full-46665849350-1"
+    tag = "myapi-smoke-fixture:bun-full-46870245750-1"
     result = subprocess.run(
         ["docker", "run", "--rm", "-i", "--pull", "never", "--network", f"container:{instance}",
          "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -56,14 +56,14 @@ def monitor_check(instance, mode, credentials):
 
 root = Path(os.environ["RUNNER_TEMP"]).resolve() / "live-monitor-cutover"
 previous_bundle = Bundle(
-    "quota-window", 15356856955, 15355964406, "46376223400",
-    "8128753419e9d482c8bfd17a77b52755b57ef26c", "5fc822b0cc122f1aac052b34212391cd51c2b67b",
-    "a8f14eaed49bf42d27a5463ae0d9e610827d62b19f3eace2cd9697642ec69a41", "076cacbee84b678fc537e68b6825e923c92d42d3d05f2a4f0566cd53e0dcbea7", "40f2d0cb62fc8639205de23120395f6d8cc85617ad533f95d65ee2bc3c0dd7f2",
-    "sha256:b0d57c47fc99d673608df51b7a6cdf4930d8ffc688f8dd897a0b0b5d9864f9a7", "sha256:619b7a141eeeb8685b6ab353ac2e0256a86c88cb0e4d0664d7108baad905abe7",
+    "beta71-live", 15496583142, 15498975100, "46665849350",
+    "acf5f1af028e060b211a70249ca71450f1ff8524", "facd77caa7f6c68a3fe641c41cb1eb08d7f22232",
+    "62ca6d3b181b0c1ca1f028a393177b679ae0b14ed449549c2b2a03beaa7e7260", "86d487fece10f2f4dc602512443c2250b8c1f0c1eb3df5b4c695005ddc2fe54a", "0191aa4e0c97325fabe08b9ce99247172cecd85e19a86dc4c46b140cccf65828",
+    "sha256:c614633f3df59921d7a977e87f64a95bd76fe04ea1154ed228747833797bc71c", "sha256:c79cf2cabf8febfacc574e5ebf8f7b217606a06994b6e871d2888e697955faec",
 )
 candidate_bundle = Bundle(
-    "beta71", int(os.environ["CANDIDATE_ARTIFACT"]), int(os.environ["CANDIDATE_RECORD"]),
-    "46665849350", "acf5f1af028e060b211a70249ca71450f1ff8524", "facd77caa7f6c68a3fe641c41cb1eb08d7f22232",
+    "beta71-combined", int(os.environ["CANDIDATE_ARTIFACT"]), int(os.environ["CANDIDATE_RECORD"]),
+    "46870245750", "f66cb4604eb0ff0dc8641e47f63ac197bd0e611d", "2448b9275bd7adfc5d6f74ddea21168c7e3640a9",
     os.environ["CANDIDATE_ZIP_SHA256"], os.environ["CANDIDATE_RECORD_SHA256"],
     os.environ["CANDIDATE_BUNDLE_MANIFEST"], os.environ["CANDIDATE_BUILDX_MANIFEST"],
     os.environ["CANDIDATE_CONFIG"],
@@ -81,7 +81,7 @@ previous = verify_image(root, previous_bundle)
 candidate = verify_image(root, candidate_bundle)
 old_id = previous["archive_oci_manifest_and_loaded_image_id"]
 new_id = candidate["archive_oci_manifest_and_loaded_image_id"]
-assert old_id == "sha256:f2b642f378edaaf917343ee4718b2ae466e5412c6aa4f6f131887e7443e9bf3f"
+assert old_id == "sha256:26af83eb40c4a1d74ba1c24d628e8c0a628ee9b6c3a62a9bfd08bdca7443bf02"
 assert old_id != new_id, "The images must be distinguished by their OCI identity"
 
 live = root / "live"
@@ -89,7 +89,7 @@ live.mkdir()
 db = live / "my-api.db"
 backup = root / "precutover.db"
 secret = secrets.token_hex(32)
-previous_version = "0.2.0-beta.69"
+previous_version = "0.2.0-beta.71"
 candidate_version = "0.2.0-beta.71"
 # Administrative user creation accepts passwords of at most 20 characters.
 credentials = {"root": secrets.token_hex(24), "admin": secrets.token_hex(9), "member": secrets.token_hex(9)}
