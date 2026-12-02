@@ -5,13 +5,19 @@ import { useTranslation } from 'react-i18next'
 import { SummaryDisclosure } from '@/components/summary-disclosure'
 import { formatQuotaDuration } from '@/features/channels/lib/quota-history'
 import type { ChannelQuotaChangeItem } from '@/features/channels/types'
-import { nativeWindowResetAt, nativeWindowResetLabel, nativeWindowState, nativeWindowUsage } from '@/features/personal-upstream/window-state'
+import { nativeWindowResetLabel, nativeWindowUsage } from '@/features/personal-upstream/window-state'
 import { formatTimestampToDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { formatWindowCountdown, windowName } from './connection-format'
+import { windowName } from './connection-format'
 import { ConnectionEvidenceContext } from './connection-evidence-context'
-import { describeConnectionWindow, isHistoricalConnectionWindow, savedBalanceAmount } from './window-state'
+import {
+  connectionWindowCountdown,
+  describeConnectionWindow,
+  isHistoricalConnectionWindow,
+  isInapplicableCodexBalanceQuery,
+  savedBalanceAmount,
+} from './window-state'
 
 const fiveHourWindowDuration = 5 * 3600
 const subscriptionWindowDurations = [fiveHourWindowDuration, 7 * 24 * 3600]
@@ -64,8 +70,11 @@ export function ConnectionEvidenceSummary(props: {
   if (noSavedWindows && !props.showSubscriptionCountdown) {
     return <div><p>{t('No saved window sample')}</p><p>{t('Window query capability unknown')}</p></div>
   }
-  const hasBalance = props.windows.some((item) => item.metric_type === 'balance')
-  const rows = props.windows
+  const currentWindows = props.compact
+    ? props.windows.filter((item) => !isInapplicableCodexBalanceQuery(item))
+    : props.windows
+  const hasBalance = currentWindows.some((item) => item.metric_type === 'balance')
+  const rows = currentWindows
     .filter((item) => !(
       props.showSubscriptionCountdown &&
       item.source === 'codex_wham_usage' &&
@@ -96,13 +105,12 @@ export function ConnectionEvidenceSummary(props: {
           </li>
         }
         const used = nativeWindowUsage(item)
-        const resetAt = props.showSubscriptionCountdown ? nativeWindowResetAt(item) : null
-        let reset = props.showResetTime
-          ? nativeWindowResetLabel(item, props.now, t)
+        const countdown = props.showSubscriptionCountdown
+          ? connectionWindowCountdown(item, props.now, t)
           : null
-        if (resetAt !== null && resetAt > props.now && nativeWindowState(item, props.now) === 'available') {
-          reset = t('Resets in {{duration}}', { duration: formatWindowCountdown(resetAt - props.now, t) })
-        }
+        const reset = countdown ?? (props.showResetTime
+          ? nativeWindowResetLabel(item, props.now, t)
+          : null)
         const balance = savedBalanceAmount(item)
         const state = describeConnectionWindow(item, props.windows, props.now, t)
         let stateLabel = state.label

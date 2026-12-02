@@ -22,6 +22,7 @@ import { windowName } from '@/features/connections/connection-format'
 import type { ConnectionSummary } from '@/features/connections/connection-state'
 import {
   describeConnectionWindow,
+  isInapplicableCodexBalanceQuery,
   savedBalanceAmount,
 } from '@/features/connections/window-state'
 import { nativeWindowUsage } from '@/features/personal-upstream/window-state'
@@ -69,7 +70,10 @@ export function SavedWindowsOverview(props: {
   let earliest = Infinity
   let latest = -Infinity
   let invalidTimes = 0
-  for (const item of props.windows) {
+  for (const observation of props.windows) {
+    const item = isInapplicableCodexBalanceQuery(observation)
+      ? { ...observation, status: 'unsupported' }
+      : observation
     const state = describeConnectionWindow(
       item,
       groups.get(item.channel_id) ?? [item],

@@ -902,6 +902,48 @@ describe('Lite access tasks and optional flow details', () => {
     ).not.toBeInTheDocument()
   })
 
+  test('unsupported Codex balance history does not inflate the number of failed accounts', async () => {
+    setUser(ROLE.ADMIN, { read: true })
+    const saved = [
+      {
+        channel_id: 1,
+        name: 'Legacy generic balance',
+        series_id: 'legacy-codex-balance',
+        metric_type: 'balance',
+        unit: 'usd',
+        source: 'channel_type_57',
+        status: 'error',
+        observed_at: NOW - 20,
+      },
+      {
+        channel_id: 2,
+        name: 'Real WHAM failure',
+        series_id: 'failed-window',
+        metric_type: 'codex_rate_limit',
+        unit: 'percent',
+        source: 'codex_wham_usage',
+        status: 'error',
+        observed_at: NOW - 10,
+      },
+    ]
+    const adapter = api.defaults.adapter as AxiosAdapter
+    api.defaults.adapter = async (config) => {
+      if (config.url?.startsWith('/api/channel/quota/changes')) {
+        return {
+          config,
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          data: { success: true, data: { items: saved } },
+        }
+      }
+      return adapter(config)
+    }
+    renderOverview({ product_edition: 'full' })
+    expect(await screen.findByText('Accounts with failed samples: 1')).toBeVisible()
+    expect(screen.queryByText('Accounts with failed samples: 2')).not.toBeInTheDocument()
+  })
+
   test('saved remaining windows, observation times and existing attention remain outside closed details', async () => {
     setUser(ROLE.ADMIN, { read: true })
     const observation = (

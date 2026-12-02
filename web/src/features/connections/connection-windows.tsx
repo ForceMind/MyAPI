@@ -20,7 +20,12 @@ import { formatTimestampToDate } from '@/lib/format'
 
 import { windowName } from './connection-format'
 import { ConnectionEvidenceQuality } from './connection-evidence-summary'
-import { describeConnectionWindow, savedBalanceAmount } from './window-state'
+import {
+  connectionWindowCountdown,
+  describeConnectionWindow,
+  isInapplicableCodexBalanceQuery,
+  savedBalanceAmount,
+} from './window-state'
 
 /**
  * The connection's saved account windows (design v2 upstream "windows"):
@@ -44,7 +49,9 @@ export function ConnectionWindows(props: {
   const { t } = useTranslation()
   const [resetCreditsOpen, setResetCreditsOpen] = useState(false)
   const resetCreditsButton = useRef<HTMLButtonElement>(null)
-  const hasBalance = props.query.data?.some((item) => item.metric_type === 'balance') ?? false
+  const savedWindows = props.query.data ?? []
+  const windows = savedWindows.filter((item) => !isInapplicableCodexBalanceQuery(item))
+  const hasBalance = windows.some((item) => item.metric_type === 'balance')
   const heading = hasBalance ? t('Saved quota evidence') : t('Saved account windows')
   return (
     <section
@@ -97,24 +104,34 @@ export function ConnectionWindows(props: {
       {!props.query.isPending && !props.query.isError && !props.query.complete && (
         <p role='status' className='text-body text-warning'>{t('Saved quota evidence is incomplete. Missing series and earlier failures may be omitted.')}</p>
       )}
-      {props.query.data?.length === 0 && props.query.complete && !props.query.isError && (
+      {windows.length === 0 && props.query.complete && !props.query.isError && (
         <p className='text-body text-muted-foreground'>
           {t(
             'No saved subscription windows for this connection. This does not mean the connection is unavailable.'
           )}
         </p>
       )}
-      {!props.query.isPending && !props.query.isError && !props.query.data?.some((item) => item.metric_type === 'codex_rate_limit') && (
+      {!props.query.isPending && !props.query.isError && !windows.some((item) => item.metric_type === 'codex_rate_limit') && (
         <p className='text-body text-muted-foreground'>{t('Window query capability unknown')}</p>
       )}
-      {!props.query.isError && (props.query.data?.length ?? 0) > 0 && (
+      {!props.query.isError && windows.length > 0 && (
         <ul className='flex min-w-0 flex-col gap-4'>
-          {props.query.data?.map((item) => {
+          {windows.map((item) => {
             const used = nativeWindowUsage(item)
             const reset = nativeWindowResetLabel(item, props.now, t)
+            const countdown = connectionWindowCountdown(item, props.now, t)
+            const consumption = item.consumption
+            const observedConsumption = consumption?.observed
+            const hasEstimate =
+              item.metric_type === 'codex_rate_limit' &&
+              consumption?.unit === 'percent' &&
+              (consumption.pair_count ?? 0) > 0 &&
+              typeof observedConsumption === 'number' &&
+              Number.isFinite(observedConsumption) &&
+              observedConsumption >= 0
             const described = describeConnectionWindow(
               item,
-              props.query.data ?? [],
+              savedWindows,
               props.now,
               t
             )
@@ -169,7 +186,22 @@ export function ConnectionWindows(props: {
                     {reset && (
                       <div>
                         <dt className='sr-only'>{t('Reset time')}</dt>
-                        <dd>{reset}</dd>
+                        <dd>
+                          {countdown && (
+                            <span className='me-2 text-foreground'>{countdown}{' '}</span>
+                          )}
+                          <span>{reset}</span>
+                        </dd>
+                      </div>
+                    )}
+                    {item.metric_type === 'codex_rate_limit' && (
+                      <div className='flex flex-wrap gap-x-1'>
+                        <dt>{t('Estimated usage')}</dt>
+                        <dd>
+                          {hasEstimate
+                            ? t('{{value}} percentage points', { value: observedConsumption })
+                            : t('Unknown')}
+                        </dd>
                       </div>
                     )}
                     <div>

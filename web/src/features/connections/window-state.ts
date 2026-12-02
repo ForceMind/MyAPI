@@ -6,12 +6,42 @@ it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or any later
 version.
 */
+import type { TFunction } from 'i18next'
+
 import type { ChannelQuotaChangeItem } from '@/features/channels/types'
 import {
   describeNativeWindowState,
   nativeWindowFreshness,
+  nativeWindowResetAt,
   nativeWindowState,
 } from '@/features/personal-upstream/window-state'
+
+import { formatWindowCountdown } from './connection-format'
+import { SUBSCRIPTION_CONNECTION_TYPE } from './connection-state'
+
+/** Legacy generic-balance attempts for Codex are capability evidence. */
+export function isInapplicableCodexBalanceQuery(
+  item: ChannelQuotaChangeItem
+): boolean {
+  return (
+    item.metric_type === 'balance' &&
+    item.source === 'channel_type_' + SUBSCRIPTION_CONNECTION_TYPE &&
+    (item.status === 'error' || item.status === 'unsupported')
+  )
+}
+
+/** Use the same saved timestamp and freshness rules in lists and details. */
+export function connectionWindowCountdown(
+  item: ChannelQuotaChangeItem,
+  now: number,
+  t: TFunction
+): string | null {
+  const resetAt = nativeWindowResetAt(item)
+  if (resetAt === null || resetAt <= now || nativeWindowState(item, now) !== 'available') return null
+  return t('Resets in {{duration}}', {
+    duration: formatWindowCountdown(resetAt - now, t),
+  })
+}
 
 /** A provider balance can be negative; finite saved amounts preserve debt. */
 export function savedBalanceAmount(item: ChannelQuotaChangeItem): number | null {
@@ -48,7 +78,7 @@ export function describeConnectionWindow(
   // Balance-route capability belongs to this saved balance series only.
   // A failed balance query never establishes native-window capability.
   if (item.metric_type === 'balance') {
-    if (item.status === 'unsupported') {
+    if (item.status === 'unsupported' || isInapplicableCodexBalanceQuery(item)) {
       if (item.error_code === 'quota_not_configured') {
         return {
           label: t('Balance query not configured'),

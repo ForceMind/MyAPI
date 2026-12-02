@@ -12,6 +12,7 @@ import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { isInapplicableCodexBalanceQuery } from '@/features/connections/window-state'
 import { PendingUsageReviews } from '@/features/usage-logs/components/pending-usage-reviews'
 import {
   getRequestFacts,
@@ -62,7 +63,7 @@ export function OverviewAttention(props: { data: OverviewData }) {
     : (props.data.upstream.accountsQuery.data?.items ?? [])
   const failingAccounts = new Set(
     windows
-      .filter((item) => item.status === 'error')
+      .filter((item) => item.status === 'error' && !isInapplicableCodexBalanceQuery(item))
       .map((item) => item.channel_id)
   ).size
   const errorSearch = {

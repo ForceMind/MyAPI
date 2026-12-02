@@ -105,6 +105,9 @@ test.each(['/connections', '/connections/7'])(
       windows = within(card.getByRole('list', { name: 'Saved account windows' })).getAllByRole('listitem')
     } else {
       windows = await screen.findAllByTestId('connection-window')
+      expect(within(windows[0]).getByText(/^Resets in /)).toBeVisible()
+      expect(within(windows[1]).queryByText(/^Resets in /)).not.toBeInTheDocument()
+      expect(within(windows[2]).queryByText(/^Resets in /)).not.toBeInTheDocument()
     }
     expect(windows).toHaveLength(3)
     expect(within(windows[0]).getByText(`Resets ${formatTimestampToDate(upcoming)}`)).toBeVisible()
@@ -112,6 +115,58 @@ test.each(['/connections', '/connections/7'])(
     expect(within(windows[2]).getByText('Reset time unknown')).toBeVisible()
   }
 )
+
+test('channel detail separates unsupported Codex balance history from window status and local consumption', async () => {
+  const fixture = await mount({
+    entry: '/connections/7',
+    windows: [
+      {
+        ...saved,
+        series_id: 'b'.repeat(64),
+        source: 'codex_wham_usage_secondary',
+        window_type: 'weekly',
+        window_seconds: 604800,
+        current_available: 82,
+        reset_at: now + 7200,
+        consumption: { observed: 3.5, unit: 'percent', pair_count: 2, reset_boundaries: 1 },
+      },
+      {
+        ...saved,
+        series_id: 'c'.repeat(64),
+        source: 'channel_type_57',
+        metric_type: 'balance',
+        unit: 'usd',
+        window_type: 'none',
+        window_seconds: undefined,
+        status: 'error',
+        current_available: null,
+      },
+      {
+        ...saved,
+        series_id: 'd'.repeat(64),
+        source: 'codex_wham_usage',
+        window_type: 'none',
+        window_seconds: undefined,
+        status: 'error',
+        current_available: null,
+        consumption: { unit: 'percent', pair_count: 0, interrupted_count: 1 },
+      },
+    ],
+  })
+  const windows = await screen.findAllByTestId('connection-window')
+  expect(windows).toHaveLength(2)
+  expect(within(windows[0]).getByText('7 days')).toBeVisible()
+  expect(within(windows[0]).getByText('82% left')).toBeVisible()
+  expect(within(windows[0]).getByText('Estimated usage')).toBeVisible()
+  expect(within(windows[0]).getByText('3.5 percentage points')).toBeVisible()
+  expect(within(windows[1]).getByText('WHAM usage sample failed')).toBeVisible()
+  expect(within(windows[1]).getByText('Unknown')).toBeVisible()
+  expect(screen.queryByText('5 hours')).not.toBeInTheDocument()
+  expect(screen.queryByText('Balance sample failed')).not.toBeInTheDocument()
+  await userEvent.setup().click(screen.getByRole('tab', { name: 'History' }))
+  expect(await screen.findByText(/Balance query.*Balance query unsupported/)).toBeVisible()
+  expect(fixture.requests.every((request) => request.method === 'get')).toBe(true)
+})
 
 test('connection detail retains distinct current WHAM, historical identity error and relay event with each observation time', async () => {
   await mount({
@@ -252,14 +307,16 @@ test('visible pages update saved windows and time every 60 seconds, hidden pages
   })
   const fixture = await mount({
     entry: '/connections/7',
-    windows: [{ ...saved, observed_at: now - 270 }],
+    windows: [{ ...saved, observed_at: now - 270, reset_at: now + 1800 }],
   })
+  expect(await screen.findByText('Resets in 30 minutes')).toBeVisible()
   await screen.findByText('Snapshot available')
   const before = fixture.requests.length
   await act(async () => vi.advanceTimersByTimeAsync(59_999))
   expect(fixture.requests).toHaveLength(before)
   await act(async () => vi.advanceTimersByTimeAsync(1))
   await screen.findByText('Stale sample')
+  expect(screen.queryByText(/^Resets in /)).not.toBeInTheDocument()
   expect(fixture.requests.slice(before).map((request) => request.path)).toEqual([
     '/api/channel/quota/changes',
   ])
