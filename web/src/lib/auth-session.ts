@@ -20,6 +20,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import { t } from 'i18next'
 
+import { restoreAccountLanguage } from '@/features/auth/lib/auth-redirect'
 import { publishAuthSessionEvent } from '@/lib/auth-session-sync'
 import {
   useAuthStore,
@@ -372,7 +373,13 @@ function runRefresh(
     request: (expectedSID) => requestRefresh(expectedSID, generation),
     getExpectedSID: () => useAuthStore.getState().auth.session?.sid,
     parseBundle: (value) => (isAuthBundle(value) ? value : null),
-    acceptBundle: (bundle) => applyAuthBundle(bundle, false),
+    acceptBundle: (bundle) => {
+      const previousSID = useAuthStore.getState().auth.session?.sid
+      applyAuthBundle(bundle, false)
+      if (previousSID !== bundle.session.sid) {
+        void restoreAccountLanguage(bundle.user)
+      }
+    },
     clear: (synchronizeTabs, bootstrapState) => {
       if (!synchronizeTabs && bootstrapState === 'idle') {
         useAuthStore.getState().auth.reset('idle')

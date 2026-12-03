@@ -18,71 +18,28 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { i18n as I18nInstance } from 'i18next'
 
-import { SELF_USE_MINIMAL } from '@/lib/self-use-build'
-
-export const INTERFACE_LANGUAGE_OPTIONS = [
+export const AVAILABLE_INTERFACE_LANGUAGE_OPTIONS = [
   { code: 'zhCN', label: '简体中文' },
   { code: 'en', label: 'English' },
-  { code: 'fr', label: 'Français' },
-  { code: 'ru', label: 'Русский' },
-  { code: 'ja', label: '日本語' },
-  { code: 'vi', label: 'Tiếng Việt' },
-  { code: 'zhTW', label: '繁體中文' },
 ] as const
 
 export type InterfaceLanguageCode =
-  (typeof INTERFACE_LANGUAGE_OPTIONS)[number]['code']
+  (typeof AVAILABLE_INTERFACE_LANGUAGE_OPTIONS)[number]['code']
 
-export const AVAILABLE_INTERFACE_LANGUAGE_OPTIONS = SELF_USE_MINIMAL
-  ? INTERFACE_LANGUAGE_OPTIONS.filter(
-      (language) => language.code === 'zhCN' || language.code === 'en'
-    )
-  : INTERFACE_LANGUAGE_OPTIONS
+export function normalizeInterfaceLanguage(
+  value?: string | null
+): InterfaceLanguageCode {
+  if (typeof value !== 'string') return 'en'
+  const tag = value.trim().replaceAll('_', '-').toLowerCase()
+  if (tag === 'zhcn') return 'zhCN'
+  if (tag !== 'zh' && !tag.startsWith('zh-')) return 'en'
 
-export function normalizeInterfaceLanguage(value?: string | null): string {
-  if (!value) return 'en'
-
-  let normalized = value.trim().replaceAll('_', '-').toLowerCase()
-  if (
-    value === 'zh-TW' ||
-    value === 'zh-HK' ||
-    value === 'zh-MO' ||
-    value === 'zhTW'
-  ) {
-    normalized = 'zhTW'
+  try {
+    const locale = new Intl.Locale(tag).maximize()
+    return locale.script === 'Hans' ? 'zhCN' : 'en'
+  } catch {
+    return 'en'
   }
-  if (value === 'zh-CN' || value === 'zh-Hans' || value === 'zhCN') {
-    normalized = 'zhCN'
-  }
-
-  return INTERFACE_LANGUAGE_OPTIONS.some((lang) => lang.code === normalized)
-    ? normalized
-    : 'en'
-}
-
-/**
- * Map a browser-detected locale onto the interface language codes this project
- * uses with i18next (`zhCN` / `zhTW`).
- *
- * Browsers report standard BCP-47 tags (`zh-CN`, `zh-TW`, `zh-Hant`, `zh`, ...),
- * but `supportedLngs`/resources use the non-standard camelCase codes, so without
- * this mapping a Chinese browser would never match and fall back to English.
- * Non-Chinese codes are returned unchanged so i18next's own `supportedLngs`
- * matching still applies (e.g. `fr-FR` -> `fr`, `ja` -> `ja`).
- */
-export function convertDetectedLanguage(value: string): string {
-  const lower = value.trim().replaceAll('_', '-').toLowerCase()
-  if (!lower.startsWith('zh')) return value
-  if (
-    lower === 'zhtw' ||
-    lower === 'zh-tw' ||
-    lower === 'zh-hk' ||
-    lower === 'zh-mo' ||
-    lower.startsWith('zh-hant')
-  ) {
-    return 'zhTW'
-  }
-  return 'zhCN'
 }
 
 /**

@@ -16,12 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import i18n from 'i18next'
+
+import { normalizeInterfaceLanguage } from '@/i18n/languages'
 import type { AuthUser } from '@/stores/auth-store'
 
 const allowedRedirectProtocols = new Set(['http:', 'https:'])
 
 export function getSavedLanguage(user: AuthUser): string | undefined {
-  if (typeof user.language === 'string') {
+  if (typeof user.language === 'string' && user.language.trim()) {
     return user.language
   }
 
@@ -41,6 +44,13 @@ export function getSavedLanguage(user: AuthUser): string | undefined {
   } catch {
     return undefined
   }
+}
+
+export async function restoreAccountLanguage(user: AuthUser): Promise<void> {
+  const stored = getSavedLanguage(user)
+  if (!stored?.trim()) return
+  const language = normalizeInterfaceLanguage(stored)
+  if (i18n.language !== language) await i18n.changeLanguage(language)
 }
 
 export function sanitizeAuthRedirect(

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Languages, Loader2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -45,10 +45,8 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { updateUserLanguage } from '../api'
 import { parseUserSettings } from '../lib'
-import type { UserProfile } from '../types'
 
 type LanguagePreferencesCardProps = {
-  profile: UserProfile | null
   onProfileUpdate: () => void
   compact?: boolean
 }
@@ -58,16 +56,7 @@ export function LanguagePreferencesCard(props: LanguagePreferencesCardProps) {
   const { auth } = useAuthStore()
   const [saving, setSaving] = useState(false)
 
-  const savedLanguage = useMemo(() => {
-    const settings = parseUserSettings(props.profile?.setting)
-    return normalizeInterfaceLanguage(settings.language || i18n.language)
-  }, [props.profile?.setting, i18n.language])
-
-  const [currentLanguage, setCurrentLanguage] = useState(savedLanguage)
-
-  useEffect(() => {
-    setCurrentLanguage(savedLanguage)
-  }, [savedLanguage])
+  const currentLanguage = normalizeInterfaceLanguage(i18n.language)
 
   const handleLanguageChange = async (language: string | null) => {
     if (!language) return
@@ -75,7 +64,6 @@ export function LanguagePreferencesCard(props: LanguagePreferencesCardProps) {
     if (nextLanguage === currentLanguage) return
 
     const previousLanguage = currentLanguage
-    setCurrentLanguage(nextLanguage)
     setSaving(true)
     await i18n.changeLanguage(nextLanguage)
 
@@ -102,7 +90,6 @@ export function LanguagePreferencesCard(props: LanguagePreferencesCardProps) {
       props.onProfileUpdate()
       toast.success(t('Language preference saved'))
     } catch {
-      setCurrentLanguage(previousLanguage)
       await i18n.changeLanguage(previousLanguage)
       toast.error(t('Failed to update settings'))
     } finally {

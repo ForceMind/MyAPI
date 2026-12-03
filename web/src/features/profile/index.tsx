@@ -139,7 +139,6 @@ export function Profile() {
                     </CardContent>
                   </Card>
                   <LanguagePreferencesCard
-                    profile={profile}
                     onProfileUpdate={refreshProfile}
                   />
                   <ProfileSecurityCard

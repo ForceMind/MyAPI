@@ -172,7 +172,6 @@ export function PersonalProfile(props: PersonalProfileProps) {
                   <CardContent className='px-5 sm:px-6'>
                     <Separator />
                     <LanguagePreferencesCard
-                      profile={props.profile}
                       onProfileUpdate={props.onRefresh}
                       compact
                     />
