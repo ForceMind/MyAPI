@@ -91,12 +91,13 @@ function localAPI(port) {
   let accessToken = null
   return {
     setToken(value) { demand(typeof value === 'string' && value.length > 0, 'DESKTOP_AUTH_TOKEN_MISSING'); accessToken = value },
-    request(method, pathname, body, { credential = accessToken } = {}) {
+    request(method, pathname, body, { credential = accessToken, expectForbidden = false } = {}) {
       const route = new URL(pathname, 'http://127.0.0.1').pathname
       const relay = method === 'POST' && pathname === '/v1/chat/completions'
       demand(pathname.startsWith('/') && !pathname.startsWith('//') && ((method === 'GET' &&
-        (['/api/status', '/api/user/self', '/api/option/', '/api/token/search', '/api/channel/search', '/api/log/self', '/api/data/self'].includes(route) || /^\/api\/token\/[1-9][0-9]*$/.test(route))) ||
-        (method === 'POST' && (['/api/setup', '/api/user/login', '/api/channel/', '/api/token/'].includes(route) || /^\/api\/token\/[1-9][0-9]*\/key$/.test(route))) ||
+        (['/api/status', '/api/user/self', '/api/option/', '/api/token/search', '/api/channel/search', '/api/log/self', '/api/data/self'].includes(route) ||
+          /^\/api\/token\/[1-9][0-9]*$/.test(route) || /^\/api\/full-content-logs\/[A-Za-z0-9_-]+$/.test(route))) ||
+        (method === 'POST' && (['/api/setup', '/api/user/', '/api/user/login', '/api/channel/', '/api/token/'].includes(route) || /^\/api\/token\/[1-9][0-9]*\/key$/.test(route))) ||
         (method === 'PUT' && ['/api/user/self', '/api/option/'].includes(route)) || relay), 'DESKTOP_API_SCOPE_REJECTED')
       const payload = body === undefined ? null : Buffer.from(JSON.stringify(body))
       return new Promise((resolve, reject) => {
@@ -109,9 +110,15 @@ function localAPI(port) {
           response.on('end', () => {
             try {
               const value = JSON.parse(Buffer.concat(chunks))
+              if (expectForbidden) {
+                demand(response.statusCode === 403 && value.success === false && value.code === 'AUTH_INSUFFICIENT_PRIVILEGE' &&
+                  value.data == null, 'DESKTOP_ORDINARY_USER_ACCESS_BOUNDARY')
+                resolve(null)
+                return
+              }
               demand(response.statusCode === 200 && (relay || value.success === true), 'DESKTOP_API_REJECTED')
               resolve(relay ? { body: value, requestId: response.headers['x-oneapi-request-id'] } : value.data ?? null)
-            } catch { reject(new Error('DESKTOP_API_REJECTED')) }
+            } catch { reject(new Error(expectForbidden ? 'DESKTOP_ORDINARY_USER_ACCESS_BOUNDARY' : 'DESKTOP_API_REJECTED')) }
           })
         })
         request.on('timeout', () => request.destroy(new Error('DESKTOP_API_TIMEOUT')))
@@ -254,6 +261,25 @@ async function readSyntheticAccounting(api, expected) {
   const token = await api.request('GET', `/api/token/${expected.tokenId}`)
   verifySyntheticAccounting({ user, token, logs }, expected)
   return businessProjection(user, { usedQuota: syntheticQuota, requestCount: 1 })
+}
+
+async function verifyOrdinaryUserAccess(api, expected) {
+  const username = 'desktopqa-member'
+  const password = 'Qa-' + randomBytes(24).toString('hex')
+  await api.request('POST', '/api/user/', { username, password, display_name: 'Desktop QA member', role: 1 })
+  const login = await api.request('POST', '/api/user/login', { username, password }, { credential: null })
+  const credential = login?.access_token
+  demand(typeof credential === 'string' && credential.length > 0, 'DESKTOP_ORDINARY_USER_LOGIN_FAILED')
+  const user = await api.request('GET', '/api/user/self', undefined, { credential })
+  demand(Number.isSafeInteger(user?.id) && user.id > 0 && user.id !== expected.userId && user.username === username && user.role === 1,
+    'DESKTOP_ORDINARY_USER_IDENTITY_MISMATCH')
+
+  // The administrator has already read this exact synthetic request.
+  const requestId = encodeURIComponent(expected.requestId)
+  const logs = await api.request('GET', `/api/log/self?type=2&request_id=${requestId}&p=1&page_size=100`, undefined, { credential })
+  demand(logs?.total === 0 && Array.isArray(logs.items) && logs.items.length === 0, 'DESKTOP_ORDINARY_USER_LOG_ISOLATION_FAILED')
+  await api.request('GET', `/api/full-content-logs/${requestId}`, undefined, { credential, expectForbidden: true })
+  await api.request('GET', '/api/channel/search?keyword=desktop-native-synthetic&p=1&page_size=10', undefined, { credential, expectForbidden: true })
 }
 
 // The only transport substitution is owned by this qualification fixture. The
@@ -659,6 +685,7 @@ export async function runQualification(env = process.env, args = process.argv.sl
     const accounting = await prepareSyntheticAccounting(api, syntheticUpstream, report)
     const chargedBusiness = await readSyntheticAccounting(api, accounting.expected)
     demand(JSON.stringify({ ...chargedBusiness, used_quota: 0, request_count: 0 }) === JSON.stringify(before), 'DESKTOP_ACCOUNTING_IDENTITY_CHANGED')
+    await verifyOrdinaryUserAccess(api, accounting.expected)
     demand(syntheticUpstream.stats().count === 1 && syntheticUpstream.stats().violation === false, 'DESKTOP_SYNTHETIC_REQUEST_COUNT_MISMATCH')
     report.accounting_check.checks.exact_upstream_contract = true
     report.accounting_check.checks.user_key_and_log_once = true

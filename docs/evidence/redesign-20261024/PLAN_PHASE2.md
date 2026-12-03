@@ -57,9 +57,13 @@
 - 直连或隧道身份由各自受控入口日志提供。Nginx 后续若获准纳入，只需在对应入口区分固定标签并记 `$upstream_http_x_oneapi_request_id`、`$msec` 和 `$request_time`。从完成时刻减请求时长可读入口开始时刻。样例格式 `'entry=direct request_id=$upstream_http_x_oneapi_request_id end_unix_s=$msec request_s=$request_time'`，隧道入口用相应的固定标签。本批次只交付 MyAPI 代码和读数方法，现网入口配置与 DSH 客户端文件保持只读。
 - GitHub Actions 复用已有 Responses→Chat 假上游门禁，核对合成入口、MyAPI 和 HTTP 客户端的同一请求 ID，检查首语义输出、禁用和启用时的 SSE 以及失败和取消。真实 DSH 端到端留待获准后用自然流量验收。查看候选提交的完整 CI 核对执行结果。
 
+首响候选 `13fdc50f` 的 [完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/47171641715) 已通过，12 项成功、10 项跳过。首轮 [CI](https://github.com/ForceMind/MyAPI/actions/runs/47166636101) 捕捉到测试退出时后台计量仍在读取测试配置的竞态。复验在恢复共享配置前等后台工作结束，保留原断言和既有转发行为。
+
 ### 候选审查与最终验收
 
 功能批次结束后，用同一候选源码独立审查权限、写入结果不明、账务与返回上下文。分别登记 Full、Lite、Desktop 的源码 SHA、实际执行的 Actions 作业、制品身份、通过范围和未验项。候选核对 Go 根模块、独立 `relaykit`、三库和前端。Full 与 Lite 各自核对镜像及 SQLite 恢复，Desktop 核对内置 Lite 服务停止、重启与账务保全。复用 Linux 原生生命周期、备份恢复及桌面后端停服的既有证据，补验受本次差异影响的部分。[原八批验收记录](https://github.com/ForceMind/MyAPI/actions/runs/44859717168/attempts/2)
+
+Desktop 普通用户权限补充到既有原生资格脚本。管理员先读取唯一一条合成消费，普通账号独立登录后确认自己的身份，在本人列表中查不到该请求，访问该请求完整正文与管理员渠道列表均须返回权限不足。沿用同一 SQLite、一次假上游请求和原停服、恢复、账务断言。此项以最终候选的 macOS、Windows 原生 Actions 作业为准。
 
 Full 容器监控已有上线记录。查看整台宿主机仍需单独接入，验收手动开始、停止和离页停采。原生包正式签名，以及先 macOS 后 Windows 的 Desktop 实际安装、GUI、平台签名和外部可达性，各自记录证据。浏览器、宿主机接入、签名发行及生产变更按对应授权执行。
 
