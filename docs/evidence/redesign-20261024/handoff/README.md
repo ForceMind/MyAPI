@@ -14,6 +14,8 @@
 
 beta.74 已在同一源码完成 Full / Lite 的 Docker + SQLite 验收，以及 macOS ARM64 / Windows x64 的 Desktop 原生后端资格。四份摘要、权限和账务验证范围见 [beta.74 三版本独立验收](../TASKS.md#beta74-三版本独立验收)。[最终 CI](https://github.com/ForceMind/MyAPI/actions/runs/47099351454/attempts/2)
 
+beta.75 仅增加概览页停用连接提醒的关闭入口。它是浏览器内的显示偏好，保留渠道状态和待核对请求权限。核对范围见[任务清单](../TASKS.md#beta75-概览页的停用连接提醒)。
+
 ### 2026-12-02 · beta.71 Full 合并更新
 
 应用源码 f66cb4604eb0ff0dc8641e47f63ac197bd0e611d，树 2448b9275bd7adfc5d6f74ddea21168c7e3640a9。包含监控中文格式、渠道额度误报与重置倒计时、渠道文案补齐。候选与现网均显示 beta.71，必须核对源码、树和原包的运行 OCI。现网起点为 acf5f1af 的 Full 原包。保持同一 SQLite/WAL、配置和开关，排空旧写入后验证完整性、外键、账务和独立备份。切换失败保留现网数据和停止点，禁止回灌旧快照或调用模型重放。

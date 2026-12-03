@@ -433,7 +433,7 @@ function OverviewSession() {
           className='flex min-w-0 flex-col gap-5'
           data-testid='overview'
         >
-          <OverviewAttention data={data} />
+          <OverviewAttention key={data.user?.id} data={data} />
           {lite ? (
             <>
               <AccessStartPanel

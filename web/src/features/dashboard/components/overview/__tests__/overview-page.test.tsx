@@ -7,10 +7,11 @@ the Free Software Foundation, either version 3 of the License, or any later
 version.
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios'
 import type { AnchorHTMLAttributes } from 'react'
+import { Toaster } from 'sonner'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -309,7 +310,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function renderOverview(status: Record<string, unknown> = {}) {
+function renderOverview(status: Record<string, unknown> = {}, withToaster = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -318,6 +319,7 @@ function renderOverview(status: Record<string, unknown> = {}) {
   render(
     <QueryClientProvider client={client}>
       <OverviewPage />
+      {withToaster && <Toaster />}
     </QueryClientProvider>
   )
   return client
@@ -628,6 +630,74 @@ describe('overview for a channel administrator', () => {
     expect(
       screen.getByRole('link', { name: 'Add connection' })
     ).toHaveAttribute('href', '/connections')
+  })
+
+  test('hiding and undoing a disabled connection reminder keep failure and settlement links available', async () => {
+    setUser(ROLE.SUPER_ADMIN, { read: true })
+    logRows = [
+      row({
+        id: 2,
+        request_id: 'REQ-FAIL',
+        type: 5,
+        other: JSON.stringify({ request_outcome: 'failed' }),
+      }),
+    ]
+    const user = userEvent.setup()
+    renderOverview({}, true)
+    const hide = await screen.findByRole('button', { name: 'Hide disabled connection reminder' })
+    await user.click(hide)
+    expect(screen.queryByRole('link', { name: '1 connections are disabled' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '1 requests failed in 24 hours' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Pending requests' })).toBeVisible()
+    expect(await screen.findByText('Disabled connection reminder hidden for 24 hours')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(screen.getByRole('link', { name: '1 connections are disabled' })).toHaveAttribute('href', '/connections?status=disabled')
+    expect(requests.every((request) => request.method === 'get')).toBe(true)
+  })
+
+  test('a dismissed reminder is scoped to the account and comes back after 24 hours', async () => {
+    let now = NOW * 1000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    setUser(ROLE.SUPER_ADMIN, { read: true })
+    const user = userEvent.setup()
+    renderOverview()
+    await user.click(await screen.findByRole('button', { name: 'Hide disabled connection reminder' }))
+    cleanup()
+
+    now += 23 * 60 * 60 * 1000
+    const client = renderOverview()
+    await screen.findByRole('button', { name: 'Pending requests' })
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(screen.queryByRole('link', { name: '1 connections are disabled' })).not.toBeInTheDocument()
+
+    act(() => setUser(ROLE.SUPER_ADMIN, { read: true }, 2))
+    expect(await screen.findByRole('link', { name: '1 connections are disabled' })).toBeVisible()
+    cleanup()
+
+    now += 60 * 60 * 1000
+    setUser(ROLE.SUPER_ADMIN, { read: true })
+    renderOverview()
+    expect(await screen.findByRole('link', { name: '1 connections are disabled' })).toBeVisible()
+  })
+
+  test('a fresh disabled count invalidates the previous dismissal for future visits', async () => {
+    setUser(ROLE.ADMIN, { read: true })
+    const user = userEvent.setup()
+    const client = renderOverview()
+    await user.click(await screen.findByRole('button', { name: 'Hide disabled connection reminder' }))
+    channelTotals = { all: 3, enabled: 1 }
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['overview', 'connections'] })
+    })
+    expect(await screen.findByRole('link', { name: '2 connections are disabled' })).toBeVisible()
+    channelTotals = { all: 3, enabled: 2 }
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['overview', 'connections'] })
+    })
+    expect(await screen.findByRole('link', { name: '1 connections are disabled' })).toBeVisible()
+    cleanup()
+    renderOverview()
+    expect(await screen.findByRole('link', { name: '1 connections are disabled' })).toBeVisible()
   })
 
   test('a malformed connection total is unavailable, never a fabricated zero', async () => {

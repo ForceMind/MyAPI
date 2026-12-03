@@ -6,12 +6,14 @@ it under the terms of the GNU Affero General Public License as published by
 the Free Software Foundation, either version 3 of the License, or any later
 version.
 */
-import { Alert02Icon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, Cancel01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Link } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
+import { Button } from '@/components/ui/button'
 import { isInapplicableCodexBalanceQuery } from '@/features/connections/window-state'
 import { PendingUsageReviews } from '@/features/usage-logs/components/pending-usage-reviews'
 import {
@@ -26,6 +28,40 @@ import type { OverviewData } from './use-overview-data'
 
 const linkClassName =
   'underline underline-offset-3 hover:no-underline focus-visible:outline-2'
+
+const disabledConnectionReminderDuration = 24 * 60 * 60 * 1000
+
+type DisabledConnectionDismissal = {
+  count: number
+  expiresAt: number
+}
+
+function readDisabledConnectionDismissal(
+  key: string
+): DisabledConnectionDismissal | null {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return null
+    const stored = JSON.parse(raw) as Partial<DisabledConnectionDismissal> | null
+    const count = stored?.count
+    const expiresAt = stored?.expiresAt
+    const now = Date.now()
+    if (
+      typeof count === 'number' &&
+      Number.isSafeInteger(count) &&
+      count > 0 &&
+      typeof expiresAt === 'number' &&
+      Number.isSafeInteger(expiresAt) &&
+      expiresAt > now &&
+      expiresAt <= now + disabledConnectionReminderDuration
+    ) {
+      return { count, expiresAt }
+    }
+  } catch {
+    // Treat unavailable or corrupt browser storage as a visible reminder.
+  }
+  return null
+}
 
 /**
  * Needs attention (design v2 home): one amber strip listing what to handle,
@@ -58,6 +94,69 @@ export function OverviewAttention(props: { data: OverviewData }) {
   ).length
   const connections = props.data.connections.data
   const disabled = connections ? connections.total - connections.enabled : 0
+  const confirmedDisabled =
+    props.data.canReadChannels &&
+    showConnections &&
+    props.data.connections.isSuccess
+      ? disabled
+      : null
+  const storageKey = `myapi:overview:disabled-connections:v1:${props.data.user?.id ?? 'guest'}`
+  const [dismissal, setDismissal] = useState(() =>
+    readDisabledConnectionDismissal(storageKey)
+  )
+
+  const clearDismissal = useCallback(
+    (expected: DisabledConnectionDismissal) => {
+      setDismissal((current) => (current === expected ? null : current))
+      try {
+        if (localStorage.getItem(storageKey) === JSON.stringify(expected)) {
+          localStorage.removeItem(storageKey)
+        }
+      } catch {
+        // The reminder can still be restored in the current page.
+      }
+    },
+    [storageKey]
+  )
+
+  useEffect(() => {
+    if (!dismissal) return
+    if (confirmedDisabled !== null && confirmedDisabled !== dismissal.count) {
+      clearDismissal(dismissal)
+      return
+    }
+    const delay = Math.max(0, dismissal.expiresAt - Date.now())
+    const timer = window.setTimeout(() => clearDismissal(dismissal), delay)
+    return () => window.clearTimeout(timer)
+  }, [dismissal, confirmedDisabled, clearDismissal])
+
+  useEffect(() => {
+    return () => {
+      toast.dismiss(storageKey)
+    }
+  }, [storageKey])
+
+  function dismissDisabledConnections() {
+    const next = {
+      count: disabled,
+      expiresAt: Date.now() + disabledConnectionReminderDuration,
+    }
+    setDismissal(next)
+    let message = t('Disabled connection reminder hidden for 24 hours')
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next))
+    } catch {
+      message = t('Disabled connection reminder hidden on this page')
+    }
+    toast.info(message, {
+      id: storageKey,
+      action: {
+        label: t('Undo'),
+        onClick: () => clearDismissal(next),
+      },
+    })
+  }
+
   const windows = props.data.upstream.accountsQuery.isError
     ? []
     : (props.data.upstream.accountsQuery.data?.items ?? [])
@@ -74,17 +173,36 @@ export function OverviewAttention(props: { data: OverviewData }) {
   const root = props.data.user?.role === ROLE.SUPER_ADMIN
 
   const items: { id: string; link: ReactNode }[] = []
-  if (props.data.canReadChannels && showConnections && disabled > 0) {
+  if (
+    props.data.canReadChannels &&
+    showConnections &&
+    disabled > 0 &&
+    dismissal?.count !== disabled
+  ) {
     items.push({
       id: 'connections',
       link: (
-        <Link
-          to='/connections'
-          search={{ status: 'disabled' }}
-          className={linkClassName}
-        >
-          {t('{{count}} connections are disabled', { count: disabled })}
-        </Link>
+        <span className='inline-flex max-w-full items-center gap-1 align-middle'>
+          <Link
+            to='/connections'
+            search={{ status: 'disabled' }}
+            className={cn(linkClassName, 'min-w-0')}
+          >
+            {t('{{count}} connections are disabled', { count: disabled })}
+          </Link>
+          {confirmedDisabled !== null && props.data.user && (
+            <Button
+              type='button'
+              variant='ghost'
+              size='icon-sm'
+              aria-label={t('Hide disabled connection reminder')}
+              title={t('Hide disabled connection reminder')}
+              onClick={dismissDisabledConnections}
+            >
+              <HugeiconsIcon icon={Cancel01Icon} aria-hidden='true' />
+            </Button>
+          )}
+        </span>
       ),
     })
   }
