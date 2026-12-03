@@ -1,0 +1,58 @@
+name: Rehearse beta.72 Full on the production storage mode
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/beta72-full-cutover.yml'
+      - 'tools/operations/rehearse_beta72_full_cutover.py'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  rehearse:
+    if: github.repository == 'ForceMind/MyAPI' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Download and verify the fixed original Full bundles on the runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          repo='repos/ForceMind/MyAPI/actions'
+          [[ "$(gh api "$repo/runs/46870245750" --jq '[.head_sha,.run_attempt,.conclusion] | @tsv')" == $'f66cb4604eb0ff0dc8641e47f63ac197bd0e611d\t1\tsuccess' ]]
+          [[ "$(gh api "$repo/runs/47035748789" --jq '[.head_sha,.run_attempt,.conclusion] | @tsv')" == $'a856f3c186e90890f2d153aa5a7baf374c1393c8\t1\tsuccess' ]]
+          dir="$RUNNER_TEMP/beta72-full-cutover"
+          mkdir "$dir"
+
+          for spec in '15597854248 46870245750 3aa340093b8b4461f540232edf3f1433ea45f55b69759f30e7673b6186aa6ff6 beta71-live.zip' \
+                      '15596889444 46870245750 20c27715bacaaee40ec8a6378e3ef7e99e58f6adcf1249e6ed8649d89e9253aa beta71-live.dockerbuild' \
+                      '15685643184 47035748789 19cb8c830b7c6221c908bec21c8aaffa4d70dc50c8547d1845d508f80745c9d3 beta72.zip' \
+                      '15685713092 47035748789 1b71314c75e4afc9e89b282f439af80a7602f864f9da9c7b14e9a819f6587e4a beta72.dockerbuild'; do
+            read -r artifact run digest file <<< "$spec"
+            [[ "$(gh api "$repo/artifacts/$artifact" --jq '[.workflow_run.id,.expired,.digest] | @tsv')" == "$run"$'\tfalse\tsha256:'"$digest" ]]
+            gh api "$repo/artifacts/$artifact/zip" > "$dir/$file"
+            printf '%s  %s\n' "$digest" "$dir/$file" | sha256sum --check --status
+          done
+
+      - name: Verify both OCI images and rehearse SQLite WAL cutover with isolated HTTP
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -u -B tools/operations/rehearse_beta72_full_cutover.py
+
+      - name: Preserve the synthetic cutover report
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: myapi-beta72-containerd-sqlite-cutover-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/beta72-full-cutover/report.json
+          if-no-files-found: error
+          retention-days: 30

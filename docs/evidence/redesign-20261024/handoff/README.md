@@ -6,7 +6,9 @@
 
 已批准的 [性能页桌面与窄屏方案](../ui-design-v2/mockups/3-flow/live-monitor-v2.md) 进入 dev。三个入口分别处理实时监控、过载保护和缓存维护。切出实时监控会停采并保留快照，两个设置区独立提交；设置写入结果未知时先回读再允许手动保存。沿用现有超级管理员门禁、缓存清理二次确认和安全请求选项。
 
-验证以该提交的完整 GitHub Actions 为准。现网版本见下一节；宿主机接入、浏览器验收和生产升级需另行安排。
+应用源码 `a856f3c186e90890f2d153aa5a7baf374c1393c8`，树 `2ed1d1d9dc70b3a78a54645d1311df0c6236ceec`。源码 CI 已通过，Full + SQLite 临时验收 20 项通过。现网演练取上一轮 beta.71 Full 的原包为起点，核对 containerd OCI 身份、SQLite WAL 完整性和外键、独立备份，以及停机前新增账务未丢失或重复。演练和同提交完整 CI 全部通过后方可执行获准的生产切换；任一校验不符停止。生产结果以服务器回执为准。
+
+[源码 CI](https://github.com/ForceMind/MyAPI/actions/runs/47027212474) · [Full 打包与 API 验收](https://github.com/ForceMind/MyAPI/actions/runs/47035748789) · [Full 原包](https://github.com/ForceMind/MyAPI/actions/runs/47035748789/artifacts/15685643184) · [切换演练](https://github.com/ForceMind/MyAPI/actions/workflows/beta72-full-cutover.yml)
 
 ### 2026-12-02 · beta.71 Full 合并更新
 
