@@ -323,7 +323,8 @@ it.each(['response', 'network'] as const)(
 
 it('mints a new quota request ID after a metadata-only submission interrupts a failed attempt', async () => {
   const key = makeKey()
-  installReadFixtures([key])
+  const readSavedKey = vi.fn((saved: ApiKey) => saved)
+  installReadFixtures([key], readSavedKey)
   const update = vi
     .spyOn(api, 'put')
     .mockRejectedValueOnce(new Error('synthetic quota response loss'))
@@ -344,9 +345,10 @@ it('mints a new quota request ID after a metadata-only submission interrupts a f
   })
   await submit()
   await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
-  )
+  const readSaved = await screen.findByRole('button', { name: 'Read saved setting' })
+  const save = screen.getByRole('button', { name: 'Save changes' })
+  expect(save).toBeDisabled()
+  expect(readSavedKey).toHaveBeenCalledTimes(1)
 
   const metadataPayload = update.mock.calls[1][1]
   expect(metadataPayload).not.toHaveProperty('remain_quota')
@@ -354,9 +356,12 @@ it('mints a new quota request ID after a metadata-only submission interrupts a f
   expect(metadataPayload).not.toHaveProperty('metadata_fingerprint')
   expect(metadataPayload).not.toHaveProperty('request_id')
 
-  fireEvent.change(screen.getByDisplayValue('Metadata-only retry boundary'), {
-    target: { value: 'Accounting key' },
-  })
+  await userEvent.setup().click(readSaved)
+  await waitFor(() => expect(save).toBeEnabled())
+  expect(screen.getByDisplayValue('Accounting key')).toBeVisible()
+  expect(readSavedKey).toHaveBeenLastCalledWith(key, 2)
+  expect(update).toHaveBeenCalledTimes(2)
+
   await changeQuota('120')
   await submit()
   await waitFor(() => expect(update).toHaveBeenCalledTimes(3))
