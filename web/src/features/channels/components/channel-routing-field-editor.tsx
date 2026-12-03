@@ -83,8 +83,7 @@ function RoutingFieldControl(props: Props & { actorId: number | undefined; actor
         if (mounted.current) setPhase('idle')
         return
       }
-      const pending: RoutingWriteLock = { state: 'saving' }
-      client.setQueryData(lockKey, pending)
+      const pending = client.setQueryData<RoutingWriteLock>(lockKey, { state: 'saving' })
       if (mounted.current) setPhase('saving')
       void handleUpdateChannelField(props.channelId, props.field, value, client,
         () => { void client.invalidateQueries({ queryKey: channelsQueryKeys.detail(props.channelId) }) },
@@ -130,8 +129,7 @@ function RoutingFieldControl(props: Props & { actorId: number | undefined; actor
   const readSavedValue = async () => {
     const beforeRead = client.getQueryData<RoutingWriteLock | null>(lockKey)
     if (!isCurrent() || !mounted.current || beforeRead?.state !== 'unknown') return
-    const reading: RoutingWriteLock = { state: 'reading' }
-    client.setQueryData(lockKey, reading)
+    const reading = client.setQueryData<RoutingWriteLock>(lockKey, { state: 'reading' })
     setReadError('')
     setPhase('reading')
     try {
