@@ -17,9 +17,11 @@ import {
 } from '@tanstack/react-router'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18next from 'i18next'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
+import chinese from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 import { Route as requestRoute } from '@/routes/_authenticated/usage-logs/request/$requestId'
 import { useAuthStore } from '@/stores/auth-store'
@@ -52,7 +54,9 @@ function record(other: Record<string, unknown>, overrides = {}) {
 }
 
 const clients: QueryClient[] = []
-afterEach(() => {
+afterEach(async () => {
+  await i18next.changeLanguage('en')
+  i18next.removeResourceBundle('zhCN', 'translation')
   clients.splice(0).forEach((client) => client.clear())
   useAuthStore.getState().auth.reset('idle')
   useInspectorStore.setState({ current: null })
@@ -245,21 +249,20 @@ test('a request rejected before sending shows no routing or upstream step', asyn
   expect(within(timeline).getByText('Not sent, not charged')).toBeVisible()
 })
 
-test('an ordinary user reads only their own records, with no routing details or body request', async () => {
+test.each([
+  { language: 'en', adminRequired: 'Administrator access required', diagnosis: 'Diagnosis', timelineName: 'Diagnosis timeline', routingRestricted: 'Routing details are visible to administrators only.' },
+  { language: 'zhCN', adminRequired: '需要管理员权限', diagnosis: '诊断', timelineName: '诊断时间线', routingRestricted: '路由细节仅管理员可见。' },
+])('an ordinary user in $language reads only their own records, with no routing details or body request', async ({ language, adminRequired, diagnosis, timelineName, routingRestricted }) => {
+  i18next.addResourceBundle('zhCN', 'translation', chinese.translation)
+  await i18next.changeLanguage(language)
   const { requests, user } = await renderRequest(
     record({ request_outcome: 'completed', http_status: 200 }),
     1
   )
-  expect(await screen.findByText('Administrator access required')).toBeVisible()
-  await user.click(await screen.findByRole('tab', { name: 'Diagnosis' }))
-  const timeline = await screen.findByRole('list', {
-    name: 'Diagnosis timeline',
-  })
-  expect(
-    within(timeline).getByText(
-      'Routing details are visible to administrators only.'
-    )
-  ).toBeVisible()
+  expect(await screen.findByText(adminRequired)).toBeVisible()
+  await user.click(await screen.findByRole('tab', { name: diagnosis, exact: true }))
+  const timeline = await screen.findByRole('list', { name: timelineName, exact: true })
+  expect(within(timeline).getByText(routingRestricted, { exact: true })).toBeVisible()
   expect(screen.queryByText('Fixture connection')).not.toBeInTheDocument()
   expect(requests.some((url) => url.pathname === '/api/log')).toBe(false)
   expect(requests.some((url) => url.pathname === '/api/log/self')).toBe(true)

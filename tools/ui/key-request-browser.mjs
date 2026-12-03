@@ -11,7 +11,7 @@ const output = resolve(process.env.MYAPI_BROWSER_ARTIFACTS || '.local-tests/key-
 mkdirSync(output, { recursive: true })
 const report = { head: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(), synthetic: true, providerRequests: 0, result: 'running', journeys: [] }
 const persist = () => writeFileSync(resolve(output, 'key-request-qualification.json'), JSON.stringify(report, null, 2))
-const { server, fixture } = createKeyRequestPreview()
+const { server, fixture } = createKeyRequestPreview({ accountLanguage: '' })
 let browser
 try {
   await new Promise(done => server.listen(0, '127.0.0.1', done))
@@ -19,10 +19,11 @@ try {
   const { chromium } = await import(process.env.MYAPI_PLAYWRIGHT_MODULE ? pathToFileURL(process.env.MYAPI_PLAYWRIGHT_MODULE).href : 'playwright')
   browser = await chromium.launch({ headless: true })
   for (const { language, width } of [{ language: 'en', width: 1280 }, { language: 'zh', width: 390 }, { language: 'ru', width: 320 }]) {
-    const translations = JSON.parse(readFileSync(resolve(repo, `web/src/i18n/locales/${language}.json`))).translation
-    const t = key => { assert(translations[key], `Missing ${language}: ${key}`); return translations[key] }
+    const displayedLanguage = language === 'zh' ? 'zh' : 'en'
+    const translations = JSON.parse(readFileSync(resolve(repo, `web/src/i18n/locales/${displayedLanguage}.json`))).translation
+    const t = key => { assert(translations[key], `Missing ${displayedLanguage}: ${key}`); return translations[key] }
     const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
-    await context.addInitScript(lang => localStorage.setItem('i18nextLng', lang), language)
+    await context.addInitScript(lang => localStorage.setItem('i18nextLng', lang), language === 'zh' ? 'zhCN' : language)
     const external = [], writes = [], pageErrors = [], screenshots = []
     const start = fixture.requests.length
     await context.route('**/*', async route => {
@@ -71,6 +72,7 @@ try {
     }
     try {
       await page.goto(`${origin}/keys?filter=Synthetic`, { waitUntil: 'networkidle' })
+      assert.equal(await page.locator('html').getAttribute('lang'), displayedLanguage === 'zh' ? 'zh-Hans' : 'en', 'Stored language resolves to a supported interface language')
       if (!phone) {
         // The row's request action grows with its wrapped label, keeps every
         // word whole and overlaps nothing else in the actions cell.
@@ -178,11 +180,11 @@ try {
       assert(reads.some(item => item.path === '/api/log' && item.request_id === 'SYNTHETIC-PREFLIGHT-REJECTED'), 'The Request ID is looked up exactly')
       assert(!reads.some(item => /\/key$/.test(item.path)), 'No secret Key retrieval')
       assert.deepEqual(writes, []); assert.deepEqual(external, []); assert.deepEqual(pageErrors, [])
-      report.journeys.push({ language, width, result: 'passed', checks: ['key-row-opens-key-page', 'visible-key-id-scope', 'same-name-and-legacy-exclusion', 'request-diagnosis', 'http200-sse-error-body-tab', 'sse-tab-raw', 'completed-with-usage-not-provided', 'missing-body', 'back-one-level-with-focus', 'stable-id-list-and-stat', 'pagination', 'return-filter-and-focus', 'close-returns-focus', 'legacy-keyId-link', 'legacy-inspect-request-link', 'request-id-direct-open', 'no-external-or-write-or-secret-requests'], screenshots })
+      report.journeys.push({ language, displayedLanguage, width, result: 'passed', checks: ['key-row-opens-key-page', 'visible-key-id-scope', 'same-name-and-legacy-exclusion', 'request-diagnosis', 'http200-sse-error-body-tab', 'sse-tab-raw', 'completed-with-usage-not-provided', 'missing-body', 'back-one-level-with-focus', 'stable-id-list-and-stat', 'pagination', 'return-filter-and-focus', 'close-returns-focus', 'legacy-keyId-link', 'legacy-inspect-request-link', 'request-id-direct-open', 'no-external-or-write-or-secret-requests'], screenshots })
       persist()
     } catch (error) {
       await page.screenshot({ path: resolve(output, `key-request-failure-${language}-${width}.png`) }).catch(() => {})
-      report.journeys.push({ language, width, result: 'failed', error: error.message, pageErrors, external, writes, screenshots }); persist(); throw error
+      report.journeys.push({ language, displayedLanguage, width, result: 'failed', error: error.message, pageErrors, external, writes, screenshots }); persist(); throw error
     } finally { await context.close() }
   }
   report.result = 'passed'; persist()

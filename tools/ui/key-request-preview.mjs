@@ -13,9 +13,9 @@ const failure = 'Your input exceeds the context window of this model. Please adj
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.ico': 'image/x-icon' }
 const ok = data => ({ status: 200, body: { success: true, data } })
 
-export function createKeyRequestFixture() {
+export function createKeyRequestFixture({ accountLanguage = 'zh' } = {}) {
   const now = Math.floor(Date.now() / 1000)
-  const base = createUIFixture({ role: 100, personalPolicy: true, language: 'zh' })
+  const base = createUIFixture({ role: 100, personalPolicy: true, language: accountLanguage })
   const associations = createConnectionKeyFixture()
   const keys = [21, 22].map(id => ({ id, user_id: 1, name: 'Synthetic same-name Key · 合成同名 Key', key: `masked-synthetic-${id}`, status: 1, remain_quota: 100000, used_quota: 0, unlimited_quota: false, expired_time: -1, created_time: now - 3600, accessed_time: now, group: 'default', model_limits_enabled: false, model_limits: '', allow_ips: '' }))
   const channel = { ...fixtureChannel, id: 1, type: 57, name: 'Synthetic connection · 合成连接', setting: JSON.stringify({ ...JSON.parse(fixtureChannel.setting || '{}'), input_token_limits: { 'synthetic-text-model': 920000 } }) }
@@ -113,8 +113,8 @@ export function createKeyRequestFixture() {
   }
 }
 
-export function createKeyRequestPreview({ dist = resolve(repo, 'web/dist') } = {}) {
-  const fixture = createKeyRequestFixture()
+export function createKeyRequestPreview({ dist = resolve(repo, 'web/dist'), accountLanguage } = {}) {
+  const fixture = createKeyRequestFixture({ accountLanguage })
   const root = resolve(dist)
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1')

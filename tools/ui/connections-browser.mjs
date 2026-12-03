@@ -14,8 +14,8 @@ const root = resolve(repo, 'web/dist')
 const output = resolve(process.env.MYAPI_BROWSER_ARTIFACTS || '.local-tests/connections')
 const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
 const codes = { en: 'en', zh: 'zhCN', 'zh-TW': 'zhTW', fr: 'fr', ja: 'ja', ru: 'ru', vi: 'vi' }
-const translations = Object.fromEntries(Object.keys(codes).map(lang => [lang, JSON.parse(readFileSync(resolve(repo, `web/src/i18n/locales/${lang}.json`))).translation]))
-const report = { head, workflowHead: process.env.GITHUB_SHA || null, scope: 'Connection grid and connection page, persisted Key identity, pool pagination, scoped edit cancellation, Apply/Reset request return context and failure boundaries. Six widths by seven locales, synthetic APIs only.', result: 'running', journeys: [], screenshots: [], errors: [] }
+const translations = Object.fromEntries(['en', 'zh'].map(lang => [lang, JSON.parse(readFileSync(resolve(repo, `web/src/i18n/locales/${lang}.json`))).translation]))
+const report = { head, workflowHead: process.env.GITHUB_SHA || null, scope: 'Connection grid and connection page, persisted Key identity, pool pagination, scoped edit cancellation, Apply/Reset request return context and failure boundaries. Six widths by seven stored preferences with a bilingual interface, synthetic APIs only.', result: 'running', journeys: [], screenshots: [], errors: [] }
 const persist = () => writeFileSync(resolve(output, 'connections-qualification.json'), JSON.stringify(report, null, 2))
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' }
 const server = createServer((request, response) => {
@@ -40,7 +40,9 @@ try {
   browser = await chromium.launch({ headless: true })
   const cases = Object.keys(codes).flatMap(language => [320, 390, 768, 1024, 1280, 1440].map(width => ({ language, width })))
   for (const item of cases) {
-    const t = key => { assert(translations[item.language][key], `Missing ${item.language}: ${key}`); return translations[item.language][key] }
+    const displayedLanguage = item.language === 'zh' ? 'zh' : 'en'
+    const dictionary = translations[displayedLanguage]
+    const t = key => { assert(dictionary[key], `Missing ${displayedLanguage}: ${key}`); return dictionary[key] }
     const mobile = item.width < 1024
     const fixture = createUIFixture({ role: 100, language: codes[item.language], personalPolicy: true })
     const associations = createConnectionKeyFixture()
@@ -95,6 +97,7 @@ try {
       const inventory = page.getByTestId('connections-inventory')
       const first = inventory.locator('[data-connection-link="1"]')
       await first.waitFor()
+      assert.equal(await page.locator('html').getAttribute('lang'), displayedLanguage === 'zh' ? 'zh-Hans' : 'en', 'Stored language resolves to a supported interface language')
       assert(requests.some(request => request.path === '/api/channel/search' && request.params.keyword === 'Synthetic' && request.params.p === '2' && request.params.status === 'enabled'))
       await capture('list')
       await first.focus(); await page.keyboard.press('Enter')
@@ -273,8 +276,8 @@ try {
       assert.equal(requests.filter(request => /^\/api\/token(?:\/search|\/\d+(?:\/key)?)?$/.test(request.path)).length, 0, 'Saved relationships never fall back to a broad Key list, owner object or secret read')
       assert.deepEqual(violations, [], 'No unconfigured reads or mutations')
       assert.deepEqual(external, [], 'No provider/external requests')
-      report.journeys.push({ ...item, result: 'passed', requests })
-    } catch (error) { await capture('failed').catch(() => {}); report.errors.push({ ...item, error: String(error), url: page.url(), requests, responses, consoleErrors, violations, external, runtime: errors }); throw error }
+      report.journeys.push({ ...item, displayedLanguage, result: 'passed', requests })
+    } catch (error) { await capture('failed').catch(() => {}); report.errors.push({ ...item, displayedLanguage, error: String(error), url: page.url(), requests, responses, consoleErrors, violations, external, runtime: errors }); throw error }
     finally { await context.close(); persist() }
   }
   report.result = 'passed'

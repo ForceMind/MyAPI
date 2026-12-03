@@ -1,8 +1,10 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18next from 'i18next'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
+import chinese from '@/i18n/locales/zh.json'
 import { useAuthStore } from '@/stores/auth-store'
 import { useInspectorStore } from '@/stores/inspector-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -19,7 +21,9 @@ beforeEach(() => {
   signIn(100)
   vi.spyOn(window, 'open').mockReturnValue(null)
 })
-afterEach(() => {
+afterEach(async () => {
+  await i18next.changeLanguage('en')
+  i18next.removeResourceBundle('zhCN', 'translation')
   client.clear()
   useAuthStore.setState(originalAuth)
   useSystemConfigStore.setState(originalConfig)
@@ -28,7 +32,12 @@ afterEach(() => {
   localStorage.clear()
 })
 
-test('delivery offers Key-scoped candidates without selecting a model or reading the secret', async () => {
+test.each([
+  { language: 'en', details: 'Connection details', candidate: 'Candidate model', importAction: 'Import to CC Switch', copyModel: 'Copy model name', primary: 'Primary Model *' },
+  { language: 'zhCN', details: '连接详情', candidate: '候选模型', importAction: '填入 CC Switch', copyModel: '复制模型名称', primary: '主模型 *' },
+])('delivery in $language offers Key-scoped candidates without selecting a model or reading the secret', async ({ language, details, candidate, importAction, copyModel, primary }) => {
+  i18next.addResourceBundle('zhCN', 'translation', chinese.translation)
+  await i18next.changeLanguage(language)
   const mocks = mockKeysApi({
     keys: [{ ...KEY_21, model_limits_enabled: true, model_limits: 'allowed-model' }],
     logs: [], status: { server_address: 'https://gateway.invalid/root/v1/' },
@@ -37,24 +46,24 @@ test('delivery offers Key-scoped candidates without selecting a model or reading
   })
   const user = userEvent.setup()
   await renderKeysPage(client, '/keys/21?tab=delivery')
-  const connection = await screen.findByRole('region', { name: 'Connection details' })
+  const connection = await screen.findByRole('region', { name: details })
   expect(await within(connection).findByText('https://gateway.invalid/root/v1')).toBeVisible()
-  const model = within(connection).getByRole('combobox', { name: 'Candidate model' })
+  const model = within(connection).getByRole('combobox', { name: candidate })
   expect(model).toHaveValue('')
-  expect(within(connection).getByRole('button', { name: 'Import to CC Switch' })).toBeDisabled()
+  expect(within(connection).getByRole('button', { name: importAction })).toBeDisabled()
   await user.click(model)
   expect(await screen.findByRole('option', { name: 'allowed-model' })).toBeVisible()
   expect(screen.queryByRole('option', { name: 'other-model' })).not.toBeInTheDocument()
   await user.keyboard('{ArrowDown}{Enter}')
-  expect(within(connection).getByRole('button', { name: 'Copy model name' })).toBeEnabled()
+  expect(within(connection).getByRole('button', { name: copyModel })).toBeEnabled()
   expect(mocks.post).not.toHaveBeenCalled()
   const clipboard = vi.spyOn(navigator.clipboard, 'writeText')
-  await user.click(within(connection).getByRole('button', { name: 'Copy model name' }))
+  await user.click(within(connection).getByRole('button', { name: copyModel }))
   expect(clipboard).toHaveBeenCalledWith('allowed-model')
   expect(mocks.post).not.toHaveBeenCalled()
-  await user.click(within(connection).getByRole('button', { name: 'Import to CC Switch' }))
-  const dialog = await screen.findByRole('dialog', { name: 'Import to CC Switch' })
-  expect(within(dialog).getByRole('combobox', { name: 'Primary Model *' })).toHaveValue('allowed-model')
+  await user.click(within(connection).getByRole('button', { name: importAction }))
+  const dialog = await screen.findByRole('dialog', { name: importAction })
+  expect(within(dialog).getByRole('combobox', { name: primary })).toHaveValue('allowed-model')
   expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/api/token/21/key', undefined, expect.objectContaining({ skipAuthRefresh: true }))
   expect(window.open).not.toHaveBeenCalled()
   expect(mocks.put).not.toHaveBeenCalled()

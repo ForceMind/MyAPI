@@ -1,10 +1,12 @@
 import { QueryClient } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18next from 'i18next'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { renderListRoute } from '@/components/data-table/layout/__tests__/list-route-fixture'
+import chinese from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 import { formatTimestampToDate } from '@/lib/format'
 import { useAuthStore } from '@/stores/auth-store'
@@ -57,8 +59,10 @@ beforeEach(() => {
   vi.spyOn(api, 'put').mockRejectedValue(new Error('Unexpected synthetic inventory write'))
   vi.spyOn(api, 'delete').mockRejectedValue(new Error('Unexpected synthetic inventory deletion'))
 })
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  await i18next.changeLanguage('en')
+  i18next.removeResourceBundle('zhCN', 'translation')
   clients.splice(0).forEach((value) => value.clear())
   useAuthStore.setState(originalAuth)
   useSystemConfigStore.setState(originalConfig)
@@ -188,7 +192,15 @@ it.each(['table', 'card'])('the table preserves saved evidence with legacy %s pr
   expect(api.put).not.toHaveBeenCalled()
 })
 
-it.each(['expired', 'missing'] as const)('shows reset countdown in the dedicated column and retains a %s 7-day record', async (weeklyReset) => {
+it.each([
+  { language: 'en', weeklyReset: 'expired' },
+  { language: 'en', weeklyReset: 'missing' },
+  { language: 'zhCN', weeklyReset: 'expired' },
+  { language: 'zhCN', weeklyReset: 'missing' },
+])('shows reset countdown in $language and retains a $weeklyReset 7-day record', async ({ language, weeklyReset }) => {
+  i18next.addResourceBundle('zhCN', 'translation', chinese.translation)
+  await i18next.changeLanguage(language)
+  const zh = language === 'zhCN'
   const now = 1_800_000_000
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(now * 1000)
@@ -209,25 +221,26 @@ it.each(['expired', 'missing'] as const)('shows reset countdown in the dedicated
 
   const user = userEvent.setup()
   await mount()
-  await user.click(screen.getByRole('button', { name: 'Read saved usage status' }))
-  const upcomingText = `Resets ${formatTimestampToDate(upcoming)}`
+  await user.click(screen.getByRole('button', { name: zh ? '读取已保存用量状态' : 'Read saved usage status' }))
+  const upcomingText = `${zh ? '重置于' : 'Resets'} ${formatTimestampToDate(upcoming)}`
+  const lastReset = zh ? '上次记录的重置时间：' : 'Last recorded reset: '
   const weeklyText = weeklyReset === 'expired'
-    ? `Last recorded reset: ${formatTimestampToDate(expired)}`
-    : 'Reset time unknown'
-  const compact = await screen.findByRole('list', { name: 'Current account windows' })
+    ? `${lastReset}${formatTimestampToDate(expired)}`
+    : zh ? '重置时间未知' : 'Reset time unknown'
+  const compact = await screen.findByRole('list', { name: zh ? '当前账号窗口' : 'Current account windows' })
   const quota = compact.closest('td')
   const name = screen.getByRole('link', { name: item.name }).closest('td')
   expect(quota).not.toBeNull()
   expect(quota).not.toBe(name)
   expect(quota).toBeVisible()
   const [shortWindow, weeklyWindow] = within(compact).getAllByRole('listitem')
-  expect(shortWindow).toHaveTextContent('5 hours · 82% left')
-  expect(within(shortWindow).getByText('Resets in 30 minutes')).toBeVisible()
-  expect(weeklyWindow).toHaveTextContent('7 days · 42% left')
+  expect(shortWindow).toHaveTextContent(zh ? '5 小时 · 剩余 82%' : '5 hours · 82% left')
+  expect(within(shortWindow).getByText(zh ? '30 分钟后重置' : 'Resets in 30 minutes')).toBeVisible()
+  expect(weeklyWindow).toHaveTextContent(zh ? '7 天 · 剩余 42%' : '7 days · 42% left')
   expect(within(weeklyWindow).getByText(weeklyText)).toBeVisible()
 
-  await user.click(screen.getByRole('button', { name: 'Saved evidence details (2)' }))
-  const expanded = await screen.findByRole('list', { name: 'Saved account windows' })
+  await user.click(screen.getByRole('button', { name: zh ? '保存证据详情（2）' : 'Saved evidence details (2)' }))
+  const expanded = await screen.findByRole('list', { name: zh ? '已保存的账号窗口' : 'Saved account windows' })
   expect(within(expanded).getByText(upcomingText)).toBeVisible()
   expect(within(expanded).getByText(weeklyText)).toBeVisible()
   expect(vi.mocked(api.get).mock.calls.some(([url]) => /codex\/usage/.test(String(url)))).toBe(false)
