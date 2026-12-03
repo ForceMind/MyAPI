@@ -13,7 +13,7 @@ let client: QueryClient
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   useAuthStore.getState().auth.setUser({ id: 7, role: 100, username: 'synthetic-owner' })
-  vi.spyOn(api, 'put').mockResolvedValue({ data: { success: true } })
+  vi.spyOn(api, 'put').mockResolvedValue({ data: { success: true, committed: true, data: { id: 23 } } })
   vi.spyOn(api, 'post').mockRejectedValue(new Error('No provider request is allowed'))
   vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: { id: 23, weight: 0 } } })
 })
@@ -65,7 +65,7 @@ test('an actor switch cannot flush an old pending command during cleanup', () =>
   expect(api.put).not.toHaveBeenCalled()
 })
 
-test.each([undefined, 500, 408])('an uncertain response %s locks editing until an explicit saved-value read without another PUT', async (status) => {
+test.each([undefined, 500, 408, 499])('an uncertain response %s locks editing until an explicit saved-value read without another PUT', async (status) => {
   vi.mocked(api.put).mockRejectedValue(Object.assign(new Error('Synthetic response lost'), { isAxiosError: true, response: status ? { status } : undefined }))
   render(editor(0))
   fireEvent.click(screen.getByRole('button', { name: 'Increment' }))
@@ -80,6 +80,57 @@ test.each([undefined, 500, 408])('an uncertain response %s locks editing until a
   expect(screen.getByRole('button', { name: 'Increment' })).toBeEnabled()
   expect(screen.getByRole('button', { name: '0' })).toBeVisible()
   expect(screen.getByText('Previous draft: 1')).toBeVisible()
+  expect(api.put).toHaveBeenCalledTimes(1)
+})
+
+test.each([
+  ['absent acknowledgment', {}],
+  ['invalid acknowledgment', { success: 'true' }],
+  ['gateway document', '<html>synthetic gateway response</html>'],
+  ['unconfirmed storage outcome', { success: false, code: 'write_result_unknown' }],
+  ['success without a commit receipt', { success: true }],
+  ['receipt for a different channel', { success: true, committed: true, data: { id: 88 } }],
+] as const)('%s requires a valid same-channel GET before another write', async (_name, response) => {
+  vi.mocked(api.put).mockResolvedValue({ data: response })
+  vi.mocked(api.get)
+    .mockResolvedValueOnce({ data: { success: 'false', data: { id: 23, weight: 2 } } })
+    .mockResolvedValueOnce({ data: { success: true, data: { id: 23, weight: 1 } } })
+  render(editor(0))
+  fireEvent.click(screen.getByRole('button', { name: 'Increment' }))
+  await act(async () => fireEvent.blur(screen.getByRole('button', { name: '1' }), { relatedTarget: document.body }))
+  expect(screen.getByRole('button', { name: 'Increment' })).toBeDisabled()
+  expect(api.get).not.toHaveBeenCalled()
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Read saved routing value' })))
+  expect(screen.getByRole('button', { name: 'Increment' })).toBeDisabled()
+  expect(screen.getByText('Unable to read the saved routing value. Editing remains locked.')).toBeVisible()
+  expect(api.put).toHaveBeenCalledTimes(1)
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Read saved routing value' })))
+  expect(screen.getByRole('button', { name: 'Increment' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '1' })).toBeVisible()
+  expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).toEqual(['/api/channel/23', '/api/channel/23'])
+  expect(api.put).toHaveBeenCalledTimes(1)
+})
+
+test('moving to another editor preserves the in-flight and unknown write lock until read-back', async () => {
+  let reject!: (reason: Error) => void
+  const pending = new Promise<never>((_resolve, rejectWrite) => { reject = rejectWrite })
+  vi.mocked(api.put).mockReturnValueOnce(pending)
+  const first = render(editor(0))
+  fireEvent.click(screen.getByRole('button', { name: 'Increment' }))
+  await act(async () => fireEvent.blur(screen.getByRole('button', { name: '1' }), { relatedTarget: document.body }))
+  first.unmount()
+  const second = render(editor(0))
+  expect(screen.getByRole('button', { name: 'Increment' })).toBeDisabled()
+  await act(async () => reject(new Error('Synthetic response lost during navigation')))
+  expect(await screen.findByRole('button', { name: 'Read saved routing value' })).toBeEnabled()
+  second.unmount()
+  render(editor(0))
+  expect(screen.getByRole('button', { name: 'Increment' })).toBeDisabled()
+  expect(api.put).toHaveBeenCalledTimes(1)
+  expect(api.get).not.toHaveBeenCalled()
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Read saved routing value' })))
+  expect(screen.getByRole('button', { name: 'Increment' })).toBeEnabled()
+  expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/channel/23', expect.objectContaining({ disableDuplicate: true }))
   expect(api.put).toHaveBeenCalledTimes(1)
 })
 
@@ -126,7 +177,7 @@ test('an in-flight save disables the field and a committed pending cache publica
   const pending = new Promise<void>((resolve) => { release = resolve })
   vi.mocked(api.put).mockImplementation(async () => {
     await pending
-    return { data: { success: true, cache_pending: true } }
+    return { data: { success: true, committed: true, cache_pending: true, data: { id: 23 } } }
   })
   render(editor(0))
   fireEvent.click(screen.getByRole('button', { name: 'Increment' }))

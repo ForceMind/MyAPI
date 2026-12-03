@@ -17,9 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { QueryClient } from '@tanstack/react-query'
-import { isAxiosError } from 'axios'
 import i18next from 'i18next'
 import { toast } from 'sonner'
+
+import { isWriteErrorUnconfirmed, isWriteResponseUnconfirmed } from '@/lib/write-result'
 
 import {
   copyChannel,
@@ -284,7 +285,11 @@ export async function handleUpdateChannelField(
     }
     const response = await updateChannel(id, { [fieldName]: value })
     if (feedback && !feedback.isCurrent()) return
-    if (response.success) {
+    if (isWriteResponseUnconfirmed(response) ||
+      (response?.success === true && (response.committed !== true || response.data?.id !== id))) {
+      toast.error(i18next.t('Save result unknown. Read the saved value before trying again.'))
+      feedback?.onResult({ state: 'unknown' })
+    } else if (response.success) {
       // Show success toast with field name
       const fieldLabel =
         fieldName.charAt(0).toUpperCase() + fieldName.slice(1).toLowerCase()
@@ -306,8 +311,7 @@ export async function handleUpdateChannelField(
   } catch (error) {
     if (feedback && !feedback.isCurrent()) return
     toast.error(i18next.t(ERROR_MESSAGES.UPDATE_FAILED))
-    const status = isAxiosError(error) ? error.response?.status : undefined
-    feedback?.onResult({ state: status && status >= 400 && status < 500 && status !== 408 ? 'failed' : 'unknown' })
+    feedback?.onResult({ state: isWriteErrorUnconfirmed(error) ? 'unknown' : 'failed' })
   }
 }
 

@@ -155,6 +155,65 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+test.each([
+  { kind: 'missing acknowledgment', response: {}, persistedName: KEY_21.name },
+  { kind: 'unconfirmed storage', response: { success: false, code: 'write_result_unknown' }, persistedName: 'Edited device' },
+  { kind: 'lost response', response: new Error('Synthetic response lost'), persistedName: 'Edited device' },
+  { kind: 'HTTP 499', response: Object.assign(new Error('Synthetic HTTP 499'), { isAxiosError: true, response: { status: 499 } }), persistedName: KEY_21.name },
+])('ordinary Key edit requires read-back before saving after $kind', async ({ response, persistedName }) => {
+  const user = userEvent.setup()
+  const fallbackGet = vi.mocked(api.get).getMockImplementation()
+  if (!fallbackGet) throw new Error('Missing GET fixture')
+  let readBacks = 0
+  vi.mocked(api.get).mockImplementation(async (url, config) => {
+    if (url !== '/api/token/21') return fallbackGet(url, config)
+    if (!config?.isCurrentScope) return { data: { success: true, data: KEY_21 } }
+    readBacks += 1
+    if (readBacks === 1) return { data: { success: true, data: { ...KEY_21, id: 22 } } }
+    return { data: { success: true, data: { ...KEY_21, name: persistedName } } }
+  })
+  vi.spyOn(api, 'put').mockImplementation(async () => {
+    if (response instanceof Error) throw response
+    return { data: response }
+  })
+  const editModelScope = vi.fn()
+  render(
+    <QueryClientProvider client={client}>
+      <ApiKeysProvider>
+        <ApiKeysMutateDrawer open onOpenChange={vi.fn()} currentRow={KEY_21} onEditModelScope={editModelScope} />
+      </ApiKeysProvider>
+    </QueryClientProvider>
+  )
+  const save = await screen.findByRole('button', { name: 'Save changes' })
+  await waitFor(() => expect(save).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: /Advanced Settings/ }))
+  const modelScope = screen.getByRole('button', { name: 'Edit model scope' })
+  const name = screen.getByRole('textbox', { name: 'Name' })
+  await user.clear(name)
+  await user.type(name, 'Edited device')
+  await user.click(save)
+  await screen.findByText('Save result unknown. Read the saved value before trying again.')
+  expect(save).toBeDisabled()
+  expect(modelScope).toBeDisabled()
+  const form = document.querySelector('#api-key-form')
+  if (!form) throw new Error('Missing Key edit form')
+  await act(async () => fireEvent.submit(form))
+  expect(api.put).toHaveBeenCalledTimes(1)
+  expect(readBacks).toBe(0)
+
+  await user.click(screen.getByRole('button', { name: 'Read saved setting' }))
+  await waitFor(() => expect(readBacks).toBe(1))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Read saved setting' })).toBeEnabled())
+  expect(name).toHaveValue('Edited device')
+  expect(save).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Read saved setting' }))
+  await waitFor(() => expect(save).toBeEnabled())
+  expect(name).toHaveValue(persistedName)
+  expect(readBacks).toBe(2)
+  expect(editModelScope).not.toHaveBeenCalled()
+  expect(api.put).toHaveBeenCalledTimes(1)
+})
+
 test.each(['unmount', 'user', 'role', 'session'] as const)(
   'a batch stops after its in-flight creation when the original %s changes',
   async (change) => {

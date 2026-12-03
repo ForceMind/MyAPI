@@ -540,7 +540,7 @@ it('same-actor write revocation prevents a pending inline cleanup PUT without ch
   expect(api.put).not.toHaveBeenCalled()
 })
 it.each(['blur', 'cleanup'] as const)('same-actor %s still commits exactly one original inline command', async (trigger) => {
-  const put = vi.mocked(api.put).mockResolvedValue({ data: { success: true } })
+  const put = vi.mocked(api.put).mockResolvedValue({ data: { success: true, committed: true, data: { id: 23 } } })
   const fixture = await pendingPriorityChange()
   if (trigger === 'blur') {
     act(() => screen.getByPlaceholderText('Filter by name, ID, or key...').focus())

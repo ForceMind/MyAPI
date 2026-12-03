@@ -1338,7 +1338,7 @@ func UpdateChannel(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		common.ApiError(c, err)
+		common.ApiWriteResultUnknown(c, i18n.MsgOperationFailed)
 		return
 	}
 	cacheState := refreshChannelCacheAfterWrite()

@@ -599,6 +599,10 @@ func UpdateToken(c *gin.Context) {
 			common.ApiErrorI18n(c, i18n.MsgTokenQuotaConflict)
 			return
 		}
+		if !quotaRequested && statusOnly == "" {
+			common.ApiWriteResultUnknown(c, i18n.MsgOperationFailed)
+			return
+		}
 		common.ApiError(c, err)
 		return
 	}

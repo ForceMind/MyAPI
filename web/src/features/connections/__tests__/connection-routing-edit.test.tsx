@@ -38,7 +38,7 @@ test.each([
   expect(within(group).getByRole('button', { name: decrement })).toBeDisabled()
   const put = vi.spyOn(api, 'put').mockImplementation(async (_url, data) => {
     fixture.state.items = [{ ...CONNECTION, ...(data as { weight: number }) }]
-    return { data: { success: true } }
+    return { data: { success: true, committed: true, data: fixture.state.items[0] } }
   })
   const location = fixture.router.state.location.href
   fireEvent.click(within(group).getByRole('button', { name: increment }))

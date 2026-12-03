@@ -71,9 +71,10 @@ export async function searchApiKeys(
 // Get single API key by ID
 export async function getApiKey(
   id: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  config?: ApiRequestConfig
 ): Promise<ApiResponse<ApiKey>> {
-  const res = await api.get(`/api/token/${id}`, { signal })
+  const res = await api.get(`/api/token/${id}`, { ...config, signal })
   const response = res.data as ApiResponse<ApiKey>
   if (response.data !== undefined) {
     response.data = apiKeySchema.parse(response.data)

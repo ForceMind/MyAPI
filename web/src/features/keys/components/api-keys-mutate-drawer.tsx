@@ -17,10 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import { ChevronDown, KeyRound, Settings2, WalletCards } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useForm, type SubmitErrorHandler } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -68,6 +68,7 @@ import { useStatus } from '@/hooks/use-status'
 import { getUserModels, getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
 import { cn } from '@/lib/utils'
+import { isWriteErrorUnconfirmed, isWriteResponseUnconfirmed } from '@/lib/write-result'
 
 import {
   createApiKey,
@@ -128,6 +129,7 @@ export function ApiKeysMutateDrawer({
   onReviewSavedKeys,
 }: ApiKeyMutateDrawerProps) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const isCurrentSession = useKeyMaintenanceSession()
   const isUpdate = !!currentRow
   const currentRowId = currentRow?.id
@@ -137,6 +139,9 @@ export function ApiKeysMutateDrawer({
   const submissionInFlight = useRef(false)
   const unresolvedCreation = useRef<UncertainKeyCreation | null>(null)
   const [creationReview, setCreationReview] = useState<UncertainKeyCreation | null>(null)
+  const unresolvedEdits = useRef(new Set<number>())
+  const [editReviewIds, setEditReviewIds] = useState<ReadonlySet<number>>(() => new Set())
+  const [isReadingSavedEdit, setIsReadingSavedEdit] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [confirmModelScope, setConfirmModelScope] = useState(false)
   const drawerGeneration = useRef(0)
@@ -182,7 +187,7 @@ export function ApiKeysMutateDrawer({
     isFetching: apiKeyFetching,
   } = useQuery({
     queryKey: ['api-key', currentRowId],
-    queryFn: () => getApiKey(currentRowId ?? 0),
+    queryFn: ({ signal }) => getApiKey(currentRowId ?? 0, signal, { disableDuplicate: true }),
     enabled: open && isUpdate && currentRowId !== undefined,
     staleTime: 0,
   })
@@ -267,6 +272,17 @@ export function ApiKeysMutateDrawer({
 
   const quotaDirty = Boolean(form.formState.dirtyFields.remain_quota_dollars)
   const formDirty = form.formState.isDirty
+  const editNeedsReview = currentRowId !== undefined && editReviewIds.has(currentRowId)
+
+  const resetFromSavedKey = useCallback((saved: ApiKey) => {
+    openedQuotaVersion.current = saved.quota_version
+    openedMetadataFingerprint.current = saved.metadata_fingerprint
+    openedModelScope.current = {
+      enabled: saved.model_limits_enabled,
+      models: saved.model_limits ?? '',
+    }
+    form.reset(transformApiKeyToFormDefaults(saved, availableAutoGroupNames, maxAutoGroups))
+  }, [form, availableAutoGroupNames, maxAutoGroups])
 
   useLayoutEffect(() => {
     return () => { drawerGeneration.current += 1 }
@@ -304,20 +320,8 @@ export function ApiKeysMutateDrawer({
     const target = isUpdate && currentRow ? `update:${currentRow.id}` : 'create'
     if (initializedTarget === target) return
     if (isUpdate && currentRow) {
-      if (apiKeyData?.success && apiKeyData.data) {
-        openedQuotaVersion.current = apiKeyData.data.quota_version
-        openedMetadataFingerprint.current = apiKeyData.data.metadata_fingerprint
-        openedModelScope.current = {
-          enabled: apiKeyData.data.model_limits_enabled,
-          models: apiKeyData.data.model_limits ?? '',
-        }
-        form.reset(
-          transformApiKeyToFormDefaults(
-            apiKeyData.data,
-            availableAutoGroupNames,
-            maxAutoGroups
-          )
-        )
+      if (apiKeyData?.success === true && apiKeyData.data?.id === currentRow.id) {
+        resetFromSavedKey(apiKeyData.data)
         setInitializedTarget(target)
       }
     } else {
@@ -341,8 +345,7 @@ export function ApiKeysMutateDrawer({
     apiKeyData,
     apiKeyFetched,
     apiKeyFetching,
-    availableAutoGroupNames,
-    maxAutoGroups,
+    resetFromSavedKey,
     initializedTarget,
   ])
 
@@ -383,7 +386,8 @@ export function ApiKeysMutateDrawer({
 
   const save = async (data: ApiKeyFormValues, continueToModelScope = false) => {
     if (!open || !isFormInitialized || !isCurrentSession() || submissionInFlight.current ||
-      (!isUpdate && unresolvedCreation.current)) return
+      (!isUpdate && unresolvedCreation.current) ||
+      (currentRowId !== undefined && unresolvedEdits.current.has(currentRowId))) return
     submissionInFlight.current = true
     const generation = drawerGeneration.current
     setIsSubmitting(true)
@@ -401,7 +405,8 @@ export function ApiKeysMutateDrawer({
         // Metadata edits must not write a stale balance back over consumption.
         // Keep the version captured with the form, even if its query refetches.
         let updatePayload: ApiKeyUpdateData
-        if (!data.unlimited_quota && quotaDirty) {
+        const quotaEdit = !data.unlimited_quota && quotaDirty
+        if (quotaEdit) {
           const quotaVersion = openedQuotaVersion.current
           const metadataFingerprint = openedMetadataFingerprint.current
           if (!quotaVersion || !metadataFingerprint) {
@@ -443,9 +448,23 @@ export function ApiKeysMutateDrawer({
           skipErrorHandler: true,
           skipBusinessError: true,
           skipAuthRefresh: true,
+        }).catch((error: unknown) => {
+          if (!quotaEdit && isWriteErrorUnconfirmed(error)) return null
+          throw error
         })
         if (!isCurrentSession()) return
-        if (result.success) {
+        if (!quotaEdit && (isWriteResponseUnconfirmed(result) ||
+          (result?.success === true && result.data?.id !== undefined && result.data.id !== currentRow.id))) {
+          unresolvedEdits.current.add(currentRow.id)
+          setEditReviewIds(new Set(unresolvedEdits.current))
+          if (generation === drawerGeneration.current) setConfirmModelScope(false)
+          return
+        }
+        if (generation !== drawerGeneration.current) {
+          if (result?.success === true) triggerRefresh()
+          return
+        }
+        if (result?.success) {
           quotaAttemptRef.current = null
           toast.success(t(SUCCESS_MESSAGES.API_KEY_UPDATED))
           triggerRefresh()
@@ -465,7 +484,7 @@ export function ApiKeysMutateDrawer({
           }
           onOpenChange(false)
         } else {
-          toast.error(result.message || t(ERROR_MESSAGES.UPDATE_FAILED))
+          toast.error(result?.message || t(ERROR_MESSAGES.UPDATE_FAILED))
         }
       } else {
         // Create mode - handle batch creation
@@ -523,10 +542,38 @@ export function ApiKeysMutateDrawer({
         }
       }
     } catch {
-      if (isCurrentSession()) toast.error(t(ERROR_MESSAGES.UNEXPECTED))
+      if (isCurrentSession() && generation === drawerGeneration.current) toast.error(t(ERROR_MESSAGES.UNEXPECTED))
     } finally {
       submissionInFlight.current = false
       if (isCurrentSession()) setIsSubmitting(false)
+    }
+  }
+
+  const reviewSavedEdit = async () => {
+    if (!open || currentRowId === undefined || !unresolvedEdits.current.has(currentRowId) ||
+      !isCurrentSession() || submissionInFlight.current) return
+    const id = currentRowId
+    const generation = drawerGeneration.current
+    const isCurrentScope = () => isCurrentSession() && generation === drawerGeneration.current
+    const queryKey = ['api-key', id]
+    submissionInFlight.current = true
+    setIsReadingSavedEdit(true)
+    try {
+      await queryClient.cancelQueries({ queryKey, exact: true })
+      if (!isCurrentScope()) return
+      const saved = await getApiKey(id, undefined, { isCurrentScope, skipErrorHandler: true, skipBusinessError: true })
+      if (!isCurrentScope()) return
+      if (saved.success !== true || saved.data?.id !== id) throw new Error('Saved Key unavailable')
+      queryClient.setQueryData(queryKey, saved)
+      resetFromSavedKey(saved.data)
+      unresolvedEdits.current.delete(id)
+      setEditReviewIds(new Set(unresolvedEdits.current))
+      triggerRefresh()
+    } catch {
+      if (isCurrentScope()) toast.error(t(ERROR_MESSAGES.LOAD_FAILED))
+    } finally {
+      submissionInFlight.current = false
+      if (isCurrentSession()) setIsReadingSavedEdit(false)
     }
   }
 
@@ -561,7 +608,8 @@ export function ApiKeysMutateDrawer({
 
   const editModelScope = () => {
     const key = apiKeyData?.data
-    if (!key || key.id !== currentRowId || !onEditModelScope || !isCurrentSession() || submissionInFlight.current) return
+    if (!key || key.id !== currentRowId || !onEditModelScope || !isCurrentSession() ||
+      submissionInFlight.current || unresolvedEdits.current.has(key.id)) return
     if (formDirty) {
       setConfirmModelScope(true)
       return
@@ -669,12 +717,22 @@ export function ApiKeysMutateDrawer({
             </AlertDescription>
           </Alert>
         )}
+        {editNeedsReview && (
+          <Alert className='mx-4 w-auto shrink-0'>
+            <AlertDescription className='wrap-anywhere'>
+              <p>{t('Save result unknown. Read the saved value before trying again.')}</p>
+              <Button type='button' variant='outline' disabled={isReadingSavedEdit} onClick={() => void reviewSavedEdit()}>
+                {isReadingSavedEdit ? t('Loading...') : t('Read saved setting')}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
         <Form {...form}>
           <form
             id='api-key-form'
             onSubmit={onSubmit}
             aria-busy={!isFormInitialized}
-            inert={!isFormInitialized || isSubmitting || (!isUpdate && creationReview !== null) ? true : undefined}
+            inert={!isFormInitialized || isSubmitting || editNeedsReview || (!isUpdate && creationReview !== null) ? true : undefined}
             className={sideDrawerFormClassName('gap-5')}
           >
             <SideDrawerSection>
@@ -1027,7 +1085,7 @@ export function ApiKeysMutateDrawer({
                             type='button'
                             variant='outline'
                             className='h-auto min-h-11 w-full min-w-0 wrap-anywhere whitespace-normal sm:w-auto'
-                            disabled={!isFormInitialized || isSubmitting}
+                            disabled={!isFormInitialized || isSubmitting || editNeedsReview}
                             onClick={editModelScope}
                           >
                             {t('Edit model scope')}
@@ -1041,7 +1099,7 @@ export function ApiKeysMutateDrawer({
                               <div className='mt-3 flex flex-wrap gap-2'>
                                 <Button
                                   type='button'
-                                  disabled={isSubmitting}
+                                  disabled={isSubmitting || editNeedsReview}
                                   onClick={form.handleSubmit((data) => save(data, true), onInvalid)}
                                 >
                                   {t('Save and continue')}
@@ -1137,7 +1195,7 @@ export function ApiKeysMutateDrawer({
           <Button
             type='button'
             onClick={onSubmit}
-            disabled={!isFormInitialized || isSubmitting || (!isUpdate && creationReview !== null)}
+            disabled={!isFormInitialized || isSubmitting || editNeedsReview || (!isUpdate && creationReview !== null)}
             className='h-auto min-h-11 w-full min-w-0 py-2 wrap-anywhere whitespace-normal sm:w-auto'
           >
             {isSubmitting ? t('Saving...') : t('Save changes')}

@@ -316,6 +316,16 @@ func ApiErrorI18n(c *gin.Context, key string, args ...map[string]any) {
 	})
 }
 
+// ApiWriteResultUnknown keeps the existing business-error envelope for writes
+// whose persistence or post-commit publication could not be confirmed.
+func ApiWriteResultUnknown(c *gin.Context, messageKey string) {
+	c.JSON(http.StatusOK, gin.H{
+		"success": false,
+		"code":    "write_result_unknown",
+		"message": TranslateMessage(c, messageKey),
+	})
+}
+
 // ApiSuccessI18n returns a translated success message based on the user's language preference
 func ApiSuccessI18n(c *gin.Context, key string, data any, args ...map[string]any) {
 	msg := TranslateMessage(c, key, args...)
