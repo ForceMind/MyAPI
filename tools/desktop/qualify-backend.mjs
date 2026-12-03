@@ -265,7 +265,7 @@ async function readSyntheticAccounting(api, expected) {
 
 async function verifyOrdinaryUserAccess(api, expected) {
   const username = 'desktopqa-member'
-  const password = 'Qa-' + randomBytes(24).toString('hex')
+  const password = 'Qa-' + randomBytes(8).toString('hex')
   await api.request('POST', '/api/user/', { username, password, display_name: 'Desktop QA member', role: 1 })
   const login = await api.request('POST', '/api/user/login', { username, password }, { credential: null })
   const credential = login?.access_token
