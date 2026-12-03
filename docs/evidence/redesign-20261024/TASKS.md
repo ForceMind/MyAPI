@@ -2,17 +2,33 @@
 
 ## 当前任务清单
 
-2026-12-03 更新。第一批产品提交为 beta.73 双语候选。功能点、涉及入口和通过条件统一见[当前执行方案](PLAN_PHASE2.md#当前执行方案)。以下状态对应本次核对时点。
+2026-12-03 更新。beta.77 已通过本轮三版本非浏览器验收。功能点、涉及入口和通过条件统一见[当前执行方案](PLAN_PHASE2.md#当前执行方案)。以下状态对应本次核对时点。
 
-| 事项 | 当前状态 | 下次交付的证据 |
+| 事项 | 当前状态 | 验证证据与待验项 |
 | --- | --- | --- |
 | beta.72 Full + SQLite | 已上线。应用 `a856f3c1`，演练 `4dec5e44`。[上线回执摘要](handoff/README.md#现网基线) | 后续版本按各自源码、制品和运行回执登记。 |
 | 简中与英文入口 | beta.73 已通过非浏览器验收。 | 顶栏和个人资料、旧偏好、显式切换回读见 [beta.73 CI](https://github.com/ForceMind/MyAPI/actions/runs/47088160749)。 |
 | 连接、额度、Key、请求详情 | 第二批已逐项核对版本、权限和已有 CI。beta.74 候选补双语操作证据。 | 各项通过范围见[第二批核对记录](PLAN_PHASE2.md#第二批核对记录)。真实浏览器串联、遮挡和滚动仍待验。 |
-| 请求首响 | 独立只读项。已有客户端耗时基线，逐请求关联覆盖率和慢段待核实。 | 交付时间窗、样本总数、同 ID 匹配数、可观测阶段和证据缺口。 |
-| 三版本候选 | beta.74 的 Full、Lite 和两平台 Desktop 原生后端资格已通过。 | [构建身份、报告和未验项](#beta74-三版本独立验收) |
+| 请求首响 | beta.76 的 Chat 流式首响计时和同 ID 假上游回归已通过。 | [计时范围和 DSH 读数](PLAN_PHASE2.md#beta76--chat-流式首响计时)。真实入口关联及分段延迟留待自然流量。 |
+| 三版本候选 | beta.77 的 Full、Lite 和两平台 Desktop 原生后端资格已通过。 | [构建身份、报告和未验项](#beta77-三版本非浏览器验收) |
 
 宿主机接入、浏览器、实际 Desktop 安装和正式发行单列。下方日期条目记录各批提交时的状态。
+
+### beta.77 三版本非浏览器验收
+
+应用源码 `68923daa30d256152ce67d38c98fa6fd6f5a0d68`，源码树 `3dabaa331c57d070f02fed08ab01e7e77e104aa8`。[推送 CI](https://github.com/ForceMind/MyAPI/actions/runs/47191080082) 12 项成功、10 项跳过，前端全量 424 个文件 3,530 项测试通过。[同源码三版本 CI](https://github.com/ForceMind/MyAPI/actions/runs/47197340965) 第 1 次运行的 16 项作业成功、8 项条件跳过。条件跳过为部署教程、Linux 原生安装资格、浏览器、签名验证、词表清单、私有函数清单、Go 可达性及容器旧卷权限评估。
+
+| 版本 | Docker 镜像 ID 或 Desktop 二进制 SHA-256 | 作业与报告 |
+| --- | --- | --- |
+| Full Linux amd64 | `sha256:5f81b5ff501a0245eecb59701a1283ff504ee2628acda20105b6af5f89dcee6b` | [作业](https://github.com/ForceMind/MyAPI/actions/runs/47197340965/job/144579026775) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47197340965/artifacts/15771626068) |
+| Lite Linux amd64 | `sha256:134382b219785f85f4d66cf2f27eb44e48c576d616f1350192b88e42b5fc2baa` | [作业](https://github.com/ForceMind/MyAPI/actions/runs/47197340965/job/144579026822) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47197340965/artifacts/15769998673) |
+| Desktop macOS ARM64 | `后端 83f33ba49a4e86de4fe2d1427bafae9668093d9a2393977f0d9197df09541d9e` | [作业](https://github.com/ForceMind/MyAPI/actions/runs/47197340965/job/144579026728) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47197340965/artifacts/15769903353) |
+| Desktop Windows x64 | `后端 dc2d96778ddfcb918a95102026426b3c2ca8a60d3109b9dc84d29bef046713b2` | [作业](https://github.com/ForceMind/MyAPI/actions/runs/47197340965/job/144579987795) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47197340965/artifacts/15771430983) |
+
+- Full、Lite 各自通过匿名及普通用户权限、已停实例的新目录 SQLite 恢复、确定性备份保留。每版仅两次假上游请求，恢复实例为零。各自新增的一笔 17 单位调账在正常停服后保留，账务和配置均回读。
+- Desktop 两个平台分别启动同源码 Lite 后端。独立普通账号能读本人身份，查不到管理员已验证的同一消费记录，请求完整正文和渠道搜索返回 403。每个平台只有一次假上游请求和一笔 15 单位用量。停服后 SQLite 与统计已落盘，重启保留配置与会话密钥，假上游计数保持一次。
+- 渠道权重和普通 Key 写入结果不明时要求读回同一对象。额度编辑在回读期间无新增写入，下一次独立额度编辑生成新请求 ID。简中、英文限额条件沿用已译的「完整输入长度」。原权限、账务、返回上下文和未知值断言保留。
+- 四份报告保留至 2026-12-10 UTC，是 CI 资格报告。实际生产更新的 Full 原包、containerd 同模式切换、浏览器、Desktop 安装器和 GUI、Windows ACL、真实外部可达性及正式签名单列。部署待维护者确认。
 
 ### beta.75 概览页的停用连接提醒
 
