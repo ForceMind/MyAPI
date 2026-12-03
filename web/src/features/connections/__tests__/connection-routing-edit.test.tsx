@@ -35,13 +35,13 @@ test.each([
   const fixture = await mountConnections({ entry })
   teardown = fixture.teardown
   const group = await screen.findByRole('group', { name: weight })
-  expect(within(group).getByRole('button', { name: decrement, exact: true })).toBeDisabled()
+  expect(within(group).getByRole('button', { name: decrement })).toBeDisabled()
   const put = vi.spyOn(api, 'put').mockImplementation(async (_url, data) => {
     fixture.state.items = [{ ...CONNECTION, ...(data as { weight: number }) }]
     return { data: { success: true } }
   })
   const location = fixture.router.state.location.href
-  fireEvent.click(within(group).getByRole('button', { name: increment, exact: true }))
+  fireEvent.click(within(group).getByRole('button', { name: increment }))
   expect(put).not.toHaveBeenCalled()
   await act(async () => fireEvent.blur(within(group).getByRole('button', { name: '1' }), { relatedTarget: document.body }))
   await waitFor(() => expect(within(group).getByText(saved, { exact: true })).toBeVisible())

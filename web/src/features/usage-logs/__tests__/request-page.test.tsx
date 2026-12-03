@@ -260,8 +260,8 @@ test.each([
     1
   )
   expect(await screen.findByText(adminRequired)).toBeVisible()
-  await user.click(await screen.findByRole('tab', { name: diagnosis, exact: true }))
-  const timeline = await screen.findByRole('list', { name: timelineName, exact: true })
+  await user.click(await screen.findByRole('tab', { name: diagnosis }))
+  const timeline = await screen.findByRole('list', { name: timelineName })
   expect(within(timeline).getByText(routingRestricted, { exact: true })).toBeVisible()
   expect(screen.queryByText('Fixture connection')).not.toBeInTheDocument()
   expect(requests.some((url) => url.pathname === '/api/log')).toBe(false)

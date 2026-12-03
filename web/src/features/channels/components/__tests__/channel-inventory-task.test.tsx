@@ -224,9 +224,10 @@ it.each([
   await user.click(screen.getByRole('button', { name: zh ? '读取已保存用量状态' : 'Read saved usage status' }))
   const upcomingText = `${zh ? '重置于' : 'Resets'} ${formatTimestampToDate(upcoming)}`
   const lastReset = zh ? '上次记录的重置时间：' : 'Last recorded reset: '
-  const weeklyText = weeklyReset === 'expired'
-    ? `${lastReset}${formatTimestampToDate(expired)}`
-    : zh ? '重置时间未知' : 'Reset time unknown'
+  let weeklyText = zh ? '重置时间未知' : 'Reset time unknown'
+  if (weeklyReset === 'expired') {
+    weeklyText = `${lastReset}${formatTimestampToDate(expired)}`
+  }
   const compact = await screen.findByRole('list', { name: zh ? '当前账号窗口' : 'Current account windows' })
   const quota = compact.closest('td')
   const name = screen.getByRole('link', { name: item.name }).closest('td')
