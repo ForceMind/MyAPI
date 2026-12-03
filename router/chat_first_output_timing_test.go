@@ -21,6 +21,7 @@ import (
 	"github.com/ForceMind/MyAPI/middleware"
 	"github.com/ForceMind/MyAPI/relay/helper"
 	"github.com/ForceMind/MyAPI/relaykit/dto"
+	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -63,7 +64,12 @@ func TestResponsesChatFirstOutputTimingMatchesClientRequestID(t *testing.T) {
 	engine.Use(middleware.RequestId())
 	SetRelayRouter(engine)
 	server := httptest.NewServer(engine)
-	t.Cleanup(server.Close)
+	t.Cleanup(func() {
+		server.Close()
+		// Relay accounting publishes metrics asynchronously. Drain it before
+		// the shared router fixture restores its Redis and database globals.
+		require.Eventually(t, func() bool { return gopool.WorkerCount() == 0 }, 5*time.Second, time.Millisecond)
+	})
 	gatewayURL, err := url.Parse(server.URL)
 	require.NoError(t, err)
 	proxy := httputil.NewSingleHostReverseProxy(gatewayURL)
