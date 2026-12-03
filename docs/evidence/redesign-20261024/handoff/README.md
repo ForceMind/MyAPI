@@ -12,6 +12,8 @@
 
 接手先读[当前执行方案](../PLAN_PHASE2.md#当前执行方案)和[当前任务清单](../TASKS.md#当前任务清单)。beta.73 开发候选已统一 Full、Lite 和 Desktop 内置 Lite 的中英文入口。验收入口为本提交的前端 Actions 作业及完整 CI。语言检测、账号偏好、双菜单与日期数字格式回归在 `web/src/i18n/__tests__/`。beta.74 开发候选记录了连接、额度、Key 与请求详情的版本和权限证据，并补了权重与优先级加减按钮的中文无障碍名称。详见[第二批核对记录](../PLAN_PHASE2.md#第二批核对记录)。连接、Key 与请求的浏览器夹具已对齐旧语言回退，真实浏览器尚待验收。请求首响单独做只读取证，先核对同一请求的两端记录和计时定义。原八批沿用已有验收。
 
+beta.74 已在同一源码完成 Full / Lite 的 Docker + SQLite 验收，以及 macOS ARM64 / Windows x64 的 Desktop 原生后端资格。四份摘要、权限和账务验证范围见 [beta.74 三版本独立验收](../TASKS.md#beta74-三版本独立验收)。[最终 CI](https://github.com/ForceMind/MyAPI/actions/runs/47099351454/attempts/2)
+
 ### 2026-12-02 · beta.71 Full 合并更新
 
 应用源码 f66cb4604eb0ff0dc8641e47f63ac197bd0e611d，树 2448b9275bd7adfc5d6f74ddea21168c7e3640a9。包含监控中文格式、渠道额度误报与重置倒计时、渠道文案补齐。候选与现网均显示 beta.71，必须核对源码、树和原包的运行 OCI。现网起点为 acf5f1af 的 Full 原包。保持同一 SQLite/WAL、配置和开关，排空旧写入后验证完整性、外键、账务和独立备份。切换失败保留现网数据和停止点，禁止回灌旧快照或调用模型重放。

@@ -10,9 +10,24 @@
 | 简中与英文入口 | beta.73 已通过非浏览器验收。 | 顶栏和个人资料、旧偏好、显式切换回读见 [beta.73 CI](https://github.com/ForceMind/MyAPI/actions/runs/47088160749)。 |
 | 连接、额度、Key、请求详情 | 第二批已逐项核对版本、权限和已有 CI。beta.74 候选补双语操作证据。 | 各项通过范围见[第二批核对记录](PLAN_PHASE2.md#第二批核对记录)。真实浏览器串联、遮挡和滚动仍待验。 |
 | 请求首响 | 独立只读项。已有客户端耗时基线，逐请求关联覆盖率和慢段待核实。 | 交付时间窗、样本总数、同 ID 匹配数、可观测阶段和证据缺口。 |
-| 三版本候选 | 原八批的非浏览器资格已归档。[八批 CI](https://github.com/ForceMind/MyAPI/actions/runs/44859717168/attempts/2) | 最新候选分别登记 Full、Lite、Desktop 的独立审查与验收，区分跳过、待授权和已通过。 |
+| 三版本候选 | beta.74 的 Full、Lite 和两平台 Desktop 原生后端资格已通过。 | [构建身份、报告和未验项](#beta74-三版本独立验收) |
 
 宿主机接入、浏览器、实际 Desktop 安装和正式发行单列。下方日期条目记录各批提交时的状态。
+
+### beta.74 三版本独立验收
+
+源码 `4cb978379ff0c34667c2790b2bb9407592afe7d6`，树 `d99818a72d0fe9e54ea1121285ea81314343fcb6`。2026-12-03（洛杉矶），[验收 CI 第 2 次尝试](https://github.com/ForceMind/MyAPI/actions/runs/47099351454/attempts/2) 成功，16 项成功、8 项跳过。第 1 次尝试的 macOS ARM64 作业因 GitHub 运行器容量取消，Windows 按门禁跳过。第 2 次仅重跑 Desktop，沿用第 1 次已通过的 Docker 作业及报告。
+
+| 版本 | 构建身份 | 作业与报告 |
+| --- | --- | --- |
+| Full Linux amd64 | `sha256:2ee2d7cd4a29f44c606aedacfa33abd52bfb034bea15d45a661cbaa58b4f53f3` | [第 1 次作业](https://github.com/ForceMind/MyAPI/actions/runs/47099351454/job/144228709341) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47099351454/artifacts/15715736542) |
+| Lite Linux amd64 | `sha256:c8208e316de6b5108518fee62035e02b560296c660f0d7908e7cdcf1c4950953` | [第 1 次作业](https://github.com/ForceMind/MyAPI/actions/runs/47099351454/job/144228709258) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47099351454/artifacts/15714727137) |
+| Desktop macOS ARM64 | 后端 SHA-256 `10dc081d7e6e4ca4628f3e68cb49f1a057c3b0f7d8a5d260f9e54359ea0a28eb` | [第 2 次作业](https://github.com/ForceMind/MyAPI/actions/runs/47099351454/job/144249998804) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47099351454/artifacts/15720870865) |
+| Desktop Windows x64 | 后端 SHA-256 `1469d5c74856a975d95fe5885cb00a320040440ad67c6d484a3133cd9c780d46` | [第 2 次作业](https://github.com/ForceMind/MyAPI/actions/runs/47099351454/job/144254233093) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47099351454/artifacts/15721405880) |
+
+- Full、Lite 分别实测匿名访问和普通用户读取完整正文被拒绝，日志隐藏管理员字段。两版各核对 2 个合成请求及账务、确认摘要错误和重复确认被拒绝、SQLite 异目录恢复、原库保全、正常停服保留新增 17 单位调账。恢复后假上游新增请求均为 0。
+- Desktop 两个平台各通过 161 项非 GUI 合同，分别实测 Lite 后端、管理员登录和受管进程边界。停服后确认原 SQLite 的账务和统计已落库。重启后配置与会话密钥仍有效，每个平台都是 1 次合成请求及 15 单位用量，没有重新发给假上游。普通用户越权的 Desktop 原生负向用例、实际安装器、GUI、Windows ACL 和正式签名未验。
+- 界面写入结果不明时只回读、避免重放的证据来自同源码的组件与 API 回归。所有构建和验证均在 Actions，浏览器未运行。报告制品保留 7 天，各作业日志可用于后续回查。
 
 ## 2026-12-02 · C1 系统设置动态文案与监控改版视觉稿
 
