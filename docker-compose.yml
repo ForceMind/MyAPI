@@ -19,7 +19,7 @@ version: '3.4' # For compatibility with older Docker versions
 services:
   my-api:
     # MYAPI_IMAGE is canonical. NEW_API_IMAGE is accepted for old .env files.
-    image: ${MYAPI_IMAGE:-${NEW_API_IMAGE:-ghcr.io/forcemind/myapi:v0.2.0-beta.75}}
+    image: ${MYAPI_IMAGE:-${NEW_API_IMAGE:-ghcr.io/forcemind/myapi:v0.2.0-beta.76}}
     container_name: my-api
     restart: always
     # Optional safety limits; override in .env for larger installations.
@@ -47,6 +47,7 @@ services:
       - REDIS_CONN_STRING=redis://:123456@redis:6379 # ⚠️ IMPORTANT: Change the password in production!
       - TZ=Asia/Shanghai
       - MYAPI_EDITION=${MYAPI_EDITION:-full}
+      - MYAPI_CHAT_FIRST_OUTPUT_TIMING_ENABLED=${MYAPI_CHAT_FIRST_OUTPUT_TIMING_ENABLED:-false}
       - ERROR_LOG_ENABLED=true # 是否启用错误日志记录 (Whether to enable error log recording)
       - BATCH_UPDATE_ENABLED=true  # 是否启用批量更新 (Whether to enable batch update)
       - CHANNEL_QUOTA_SNAPSHOT_RETENTION_DAYS=${CHANNEL_QUOTA_SNAPSHOT_RETENTION_DAYS:-0}

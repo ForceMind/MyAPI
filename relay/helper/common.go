@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/logger"
@@ -103,7 +104,22 @@ func StringData(c *gin.Context, str string) error {
 		return fmt.Errorf("request context done: %w", c.Request.Context().Err())
 	}
 
-	c.Render(-1, common.CustomEvent{Data: "data: " + str})
+	event := common.CustomEvent{Data: "data: " + str}
+	timing, _ := c.Value(chatFirstOutputTimingKey).(*chatFirstOutputTiming)
+	if timing != nil && timing.outputKind == "" && !timing.writeFailed {
+		if kind := chatOutputKind(str); kind != "" {
+			frame := &observedChatFrame{CustomEvent: event}
+			c.Render(-1, frame)
+			err := FlushWriter(c)
+			timing.writeFailed = frame.failed || err != nil || requestContextDone(c)
+			if !timing.writeFailed {
+				timing.outputAt = time.Now()
+				timing.outputKind = kind
+			}
+			return err
+		}
+	}
+	c.Render(-1, event)
 	return FlushWriter(c)
 }
 

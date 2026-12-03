@@ -46,6 +46,17 @@
 2. DSH 分别记录从发起到首块、首段文字和结束的耗时。从代码看，MyAPI 的 `frt` 记录从服务端开始计时到读到首个有效上游 SSE 数据事件的耗时。逐样本列出能看到的阶段、单位和缺失项。比较同模型、同渠道、输入规模相近的流式请求，带上已有的尝试结果、推理强度和缓存证据。两个起点或事件口径不同，直接相减不能确定某段网络延迟。[读取上游事件](../../../relay/helper/stream_scanner.go) · [保存首响](../../../service/log_info_generate.go)
 3. 若现有证据可区分阶段，交付该阶段的样本数、中位数、慢请求分布和最小优化建议。无法精确关联或缺少阶段时间时，以缺少的具体字段结束只读调查。新增脱敏计时、改变选路或代理设置另提方案。取证使用自然流量，保持生产只读，不重放请求。
 
+
+#### beta.76 · Chat 流式首响计时
+
+只读取证按 DSH 完成时间筛出 272 和 13 条成功记录，两组请求在 MyAPI 的 SQLite 和应用日志均精确匹配。MyAPI 首响中位数分别为 9.55 秒（263 条有计时）和 5.54 秒（13 条）。DSH 首个语义输出中位数为 28.10 秒和 21.42 秒。较晚窗口输入规模明显不同，Nginx 历史日志缺少请求 ID，现有差值无法定位到某一段。
+
+- `MYAPI_CHAT_FIRST_OUTPUT_TIMING_ENABLED` 默认关闭，独立于正文和上游用量诊断。启用时只观察 `POST /v1/chat/completions`，每个已识别为流式的请求最多写一条 `chat_first_output_timing` 日志。字段为现有 MyAPI 请求 ID、固定 API 路由模板、入口 UTC Unix 毫秒，以及可用的首输出 UTC Unix 毫秒和事件类型。该行随请求结束写出。
+- 首输出只计算客户端方向的非空正文、推理或带函数名／参数的工具调用。角色、空增量、心跳、用量、错误帧和结束标记不计。完整帧经写入且框架 `Flush()` 返回后记时。遇到能观测到的写失败、取消或 flush 异常时留空。框架时间无法证明代理或客户端已收到字节。
+- 对现有 Codex Responses→Chat 路径，用响应头 `X-Oneapi-Request-Id` 对照 DSH 已保存的 `assistant/message.data.stream`。在其中的 `finish.chunk.replayState.response.responseId` 移除 `chatcmpl-` 后精确匹配。用 `block-start` 的毫秒级 `time` 及 `blockType` 读取首个客户端语义事件，用首个有值的 `text-chunks.time0` 单独看首段正文。只有客户端 ID 或响应头有证据时才关联，缺失保持未知。分享结果前只保留请求 ID 摘要、时间及事件类型。跨主机时钟未校准时，毫秒时间戳可用于对齐，无法精确换算链路延迟。
+- 直连或隧道身份由各自受控入口日志提供。Nginx 后续若获准纳入，只需在对应入口区分固定标签并记 `$upstream_http_x_oneapi_request_id`、`$msec` 和 `$request_time`。从完成时刻减请求时长可读入口开始时刻。样例格式 `'entry=direct request_id=$upstream_http_x_oneapi_request_id end_unix_s=$msec request_s=$request_time'`，隧道入口用相应的固定标签。本批次只交付 MyAPI 代码和读数方法，现网入口配置与 DSH 客户端文件保持只读。
+- GitHub Actions 复用已有 Responses→Chat 假上游门禁，核对合成入口、MyAPI 和 HTTP 客户端的同一请求 ID，检查首语义输出、禁用和启用时的 SSE 以及失败和取消。真实 DSH 端到端留待获准后用自然流量验收。查看候选提交的完整 CI 核对执行结果。
+
 ### 候选审查与最终验收
 
 功能批次结束后，用同一候选源码独立审查权限、写入结果不明、账务与返回上下文。分别登记 Full、Lite、Desktop 的源码 SHA、实际执行的 Actions 作业、制品身份、通过范围和未验项。候选核对 Go 根模块、独立 `relaykit`、三库和前端。Full 与 Lite 各自核对镜像及 SQLite 恢复，Desktop 核对内置 Lite 服务停止、重启与账务保全。复用 Linux 原生生命周期、备份恢复及桌面后端停服的既有证据，补验受本次差异影响的部分。[原八批验收记录](https://github.com/ForceMind/MyAPI/actions/runs/44859717168/attempts/2)
