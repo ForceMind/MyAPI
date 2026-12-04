@@ -4,6 +4,20 @@
 
 ### 现网基线
 
+2026-12-03（PST）上线 `0.2.0-beta.78 Full`。应用源码 `a7691b76fe9cb9fc3baaf66cd5b81dc69a479b86`，源码树 `bbde877bd58afb50eb628e382acd2748a0c82e41`。生产 containerd 运行 OCI 为 `sha256:434fa4555dbd6303b8c4e77680c8056d3b36642bd8f4e1c29c875f922128aff9`。两条公网入口的 `/api/status` 均回读到 HTTP 200 和 beta.78 Full。
+
+- Full 原包通过 20 项 API 检查，并在 containerd overlayfs + SQLite WAL 演练镜像身份、外键、完整性、停服备份及最新账务。[应用 CI](https://github.com/ForceMind/MyAPI/actions/runs/47265214110) · [原包](https://github.com/ForceMind/MyAPI/actions/runs/47280412401/artifacts/15815840612) · [API 报告](https://github.com/ForceMind/MyAPI/actions/runs/47280412401/artifacts/15816091176) · [切换演练](https://github.com/ForceMind/MyAPI/actions/runs/47280412401/artifacts/15814962946) · [切换提交 CI](https://github.com/ForceMind/MyAPI/actions/runs/47280412314)
+- 生产旧实例正常退出，61.644 秒后新版健康。原库和独立备份完整性检查通过，外键违规 0。在线预检后新增 2 条消费全部保留，回读重复扣费为 0。原配置、开关、角色和访问策略已核对。
+- 宿主机采样器已单独接入并验证读取，同时以隔离的合成 503 验证过载留存。22:48 至 23:16（PST）的首次只读核查中，两份 beta.78 容器日志未轮转，未发现 CPU 过载或模型请求，SQLite 未新增请求日志。10 分钟平均 CPU 最高 17.52%，这个粒度无法定位秒级尖峰。自然流量的 CPU 归因及超时关联仍缺证据。
+
+### 当前开发候选
+
+生产 Full 应用源码为 `a7691b76fe9cb9fc3baaf66cd5b81dc69a479b86`，树为 `bbde877bd58afb50eb628e382acd2748a0c82e41`。三版本资格以 `2faf09c13c5774787a34c9b5fcb05def998d219b` 运行，相较应用源码只增加 beta.78 Full 切换工作流及其演练脚本。两次构建产生的制品分别登记。 Full、Lite 和 macOS ARM64、Windows x64 Desktop 原生后端资格均通过。详见[构建身份和验收证据](../TASKS.md#beta78-三版本非浏览器验收)。
+
+接手续读[当前执行方案](../PLAN_PHASE2.md#当前执行方案)和[当前任务清单](../TASKS.md#当前任务清单)。浏览器、Desktop 实际安装与 GUI、Windows ACL、正式签名，以及自然流量的过载与首响关联仍分项验收。
+
+### 历史现网基线 · beta.72
+
 2026-12-02（洛杉矶），服务器任务「查看状态并更新部署版本」已回读 beta.72 Full。应用源码 `a856f3c186e90890f2d153aa5a7baf374c1393c8`，源码树 `2ed1d1d9dc70b3a78a54645d1311df0c6236ceec`。实际运行 OCI 为 `sha256:6d3ba7516579cbc1b51a316366a7dcf949f8281c657d5eef16244643ee7aa3a4`，与原包在 containerd 装载、重导出的结果一致。
 
 - **构建与演练**　Full + SQLite 验收 20/20。演练提交 `4dec5e44` 复用同一原包，演练和完整 CI 均通过。完整 CI 有 12 项成功、10 项跳过。[应用 CI](https://github.com/ForceMind/MyAPI/actions/runs/47027212474) · [Full 原包](https://github.com/ForceMind/MyAPI/actions/runs/47035748789/artifacts/15685643184) · [打包与 API 验收](https://github.com/ForceMind/MyAPI/actions/runs/47035748789) · [切换演练](https://github.com/ForceMind/MyAPI/actions/runs/47037700852) · [完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/47037700908)
@@ -16,7 +30,7 @@ beta.74 已在同一源码完成 Full / Lite 的 Docker + SQLite 验收，以及
 
 beta.75 仅增加概览页停用连接提醒的关闭入口。它是浏览器内的显示偏好，保留渠道状态和待核对请求权限。核对范围见[任务清单](../TASKS.md#beta75-概览页的停用连接提醒)。
 
-### 当前开发候选
+### 历史开发候选 · beta.77
 
 beta.77 源码 `68923daa` 已通过完整 CI，以及同源码的 Full、Lite Docker + SQLite 和 macOS、Windows Desktop 原生后端资格。镜像 ID、二进制 SHA-256、权限、写入回读和账务结果见 [beta.77 三版本非浏览器验收](../TASKS.md#beta77-三版本非浏览器验收)。beta.76 的 Chat 流式首响计时随候选保留，默认关闭。同请求 ID 的假上游验证及 DSH 离线读数方法见[首响计时](../PLAN_PHASE2.md#beta76--chat-流式首响计时)。
 

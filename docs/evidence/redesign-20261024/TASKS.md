@@ -2,17 +2,33 @@
 
 ## 当前任务清单
 
-2026-12-03 更新。beta.77 已通过本轮三版本非浏览器验收。功能点、涉及入口和通过条件统一见[当前执行方案](PLAN_PHASE2.md#当前执行方案)。以下状态对应本次核对时点。
+2026-12-04 更新。当前生产为 beta.78 Full + SQLite，最新候选的非浏览器范围已核验。功能点、涉及入口和通过条件见[当前执行方案](PLAN_PHASE2.md#当前执行方案)。
 
 | 事项 | 当前状态 | 验证证据与待验项 |
 | --- | --- | --- |
-| beta.72 Full + SQLite | 已上线。应用 `a856f3c1`，演练 `4dec5e44`。[上线回执摘要](handoff/README.md#现网基线) | 后续版本按各自源码、制品和运行回执登记。 |
-| 简中与英文入口 | beta.73 已通过非浏览器验收。 | 顶栏和个人资料、旧偏好、显式切换回读见 [beta.73 CI](https://github.com/ForceMind/MyAPI/actions/runs/47088160749)。 |
-| 连接、额度、Key、请求详情 | 第二批已逐项核对版本、权限和已有 CI。beta.74 候选补双语操作证据。 | 各项通过范围见[第二批核对记录](PLAN_PHASE2.md#第二批核对记录)。真实浏览器串联、遮挡和滚动仍待验。 |
-| 请求首响 | beta.76 的 Chat 流式首响计时和同 ID 假上游回归已通过。 | [计时范围和 DSH 读数](PLAN_PHASE2.md#beta76--chat-流式首响计时)。真实入口关联及分段延迟留待自然流量。 |
-| 三版本候选 | beta.77 的 Full、Lite 和两平台 Desktop 原生后端资格已通过。 | [构建身份、报告和未验项](#beta77-三版本非浏览器验收) |
+| beta.78 Full + SQLite | 已上线，应用 `a7691b76`，已回读镜像、健康、备份和账务。 | [生产回执摘要](handoff/README.md#现网基线) |
+| 简中与英文入口 | beta.73 已通过非浏览器验收。 | 顶栏、个人资料、旧偏好及切换回读见 [beta.73 CI](https://github.com/ForceMind/MyAPI/actions/runs/47088160749)。 |
+| 连接、额度、Key、请求详情 | 已核对各版本入口、权限和现有回归。 | [第二批核对记录](PLAN_PHASE2.md#第二批核对记录)。真实浏览器串联、遮挡和滚动待验。 |
+| 请求首响 | beta.76 计时和假上游回归通过。 | [计时口径及 DSH 读数](PLAN_PHASE2.md#beta76--chat-流式首响计时)。生产入口关联及分段延迟仍需自然请求证据。 |
+| CPU 过载记录 | beta.78 合成拒绝、权限和手动采样回归通过。宿主机已接入。 | [现网基线](handoff/README.md#现网基线)。首次只读窗口无自然模型请求和过载留存，无法作占用归因或超时关联。 |
+| 最新三版本候选 | Full、Lite 和两平台 Desktop 原生后端资格通过。 | [构建身份、范围和未验项](#beta78-三版本非浏览器验收) |
 
-宿主机接入、浏览器、实际 Desktop 安装和正式发行单列。下方日期条目记录各批提交时的状态。
+浏览器、实际 Desktop 安装及 GUI、正式签名与发行各自单列。下方日期条目记录各批完成时的状态。
+
+### beta.78 三版本非浏览器验收
+
+生产 Full 应用源码为 `a7691b76fe9cb9fc3baaf66cd5b81dc69a479b86`，树为 `bbde877bd58afb50eb628e382acd2748a0c82e41`。三版本资格以 `2faf09c13c5774787a34c9b5fcb05def998d219b` 运行，相较应用源码只增加 beta.78 Full 切换工作流及其演练脚本。两次构建产生的制品分别登记。 本轮共 16 项作业通过，8 项按计划跳过。当前界面语言范围仍为简体中文与英文。 [三版本 Actions](https://github.com/ForceMind/MyAPI/actions/runs/47295132239)
+
+| 版本 | Docker 镜像 ID 或原生后端 SHA-256 | 资格证据 |
+| --- | --- | --- |
+| Full Linux amd64 | `sha256:fd53c31d34a6e000694d02d9d43793f4e3655693352fc67590884bc2bd4d7b30` | [作业](https://github.com/ForceMind/MyAPI/actions/runs/47295132239/job/144912714004) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47295132239/artifacts/15821699498) |
+| Lite Linux amd64 | `sha256:a5e0e3cd990604e9ed8d8592bc16c10ddf10d217d07fd553670bf0ae0f3eb970` | [作业](https://github.com/ForceMind/MyAPI/actions/runs/47295132239/job/144912714204) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47295132239/artifacts/15821557489) |
+| Desktop macOS ARM64 | `5e1b9a5e0ac82f3db4e551e5bec1c27d9426fd8c36590e92f9d59d8453bb8630` | [作业](https://github.com/ForceMind/MyAPI/actions/runs/47295132239/job/144912714263) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47295132239/artifacts/15820563905) |
+| Desktop Windows x64 | `8c96bc79f352d73b08b95df6e88927aaaacd4b3f077c66af67c9acac6e231ef9` | [作业](https://github.com/ForceMind/MyAPI/actions/runs/47295132239/job/144913897484) · [报告](https://github.com/ForceMind/MyAPI/actions/runs/47295132239/artifacts/15820614701) |
+
+- Docker Full 和 Lite（打包标识 `lan`）均回读到 `0.2.0-beta.78`。管理员和普通用户的读取范围、备份确认、SQLite 独立目录恢复及按确认范围执行的备份保留通过。每版源实例完成 2 次假上游请求，恢复实例为 0。正常停服后各保留了一笔新增的 17 单位测试调账。
+- macOS ARM64 和 Windows x64 各自验证实际打包的 Lite 后端。普通用户无法读取其他账号的合成请求及其完整正文，管理员渠道接口仍受保护。各平台只有 1 次假上游请求和 15 单位用量，停服时 SQLite 同步，重启后无重复提交。
+- 四份资格报告保留至 2026-12-11 UTC。资格镜像和生产 Full 原包分别核对。浏览器、Desktop GUI 及安装器实装、Windows ACL、外部可达性、正式签名和发行未在本轮验证。
 
 ### beta.77 三版本非浏览器验收
 
