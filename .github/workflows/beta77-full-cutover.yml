@@ -1,0 +1,372 @@
+name: Package and rehearse beta.77 Full
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/beta77-full-cutover.yml'
+      - 'tools/operations/rehearse_beta77_full_cutover.py'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  SOURCE_SHA: 68923daa30d256152ce67d38c98fa6fd6f5a0d68
+  SOURCE_TREE: 3dabaa331c57d070f02fed08ab01e7e77e104aa8
+  BUNDLE_NAME: myapi-smoke-images-${{ github.run_id }}-${{ github.run_attempt }}-68923daa30d256152ce67d38c98fa6fd6f5a0d68-full
+  SMOKE_IMAGE: myapi:smoke-full-68923daa30d256152ce67d38c98fa6fd6f5a0d68
+
+jobs:
+  package:
+    if: github.repository == 'ForceMind/MyAPI' && github.ref == 'refs/heads/dev' && github.run_attempt == 1
+    name: Build and export the exact Full image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      zip: ${{ steps.upload.outputs.artifact-digest }}
+      manifest: ${{ steps.export.outputs.full_manifest_sha256 }}
+      config: ${{ steps.export.outputs.config }}
+      buildx: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Check out and bind the application source
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+
+      - name: Require exact source, tree and beta version
+        run: |
+          set -euo pipefail
+          [[ "$(git -c core.fileMode=false rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          [[ "$(git -c core.fileMode=false rev-parse 'HEAD^{tree}')" == "$SOURCE_TREE" ]]
+          [[ "$(cat VERSION)" == '0.2.0-beta.77' ]]
+
+      - name: Set up Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '22'
+
+      - name: Set up the bounded producer builder
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+        with:
+          driver: docker-container
+          driver-opts: |
+            memory=4g
+            memory-swap=4g
+            cpu-period=100000
+            cpu-quota=200000
+
+      - name: Fetch the pinned Bun fixture
+        run: docker pull --platform linux/amd64 oven/bun:1@sha256:0733e50325078969732ebe3b15ce4c4be5082f18c4ac1a0f0ca4839c2e4e42a7
+
+      - name: Build beta.77 Full without publishing
+        id: build
+        timeout-minutes: 25
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: .
+          load: true
+          push: false
+          platforms: linux/amd64
+          tags: ${{ env.SMOKE_IMAGE }}
+          labels: |
+            io.myapi.smoke.source=${{ env.SOURCE_SHA }}
+            io.myapi.smoke.head=${{ env.SOURCE_SHA }}
+            io.myapi.smoke.tree=${{ env.SOURCE_TREE }}
+          build-args: |
+            MYAPI_EDITION=full
+            MYAPI_BRAND_NAME=MyAPI
+            MYAPI_BRAND_LOGO=/myapi-logo-v1.png
+            MYAPI_BUILD_ID=${{ env.SOURCE_SHA }}
+            MYAPI_BUILD_PARALLELISM=2
+          cache-from: type=gha,scope=smoke-full
+          cache-to: type=gha,mode=min,scope=smoke-full
+
+      - name: Export the immutable Full bundle
+        id: export
+        env:
+          BUILDX_DIGEST: ${{ steps.build.outputs.digest }}
+          BUILDX_IMAGE_ID: ${{ steps.build.outputs.imageid }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$BUILDX_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$BUILDX_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          dir="$RUNNER_TEMP/smoke-bundle-full"
+          node tools/runtime/smoke-image-bundle.mjs export \
+            --directory "$dir" --edition full --personal 0 \
+            --source-sha "$SOURCE_SHA" --head-sha "$SOURCE_SHA" --tree-sha "$SOURCE_TREE" \
+            --run-id "$GITHUB_RUN_ID" --producer-attempt "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          config="$(jq -er '.images[] | select(.role == "app") | .id' "$dir/manifest.json")"
+          [[ "$config" == "$BUILDX_IMAGE_ID" ]]
+          echo "config=$config" >> "$GITHUB_OUTPUT"
+          printf 'source_sha=%s workflow_sha=%s buildx_manifest=%s config=%s\n' "$SOURCE_SHA" "$GITHUB_SHA" "$BUILDX_DIGEST" "$config"
+
+      - name: Preserve the only deployment candidate
+        id: upload
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: ${{ env.BUNDLE_NAME }}
+          path: |
+            ${{ runner.temp }}/smoke-bundle-full/manifest.json
+            ${{ runner.temp }}/smoke-bundle-full/images.tar
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  verify-api:
+    needs: package
+    name: Verify original Full bundle with isolated SQLite and HTTP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MYAPI_SMOKE_EDITION: full
+      MYAPI_SMOKE_BASE_URL: http://127.0.0.1:18080
+      MYAPI_ISOLATED_SMOKE: '1'
+      MYAPI_SMOKE_PERSONAL: '0'
+      MYAPI_SMOKE_BROWSER: '0'
+      MYAPI_SMOKE_API_ONLY: '1'
+      MYAPI_SMOKE_WRITER: legacy
+      SMOKE_CONTAINER: myapi-smoke-full-68923daa30d256152ce67d38c98fa6fd6f5a0d68
+      SMOKE_FAKE_UPSTREAM_CONTAINER: myapi-smoke-fake-full-68923daa30d256152ce67d38c98fa6fd6f5a0d68
+      SMOKE_RESTORE_CONTAINER: myapi-smoke-restore-full-68923daa30d256152ce67d38c98fa6fd6f5a0d68
+    steps:
+      - name: Check out and bind the application source
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+
+      - name: Require exact source, tree and beta version
+        run: |
+          set -euo pipefail
+          [[ "$(git -c core.fileMode=false rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          [[ "$(git -c core.fileMode=false rev-parse 'HEAD^{tree}')" == "$SOURCE_TREE" ]]
+          [[ "$(cat VERSION)" == '0.2.0-beta.77' ]]
+
+      - name: Set up Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '22'
+
+      - name: Download the exact producer artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact }}
+          path: ${{ runner.temp }}/smoke-image-bundle
+
+      - name: Verify and load the unchanged bundle
+        env:
+          BUNDLE_MANIFEST: ${{ needs.package.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          umask 077
+          node tools/runtime/smoke-image-bundle.mjs verify-load \
+            --directory "$RUNNER_TEMP/smoke-image-bundle" --edition full --personal 0 \
+            --source-sha "$SOURCE_SHA" --head-sha "$SOURCE_SHA" --tree-sha "$SOURCE_TREE" \
+            --run-id "$GITHUB_RUN_ID" --producer-attempt "$GITHUB_RUN_ATTEMPT" \
+            --manifest-sha256 "$BUNDLE_MANIFEST" --github-env "$GITHUB_ENV"
+          export MYAPI_SMOKE_REPORT_DIR="$RUNNER_TEMP/myapi-smoke-report"
+          mkdir -m 700 "$MYAPI_SMOKE_REPORT_DIR"
+          echo "MYAPI_SMOKE_REPORT_DIR=$MYAPI_SMOKE_REPORT_DIR" >> "$GITHUB_ENV"
+          cp "$RUNNER_TEMP/smoke-image-bundle/manifest.json" "$MYAPI_SMOKE_REPORT_DIR/manifest.json"
+
+      - name: Start owned Full and SQLite
+        run: |
+          set -euo pipefail
+          export SESSION_SECRET="$(openssl rand -hex 32)"
+          export SMOKE_DATA_DIR="$RUNNER_TEMP/myapi-smoke-data-full-$SOURCE_SHA"
+          mkdir -m 700 "$SMOKE_DATA_DIR"
+          echo "SMOKE_DATA_DIR=$SMOKE_DATA_DIR" >> "$GITHUB_ENV"
+          docker create --pull=never --name "$SMOKE_CONTAINER" \
+            --label "io.myapi.smoke.sha=$SOURCE_SHA" \
+            --label "io.myapi.personal.run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --user "$(id -u):$(id -g)" \
+            --publish 127.0.0.1:18080:3000 --publish 127.0.0.1:19090:19090 \
+            --cpus 1 --memory 768m --pids-limit 256 \
+            --mount "type=bind,src=$SMOKE_DATA_DIR,dst=/data" \
+            --env MYAPI_EDITION=full --env MEMORY_CACHE_ENABLED=false \
+            --env FULL_CONTENT_LOG_ENABLED=true --env FULL_CONTENT_LOG_DIR=/data/full-content \
+            --env FULL_CONTENT_LOG_MAX_FILES=2 --env FULL_CONTENT_LOG_MAX_MB=1 \
+            --env SESSION_COOKIE_SECURE=false --env TRUSTED_PROXIES=none \
+            --env SQL_MAX_OPEN_CONNS=1 --env SQL_MAX_IDLE_CONNS=1 \
+            --env GOMEMLIMIT=512MiB --env SESSION_SECRET \
+            --health-cmd='wget -q -O - http://127.0.0.1:3000/api/status | grep -q '"'"'"success"[[:space:]]*:[[:space:]]*true'"'"'' \
+            --health-interval=3s --health-timeout=2s --health-retries=10 --health-start-period=20s \
+            "$SMOKE_IMAGE"
+          docker start "$SMOKE_CONTAINER" >/dev/null
+          [[ "$(docker port "$SMOKE_CONTAINER" 3000/tcp)" == '127.0.0.1:18080' ]]
+          [[ "$(docker port "$SMOKE_CONTAINER" 19090/tcp)" == '127.0.0.1:19090' ]]
+
+      - name: Wait for health and verify status
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            running="$(docker inspect --format '{{.State.Running}}' "$SMOKE_CONTAINER")"
+            health="$(docker inspect --format '{{.State.Health.Status}}' "$SMOKE_CONTAINER")"
+            if [[ "$running" != "true" ]]; then
+              echo 'Isolated smoke container exited before readiness' >&2
+              exit 1
+            fi
+            if [[ "$health" == "healthy" ]]; then
+              exit 0
+            fi
+            if [[ "$health" == "unhealthy" ]]; then
+              echo "Docker smoke container did not become healthy (state=$health)" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          echo 'Docker smoke health check timed out' >&2
+          exit 1
+
+      - name: Start isolated fake upstream
+        run: |
+          set -euo pipefail
+          docker run --pull=never --detach \
+            --name "$SMOKE_FAKE_UPSTREAM_CONTAINER" \
+            --label "io.myapi.smoke.sha=${SOURCE_SHA}" \
+            --network "container:$SMOKE_CONTAINER" \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nodev,nosuid,size=32m \
+            --cap-drop ALL \
+            --security-opt no-new-privileges \
+            --user 1000:1000 \
+            --cpus 0.25 --memory 128m --pids-limit 64 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/tools/runtime/fake-openai.mjs,dst=/fixture/fake-openai.mjs,readonly" \
+            --env BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 \
+            --env FAKE_OPENAI_LISTEN_HOST=0.0.0.0 \
+            "$SMOKE_BUN_IMAGE_ID" \
+            bun /fixture/fake-openai.mjs
+
+      - name: Wait for fake upstream fixture
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 2 http://127.0.0.1:19090/__smoke__/health >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          # A safe namespace-local comparison distinguishes listener readiness from host mapping.
+          if docker exec "$SMOKE_FAKE_UPSTREAM_CONTAINER" bun -e 'const r = await fetch("http://127.0.0.1:19090/__smoke__/health", {signal: AbortSignal.timeout(2000)}).catch(() => null); process.exit(r?.ok ? 0 : 1)' >/dev/null 2>&1; then
+            echo 'Fake upstream responds inside its namespace but host-loopback readiness failed' >&2
+          else
+            echo 'Fake upstream namespace-local readiness also failed' >&2
+          fi
+          echo 'Fake upstream fixture did not become ready' >&2
+          exit 1
+
+      - name: Verify API, restart and same-image restore
+        env:
+          MYAPI_FAKE_UPSTREAM_URL: http://127.0.0.1:19090
+          MYAPI_SMOKE_FULL_CONTENT: '1'
+          MYAPI_SMOKE_RESTORE: '1'
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_SHA="$SOURCE_SHA" node tools/runtime/docker-smoke.mjs | tee "$MYAPI_SMOKE_REPORT_DIR/qualification.json"
+          [[ "$(docker image inspect --format '{{.Id}}' "$SMOKE_IMAGE")" == "$SMOKE_APP_IMAGE_ID" ]]
+          [[ "$(docker image inspect --format '{{index .Config.Labels "io.myapi.edition"}}' "$SMOKE_IMAGE")" == full ]]
+
+      - name: Preserve API verification report
+        if: always() && env.MYAPI_SMOKE_REPORT_DIR != ''
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: myapi-beta77-full-api-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.MYAPI_SMOKE_REPORT_DIR }}/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Safe container diagnostics
+        if: failure()
+        run: |
+          docker inspect --format 'status={{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}}' "$SMOKE_CONTAINER" 2>/dev/null || true
+          docker inspect --format 'status={{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}}' "$SMOKE_FAKE_UPSTREAM_CONTAINER" 2>/dev/null || true
+          docker inspect --format 'status={{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}}' "$SMOKE_RESTORE_CONTAINER" 2>/dev/null || true
+
+      - name: Remove smoke containers
+        if: always()
+        run: |
+          if [[ "$(docker inspect --format '{{index .Config.Labels "io.myapi.smoke.sha"}}' "$SMOKE_RESTORE_CONTAINER" 2>/dev/null)" == "$SOURCE_SHA" ]]; then
+            docker rm --force "$SMOKE_RESTORE_CONTAINER" >/dev/null
+          fi
+          if [[ "$(docker inspect --format '{{index .Config.Labels "io.myapi.smoke.sha"}}' "$SMOKE_FAKE_UPSTREAM_CONTAINER" 2>/dev/null)" == "$SOURCE_SHA" ]]; then
+            docker rm --force "$SMOKE_FAKE_UPSTREAM_CONTAINER" >/dev/null
+          fi
+          if [[ "$(docker inspect --format '{{index .Config.Labels "io.myapi.smoke.sha"}}' "$SMOKE_CONTAINER" 2>/dev/null)" == "$SOURCE_SHA" ]]; then
+            docker rm --force "$SMOKE_CONTAINER" >/dev/null
+            if [[ "$SMOKE_DATA_DIR" == "$RUNNER_TEMP/myapi-smoke-data-full-$SOURCE_SHA" ]]; then
+              rm -rf -- "$SMOKE_DATA_DIR"
+            fi
+          fi
+
+  rehearse:
+    needs: [package, verify-api]
+    name: Verify original OCI and rehearse containerd SQLite cutover
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE_ARTIFACT: ${{ needs.package.outputs.artifact }}
+      BUNDLE_UPLOAD_DIGEST: ${{ needs.package.outputs.zip }}
+      CANDIDATE_BUNDLE_MANIFEST: ${{ needs.package.outputs.manifest }}
+      CANDIDATE_CONFIG: ${{ needs.package.outputs.config }}
+      CANDIDATE_BUILDX: ${{ needs.package.outputs.buildx }}
+    steps:
+      - name: Check out exact rehearsal tools
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download and verify the original Full bundles on this runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          api='repos/ForceMind/MyAPI/actions'
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$CANDIDATE_ARTIFACT" =~ ^[1-9][0-9]*$ ]]
+          BUNDLE_UPLOAD_DIGEST="${BUNDLE_UPLOAD_DIGEST#sha256:}"
+          [[ "$BUNDLE_UPLOAD_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$(gh api "$api/runs/47035748789" --jq '[.head_sha,.run_attempt,.conclusion] | @tsv')" == $'a856f3c186e90890f2d153aa5a7baf374c1393c8\t1\tsuccess' ]]
+          [[ "$(gh api "$api/runs/$GITHUB_RUN_ID" --jq '[.head_sha,.run_attempt,.event] | @tsv')" == "$GITHUB_SHA"$'\t1\tpush' ]]
+          dir="$RUNNER_TEMP/beta77-full-cutover"
+          mkdir "$dir"
+
+          download() {
+            local artifact="$1" run="$2" digest="$3" file="$4"
+            [[ "$artifact" =~ ^[1-9][0-9]*$ && "$digest" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$(gh api "$api/artifacts/$artifact" --jq '[.workflow_run.id,.expired,.digest] | @tsv')" == "$run"$'\tfalse\tsha256:'"$digest" ]]
+            gh api "$api/artifacts/$artifact/zip" > "$dir/$file"
+            printf '%s  %s\n' "$digest" "$dir/$file" | sha256sum --check --status
+          }
+
+          download 15685643184 47035748789 19cb8c830b7c6221c908bec21c8aaffa4d70dc50c8547d1845d508f80745c9d3 beta72.zip
+          download 15685713092 47035748789 1b71314c75e4afc9e89b282f439af80a7602f864f9da9c7b14e9a819f6587e4a beta72.dockerbuild
+          [[ "$(gh api "$api/artifacts/$CANDIDATE_ARTIFACT" --jq '.name')" == "$BUNDLE_NAME" ]]
+          download "$CANDIDATE_ARTIFACT" "$GITHUB_RUN_ID" "$BUNDLE_UPLOAD_DIGEST" beta77.zip
+          record="$(gh api "$api/runs/$GITHUB_RUN_ID/artifacts?per_page=100" | jq -er '[.artifacts[] | select(.name | endswith(".dockerbuild"))] | if length == 1 then .[0].id else error("expected one Full Buildx record") end')"
+          record_digest="$(gh api "$api/artifacts/$record" --jq '.digest | sub("^sha256:";"")')"
+          download "$record" "$GITHUB_RUN_ID" "$record_digest" beta77.dockerbuild
+          {
+            echo "CANDIDATE_ZIP=$BUNDLE_UPLOAD_DIGEST"
+            echo "CANDIDATE_RECORD=$record"
+            echo "CANDIDATE_RECORD_ZIP=$record_digest"
+          } >> "$GITHUB_ENV"
+
+      - name: Verify both images and rehearse stopped SQLite WAL cutover
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -u -B tools/operations/rehearse_beta77_full_cutover.py
+
+      - name: Preserve image identity and the safe cutover report
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: myapi-beta77-full-cutover-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/beta77-full-cutover/report.json
+          if-no-files-found: error
+          retention-days: 30
