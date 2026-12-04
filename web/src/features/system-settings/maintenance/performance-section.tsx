@@ -70,7 +70,7 @@ import { getOptionValue } from '../hooks/use-system-options'
 import { useUpdateOption } from '../hooks/use-update-option'
 import { safeNumberFieldProps } from '../utils/numeric-field'
 
-import { LiveMonitor } from './LiveMonitor'
+import { LiveMonitor, type CPUOverload } from './LiveMonitor'
 
 /**
  * IMPORTANT: react-hook-form 7 interprets dotted `name` strings as nested
@@ -179,6 +179,7 @@ interface Props {
 }
 
 type PerformanceStats = {
+  cpu_overloads?: CPUOverload[]
   cache_stats?: {
     current_disk_usage_bytes: number
     disk_cache_max_bytes: number
@@ -503,7 +504,7 @@ export function PerformanceSection(props: Props) {
           </TabsList>
           {canMonitor && (
             <TabsContent value='live' keepMounted className='min-w-0'>
-              <LiveMonitor key={identity} active={tab === 'live'} container={stats?.config?.is_running_in_container} />
+              <LiveMonitor key={identity} active={tab === 'live'} container={stats?.config?.is_running_in_container} initialCPUOverloads={stats?.cpu_overloads} />
             </TabsContent>
           )}
           <TabsContent value='overload' keepMounted className='min-w-0'>

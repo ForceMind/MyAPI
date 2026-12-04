@@ -48,13 +48,14 @@ type LiveMonitorHost struct {
 }
 
 type LiveMonitorSnapshot struct {
-	Scope      string             `json:"scope"`
-	SampledAt  int64              `json:"sampled_at"`
-	Host       *LiveMonitorHost   `json:"host"`
-	Process    LiveMonitorProcess `json:"process"`
-	CPUTotal   *float64           `json:"cpu_total"`
-	Inbound    *int64             `json:"inbound"`
-	Upstream   *int64             `json:"upstream"`
+	Scope        string                    `json:"scope"`
+	SampledAt    int64                     `json:"sampled_at"`
+	Host         *LiveMonitorHost          `json:"host"`
+	Process      LiveMonitorProcess        `json:"process"`
+	CPUTotal     *float64                  `json:"cpu_total"`
+	Inbound      *int64                    `json:"inbound"`
+	Upstream     *int64                    `json:"upstream"`
+	CPUOverloads []common.CPUOverloadEvent `json:"cpu_overloads"`
 }
 
 var liveMonitorInbound atomic.Int64
@@ -74,7 +75,7 @@ func ReadLiveMonitor(ctx context.Context, actorID int) (LiveMonitorSnapshot, err
 	if err := ctx.Err(); err != nil {
 		return LiveMonitorSnapshot{}, err
 	}
-	sample := LiveMonitorSnapshot{Scope: "host"}
+	sample := LiveMonitorSnapshot{Scope: "host", CPUOverloads: common.RecentCPUOverloads()}
 	if common.IsRunningInContainer() {
 		sample.Scope = "container"
 	}

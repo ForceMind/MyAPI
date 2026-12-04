@@ -29,6 +29,20 @@ type Host = {
   processes_truncated: boolean
 }
 
+export type CPUOverload = {
+  sample_id: number
+  sampled_at: number
+  first_rejected_at: number
+  last_rejected_at: number
+  rejected: number
+  cpu_percent: number
+  threshold: number
+  process_cpu_percent: number | null
+  io_wait_percent: number | null
+  throttled_periods: number | null
+  throttled_usec: number | null
+}
+
 type Snapshot = {
   scope: 'host' | 'container'
   sampled_at: number
@@ -37,6 +51,7 @@ type Snapshot = {
   cpu_total: number | null
   inbound: number | null
   upstream: number | null
+  cpu_overloads?: CPUOverload[]
 }
 
 type View = {
@@ -144,9 +159,10 @@ function Trend({ points, locale, service = false }: { points: Point[]; locale?: 
   )
 }
 
-export function LiveMonitor({ container, active = true }: { container?: boolean; active?: boolean }) {
+export function LiveMonitor({ container, active = true, initialCPUOverloads }: { container?: boolean; active?: boolean; initialCPUOverloads?: CPUOverload[] }) {
   const { t, i18n } = useTranslation()
   const titleId = useId()
+  const overloadTitleId = useId()
   const [phase, setPhase] = useState<Phase>('idle')
   const [view, setView] = useState<View | null>(null)
   const [points, setPoints] = useState<Point[]>([])
@@ -242,7 +258,8 @@ export function LiveMonitor({ container, active = true }: { container?: boolean;
   const containerOnly = sample ? sample.scope === 'container' : container === true
   const locale = toIntlLocale(i18n.resolvedLanguage ?? i18n.language)
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
-  const unknown = sample ? t('Unknown') : '—'
+  const cpuOverloads = sample?.cpu_overloads ?? initialCPUOverloads
+  const unknown = sample || cpuOverloads ? t('Unknown') : '—'
   const numeric = (value: number | null | undefined) => value == null ? unknown : number.format(value)
   const formatPercent = (value: number | null | undefined) => value == null ? unknown : `${numeric(value)}%`
   const bytes = (value: number | null | undefined) => {
@@ -261,7 +278,8 @@ export function LiveMonitor({ container, active = true }: { container?: boolean;
     const value = (entry: typeof a) => sort === 'cpu' ? entry.cpu : entry.row.rss
     return (value(b) ?? -1) - (value(a) ?? -1) || a.row.pid - b.row.pid
   }) : []
-  const lastSample = sample ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' }).format(sample.sampled_at) : null
+  const sampleTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' })
+  const lastSample = sample ? sampleTime.format(sample.sampled_at) : null
 
   return (
     <section aria-labelledby={titleId} className='min-w-0 space-y-4'>
@@ -304,6 +322,33 @@ export function LiveMonitor({ container, active = true }: { container?: boolean;
           </dl>
           {host && <Trend points={points} locale={locale} />}
         </div>
+      )}
+
+      {cpuOverloads && (
+        <section aria-labelledby={overloadTitleId} className='min-w-0 space-y-3 rounded-lg border p-4'>
+          <h5 id={overloadTitleId} className='font-medium'>{t('Recent CPU overloads')}</h5>
+          {cpuOverloads.length === 0 ? (
+            <p className='text-muted-foreground text-sm'>{t('No CPU overloads recorded in this process.')}</p>
+          ) : (
+            <ul className='max-h-80 space-y-3 overflow-y-auto pr-1'>
+              {cpuOverloads.map(event => (
+                  <li key={event.sample_id} className='space-y-2 rounded-lg border p-3'>
+                    <p className='text-sm font-medium'>{t('Observed at {{time}}', { time: sampleTime.format(event.first_rejected_at) })}</p>
+                    <p className='text-muted-foreground text-xs'>{t('CPU sample at {{time}}', { time: sampleTime.format(event.sampled_at) })}</p>
+                    <dl className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
+                      <Metric label={t('CPU used by overload protection')} value={formatPercent(event.cpu_percent)} />
+                      <Metric label={t('CPU Threshold (%)')} value={formatPercent(event.threshold)} />
+                      <Metric label={t('MyAPI share of system CPU')} value={formatPercent(event.process_cpu_percent)} />
+                      <Metric label={t('CPU I/O wait')} value={formatPercent(event.io_wait_percent)} />
+                      <Metric label={t('CPU throttled periods')} value={numeric(event.throttled_periods)} />
+                      <Metric label={t('CPU throttled time (ms)')} value={numeric(event.throttled_usec == null ? null : event.throttled_usec / 1000)} />
+                      <Metric label={t('Rejected requests')} value={numeric(event.rejected)} />
+                    </dl>
+                  </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       {sample && (

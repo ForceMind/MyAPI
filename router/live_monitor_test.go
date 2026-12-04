@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/service"
@@ -19,6 +20,8 @@ func TestOperationsLiveMonitorRequiresRootAndReportsContainerFallback(t *testing
 	denied := fixture.request(http.MethodGet, path, fixture.adminSession, "", "", "")
 	require.Equal(t, http.StatusForbidden, denied.Code, denied.Body.String())
 
+	status := common.SystemStatus{CPUUsage: 94.4, SampleID: 42, SampledAt: time.UnixMilli(5000)}
+	common.RecordCPUOverload(status, 90)
 	result := fixture.request(http.MethodGet, path, fixture.session, "", "", "")
 	require.Equal(t, http.StatusOK, result.Code, result.Body.String())
 	assert.Equal(t, "no-store", result.Header().Get("Cache-Control"))
@@ -33,4 +36,20 @@ func TestOperationsLiveMonitorRequiresRootAndReportsContainerFallback(t *testing
 	assert.Equal(t, int32(os.Getpid()), envelope.Data.Process.PID)
 	assert.Nil(t, envelope.Data.Upstream)
 	assert.Positive(t, envelope.Data.SampledAt)
+	require.NotEmpty(t, envelope.Data.CPUOverloads)
+	assert.Equal(t, uint64(42), envelope.Data.CPUOverloads[0].SampleID)
+	assert.Equal(t, 94.4, envelope.Data.CPUOverloads[0].CPUPercent)
+	assert.Equal(t, 90, envelope.Data.CPUOverloads[0].Threshold)
+	assert.Nil(t, envelope.Data.CPUOverloads[0].ThrottledPeriods)
+
+	const statsPath = "/api/performance/stats"
+	deniedStats := fixture.request(http.MethodGet, statsPath, fixture.adminSession, "", "", "")
+	require.Equal(t, http.StatusForbidden, deniedStats.Code, deniedStats.Body.String())
+	stats := fixture.request(http.MethodGet, statsPath, fixture.session, "", "", "")
+	require.Equal(t, http.StatusOK, stats.Code, stats.Body.String())
+	assert.Equal(t, "no-store", stats.Header().Get("Cache-Control"))
+	envelope.Data = service.LiveMonitorSnapshot{}
+	require.NoError(t, common.Unmarshal(stats.Body.Bytes(), &envelope))
+	require.NotEmpty(t, envelope.Data.CPUOverloads)
+	assert.Equal(t, uint64(42), envelope.Data.CPUOverloads[0].SampleID)
 }

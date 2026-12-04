@@ -10,6 +10,11 @@ A more specific `AGENTS.md` located in a subdirectory applies to files within th
 
 Repository-wide safety, billing, database compatibility, and module-independence requirements remain applicable unless a more specific rule explicitly strengthens them.
 
+## Routine Work and Confirmation
+
+- Proceed directly with routine, reversible work within the maintainer’s stated scope, including read-only diagnosis, local fixes, regressions, and already authorized commits and CI. Do not seek a new confirmation for every step.
+- Confirm material changes to architecture, core behavior, permissions, billing, production, publication, or irreversible operations before crossing those boundaries.
+
 ## Git Branch Policy
 
 - Keep exactly two active branches: `main` and `dev`.

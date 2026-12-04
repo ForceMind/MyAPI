@@ -29,6 +29,8 @@ type PerformanceStats struct {
 	DiskSpaceInfo common.DiskSpaceInfo `json:"disk_space_info"`
 	// 配置信息
 	Config PerformanceConfig `json:"config"`
+	// Recent CPU rejections are read without starting the live sampler.
+	CPUOverloads []common.CPUOverloadEvent `json:"cpu_overloads"`
 }
 
 // MemoryStats 内存统计
@@ -89,6 +91,7 @@ type PerformanceConfig struct {
 
 // GetPerformanceStats 获取性能统计信息
 func GetPerformanceStats(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	// 不再每次获取统计都全量扫描磁盘，依赖原子计数器保证性能
 	// 仅在系统启动或显式清理时同步
 	cacheStats := common.GetDiskCacheStats()
@@ -144,6 +147,7 @@ func GetPerformanceStats(c *gin.Context) {
 		DiskCacheInfo: diskCacheInfo,
 		DiskSpaceInfo: diskSpaceInfo,
 		Config:        config,
+		CPUOverloads:  common.RecentCPUOverloads(),
 	}
 
 	c.JSON(http.StatusOK, gin.H{

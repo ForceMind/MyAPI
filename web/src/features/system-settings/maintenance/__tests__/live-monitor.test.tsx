@@ -40,6 +40,43 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('reads previous CPU rejections without turning absent evidence into zero', async () => {
+  const event = {
+    sample_id: 19,
+    sampled_at: sample.sampled_at - 1000,
+    first_rejected_at: sample.sampled_at - 900,
+    last_rejected_at: sample.sampled_at - 800,
+    rejected: 3,
+    cpu_percent: 94.4,
+    threshold: 90,
+    process_cpu_percent: null,
+    io_wait_percent: 0,
+    throttled_periods: 11,
+    throttled_usec: 226000,
+  }
+  get.mockResolvedValueOnce({ data: { success: true, data: { ...sample, cpu_overloads: [event] } } })
+  render(<LiveMonitor container initialCPUOverloads={[{ ...event, rejected: 2 }]} />)
+  expect(get).not.toHaveBeenCalled()
+  expect(screen.getByRole('heading', { name: 'Recent CPU overloads' })).toBeVisible()
+  expect(screen.getByText('Rejected requests').nextElementSibling).toHaveTextContent('2')
+  fireEvent.click(screen.getByRole('button', { name: 'Start monitoring' }))
+  await act(() => vi.advanceTimersByTimeAsync(0))
+
+  expect(screen.getByRole('heading', { name: 'Recent CPU overloads' })).toBeVisible()
+  expect(screen.getByText('CPU used by overload protection').nextElementSibling).toHaveTextContent('94.4%')
+  expect(screen.getByText('CPU Threshold (%)').nextElementSibling).toHaveTextContent('90%')
+  expect(screen.getByText('MyAPI share of system CPU').nextElementSibling).toHaveTextContent('Unknown')
+  expect(screen.getByText('CPU I/O wait').nextElementSibling).toHaveTextContent('0%')
+  expect(screen.getByText('CPU throttled periods').nextElementSibling).toHaveTextContent('11')
+  expect(screen.getByText('CPU throttled time (ms)').nextElementSibling).toHaveTextContent('226')
+  expect(screen.getByText('Rejected requests').nextElementSibling).toHaveTextContent('3')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Stop monitoring' }))
+  await act(() => vi.advanceTimersByTimeAsync(10000))
+  expect(get).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('heading', { name: 'Recent CPU overloads' })).toBeVisible()
+})
+
 it.each([
   ['zhCN', 'zh-CN'],
   ['zhTW', 'zh-TW'],

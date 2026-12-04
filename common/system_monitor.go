@@ -25,6 +25,9 @@ type SystemStatus struct {
 	CPUUsage    float64
 	MemoryUsage float64
 	DiskUsage   float64
+	SampleID    uint64
+	SampledAt   time.Time
+	cpuOverload cpuOverloadDetails
 }
 
 var latestSystemStatus atomic.Value
@@ -36,20 +39,25 @@ func init() {
 // StartSystemMonitor 启动系统监控
 func StartSystemMonitor() {
 	go func() {
+		var previous cpuOverloadCounters
+		var sampleID uint64
 		for {
+			flushCPUOverloadLogs()
 			config := GetPerformanceMonitorConfig()
 			if !config.Enabled {
+				previous = cpuOverloadCounters{}
 				time.Sleep(30 * time.Second)
 				continue
 			}
 
-			updateSystemStatus()
+			sampleID++
+			updateSystemStatus(sampleID, &previous, config.CPUThreshold > 0)
 			time.Sleep(5 * time.Second)
 		}
 	}()
 }
 
-func updateSystemStatus() {
+func updateSystemStatus(sampleID uint64, previous *cpuOverloadCounters, observeCPU bool) {
 	var status SystemStatus
 
 	// CPU
@@ -58,6 +66,15 @@ func updateSystemStatus() {
 	percents, err := cpu.Percent(0, false)
 	if err == nil && len(percents) > 0 {
 		status.CPUUsage = percents[0]
+	}
+
+	status.SampleID, status.SampledAt = sampleID, time.Now()
+	if observeCPU {
+		counters := readCPUOverloadCounters()
+		status.cpuOverload = counters.since(*previous)
+		*previous = counters
+	} else {
+		*previous = cpuOverloadCounters{}
 	}
 
 	// Memory

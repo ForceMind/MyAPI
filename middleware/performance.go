@@ -39,15 +39,17 @@ func SystemPerformanceCheck() gin.HandlerFunc {
 
 // checkSystemPerformance 检查系统性能是否超过阈值
 func checkSystemPerformance() *types.NewAPIError {
-	config := common.GetPerformanceMonitorConfig()
+	return checkPerformanceStatus(common.GetPerformanceMonitorConfig(), common.GetSystemStatus())
+}
+
+func checkPerformanceStatus(config common.PerformanceMonitorConfig, status common.SystemStatus) *types.NewAPIError {
 	if !config.Enabled {
 		return nil
 	}
 
-	status := common.GetSystemStatus()
-
 	// 检查 CPU
 	if config.CPUThreshold > 0 && int(status.CPUUsage) > config.CPUThreshold {
+		common.RecordCPUOverload(status, config.CPUThreshold)
 		return types.NewErrorWithStatusCode(
 			fmt.Errorf("system cpu overloaded (current: %.1f%%, threshold: %d%%)", status.CPUUsage, config.CPUThreshold),
 			"system_cpu_overloaded", http.StatusServiceUnavailable)
