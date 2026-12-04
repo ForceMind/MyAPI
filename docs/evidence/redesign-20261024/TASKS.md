@@ -12,8 +12,26 @@
 | 请求首响 | beta.76 计时和假上游回归通过。 | [计时口径及 DSH 读数](PLAN_PHASE2.md#beta76--chat-流式首响计时)。生产入口关联及分段延迟仍需自然请求证据。 |
 | CPU 过载记录 | beta.78 合成拒绝、权限和手动采样回归通过。宿主机已接入。 | [现网基线](handoff/README.md#现网基线)。首次只读窗口无自然模型请求和过载留存，无法作占用归因或超时关联。 |
 | 最新三版本候选 | Full、Lite 和两平台 Desktop 原生后端资格通过。 | [构建身份、范围和未验项](#beta78-三版本非浏览器验收) |
+| 浏览器核心流程 | 首轮及凭据作业复验未通过，失败已取证。 | [beta.78 核心流程浏览器验收](#beta78-核心流程浏览器验收)。部分步骤提前中止，完整双语、亮暗和窄屏验收待补。 |
 
 浏览器、实际 Desktop 安装及 GUI、正式签名与发行各自单列。下方日期条目记录各批完成时的状态。
+
+### beta.78 核心流程浏览器验收
+
+beta.78 的首次浏览器资格未通过。源提交 `a9be1a1fd7a2bd3f1c5c8ce415d8c3470392c633` 相较三版本资格提交只更新了交接文档。两次运行的总作业状态均为 11 项成功、9 项按条件跳过、2 个浏览器作业失败。前端构建、类型、Lint、单元测试及后端作业通过。 [首轮 CI](https://github.com/ForceMind/MyAPI/actions/runs/47305808990/attempts/1) · [复验](https://github.com/ForceMind/MyAPI/actions/runs/47305808990/attempts/2)
+
+| 检查项 | 本轮结果 |
+| --- | --- |
+| 连接与额度 | `connections-browser.mjs` 的第一组亮色场景进到连接详情后，等不到空窗口文案，完成路径 0 条。夹具的 `/api/channel/quota/changes` 只提供 `items`，当前前端还核对 `source_complete`、`items_complete`、`total_items` 和 `returned_items`。额度脚本已走过概览对比和详情，在渠道页直接等走势图超时，当前入口先点「读取已保存用量状态」。[连接与 Key 报告](https://github.com/ForceMind/MyAPI/actions/runs/47305808990/artifacts/15827723843) · [额度报告](https://github.com/ForceMind/MyAPI/actions/runs/47305808990/artifacts/15829016244) |
+| 模型与路由 | 路由脚本停在旧菜单的「编辑」菜单项。首个失败时的页面日志已出现独立的「编辑」按钮。未走到抽屉保存、冲突回读、列表调权重以及窄屏验证。 [路由报告](https://github.com/ForceMind/MyAPI/actions/runs/47305808990/artifacts/15828602232) |
+| Key 与请求详情 | 英文桌面已打开同一 Key 的请求列表并确认 4 条请求的范围。打开合成上下文超限请求后，输入估算断言超时，后续正文、SSE、中文窄屏和回退场景未走完。估算字段仍在代码与夹具中，需继续核对页面显示条件。模型范围的历史模型 ID 也是尚未通过的独立断言。 [连接与 Key 报告](https://github.com/ForceMind/MyAPI/actions/runs/47305808990/artifacts/15827723843) · [高级维护报告](https://github.com/ForceMind/MyAPI/actions/runs/47305808990/artifacts/15827821292) |
+| 共享界面与权限 | 部分旧语言用例仍找法语、繁中等旧按钮和标题。共享夹具缺现有管理 Key、运维计划和实例的 GET 响应。共享套件有暗色用例，核心连接和 Key 到请求脚本未覆盖完整中英文、亮暗和两种屏宽组合。保留当前失败，补齐夹具后再判断其余路径。 [共享界面报告](https://github.com/ForceMind/MyAPI/actions/runs/47305808990/artifacts/15829590087) · [访问权限报告](https://github.com/ForceMind/MyAPI/actions/runs/47305808990/artifacts/15828602228) |
+| 凭据维护复验 | 首轮等待本次运行的前端构建制品超时。制品就绪后仅重跑凭据作业，成功读取原制品。真实 Go 后端与临时 SQLite 的凭据轮换在英文 1440px、中文 390px 都通过。迁移仍卡在选择目标账号，独立脚本也有旧语言与管理 Key 夹具缺口。 [重跑作业](https://github.com/ForceMind/MyAPI/actions/runs/47305808990/job/144967017255) · [凭据报告](https://github.com/ForceMind/MyAPI/actions/runs/47305808990/artifacts/15828982532) |
+
+所有浏览器与真实后端测试都在 GitHub Actions 上用合成数据和临时 SQLite 运行。报告保留至 2026-12-11 UTC。未下载产物、未改产品或生产。
+
+下一批先按已确认界面同步现有浏览器夹具和入口，保留之前的权限、安全、可见性、遮挡、裁切、滚动和写入不重放断言。对仍失败的请求估算、历史模型 ID 和凭据目标账号逐项复现并核对当前页面行为。再补同一核心路径的简中、英文、亮暗与桌面、窄屏组合。现网配置、真实上游和发行均独立处理。
+
 
 ### beta.78 三版本非浏览器验收
 
