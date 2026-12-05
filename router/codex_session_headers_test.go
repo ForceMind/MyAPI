@@ -219,6 +219,7 @@ type codexSessionHeadersFixture struct {
 	observed         chan http.Header
 	observedBodies   chan []byte
 	responseSSE      string
+	handleUpstream   func(http.ResponseWriter, *http.Request) bool
 	holdUntilDone    bool
 	noContentType    bool
 	contentLog       bool
@@ -323,6 +324,9 @@ func newCodexSessionHeadersFixture(t *testing.T, modelName string, channelPass, 
 			if assert.NoError(t, err) {
 				_ = connection.Close()
 			}
+			return
+		}
+		if fixture.handleUpstream != nil && fixture.handleUpstream(w, r) {
 			return
 		}
 		if fixture.holdUntilDone && fixture.responseSSE == "" {
