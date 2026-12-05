@@ -15,6 +15,7 @@ import (
 type channelAccountAffinity struct {
 	ChannelID int    `json:"channel_id"`
 	Identity  string `json:"account_identity"`
+	CodexChat bool   `json:"codex_chat,omitempty"`
 }
 
 func (channelAccountAffinity) String() string     { return "channelAccountAffinity{Private:[REDACTED]}" }
@@ -28,14 +29,19 @@ func eligibleChannelAccountAffinity(c *gin.Context, channel *model.Channel, cach
 	}
 	suffix := strings.TrimPrefix(cacheKey, channelAffinityCacheNamespace+":")
 	binding, found, err := instance.accounts.Get(suffix)
-	if err != nil || !found || binding.ChannelID != channel.Id || binding.Identity == "" {
+	return err == nil && found && !binding.CodexChat &&
+		applyEligibleChannelAccountAffinity(c, channel, binding, c.Request.URL.Path)
+}
+
+func applyEligibleChannelAccountAffinity(c *gin.Context, channel *model.Channel, binding channelAccountAffinity, cooldownPath string) bool {
+	if binding.ChannelID != channel.Id || binding.Identity == "" {
 		return false
 	}
 	excluded, usable, err := CodexQuotaEligibleKeys(c.Request.Context(), channel)
 	if err != nil || !usable {
 		return false
 	}
-	excluded, usable, _, err = RelayCooldownEligibleKeys(c.Request.Context(), channel, c.Request.URL.Path, excluded)
+	excluded, usable, _, err = RelayCooldownEligibleKeys(c.Request.Context(), channel, cooldownPath, excluded)
 	if err != nil || !usable {
 		return false
 	}
@@ -64,6 +70,9 @@ func PreferredChannelAccountIndex(c *gin.Context, channel *model.Channel) *int {
 	if !ok || binding.ChannelID != channel.Id {
 		return nil
 	}
+	if binding.CodexChat && (c.Request == nil || RelayFailoverFromContext(c.Request.Context()) != nil) {
+		return nil
+	}
 	keys := []string{channel.Key}
 	if channel.ChannelInfo.IsMultiKey {
 		keys = channel.GetKeys()
@@ -85,12 +94,16 @@ func recordChannelAccountAffinity(c *gin.Context, channelID int, cacheKey string
 	if !ok || !typed || channel.Id != channelID || !RelayAccountSchedulingSupported(channel, c.Request.URL.Path) {
 		return
 	}
+	suffix := strings.TrimPrefix(cacheKey, channelAffinityCacheNamespace+":")
+	storeChannelAccountAffinity(c, channel, suffix, ttl, instance, false)
+}
+
+func storeChannelAccountAffinity(c *gin.Context, channel *model.Channel, suffix string, ttl time.Duration, instance *channelAffinityCacheInstance, codexChat bool) {
 	identity := RelayAccountIdentity(channel, common.GetContextKeyString(c, constant.ContextKeyChannelKey))
 	if identity == "" {
 		return
 	}
-	suffix := strings.TrimPrefix(cacheKey, channelAffinityCacheNamespace+":")
-	if err := instance.accounts.SetWithTTL(suffix, channelAccountAffinity{ChannelID: channelID, Identity: identity}, ttl); err != nil {
+	if err := instance.accounts.SetWithTTL(suffix, channelAccountAffinity{ChannelID: channel.Id, Identity: identity, CodexChat: codexChat}, ttl); err != nil {
 		common.SysError("account affinity cache set failed")
 	}
 }

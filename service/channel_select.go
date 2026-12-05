@@ -188,5 +188,8 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 	if state, ok := routingCtx.Value(assignedAccessRoutingContextKey{}).(AssignedAccessState); ok && state.Assigned() && channel == nil {
 		return nil, selectGroup, ErrAssignedAccessDenied
 	}
+	if channel != nil && param.GetRetry() == 0 && RelayFailoverFromContext(routingCtx) == nil {
+		channel = preferCodexChatAccount(param.Ctx, routingCtx, channel, selectGroup, param.ModelName)
+	}
 	return channel, selectGroup, nil
 }

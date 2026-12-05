@@ -208,6 +208,7 @@ func codexTwinConsumeLog(t *testing.T, requestID string, tokenID, channelID, cha
 }
 
 func TestCodexChatTwoAccountContinuation(t *testing.T) {
+	t.Setenv("MYAPI_CODEX_CHAT_ACCOUNT_AFFINITY_ENABLED", "")
 	for _, optIn := range []string{"false", "true"} {
 		t.Run("cache_identity_"+optIn, func(t *testing.T) {
 			t.Setenv("MYAPI_CODEX_CHAT_DEFAULT_CACHE_IDENTITY_ENABLED", optIn)
@@ -228,14 +229,15 @@ func TestCodexChatTwoAccountContinuation(t *testing.T) {
 			require.Equal(t, first[0].Tools, next[0].Tools)
 			require.Equal(t, "0", codexTwinAssertSSE(t, firstResponse))
 			require.Equal(t, "0", codexTwinAssertSSE(t, nextResponse))
-			switched := first[0].Account != next[0].Account
+			require.Equal(t, "A", first[0].Account)
+			require.Equal(t, "B", next[0].Account)
 			if optIn == "true" {
 				require.NotEmpty(t, first[0].CacheKey)
 				require.NotEmpty(t, next[0].CacheKey)
 				require.NotEmpty(t, first[0].Session)
 				require.NotEmpty(t, next[0].Session)
-				require.Equal(t, !switched, first[0].CacheKey == next[0].CacheKey)
-				require.Equal(t, !switched, first[0].Session == next[0].Session)
+				require.NotEqual(t, first[0].CacheKey, next[0].CacheKey)
+				require.NotEqual(t, first[0].Session, next[0].Session)
 			} else {
 				require.Empty(t, first[0].CacheKey)
 				require.Empty(t, next[0].CacheKey)
@@ -257,7 +259,7 @@ func TestCodexChatTwoAccountContinuation(t *testing.T) {
 			require.NoError(t, model.DB.First(&charged, token.Id).Error)
 			require.EqualValues(t, logs[0].Quota+logs[1].Quota, token.RemainQuota-charged.RemainQuota)
 			t.Logf("CODEX_TWIN_EVIDENCE continuation opt_in=%s first=%s next=%s switched=%t key_present=%t key_equal=%t session_present=%t session_equal=%t consume_logs=2",
-				optIn, first[0].Account, next[0].Account, switched, first[0].CacheKey != "", first[0].CacheKey == next[0].CacheKey,
+				optIn, first[0].Account, next[0].Account, first[0].Account != next[0].Account, first[0].CacheKey != "", first[0].CacheKey == next[0].CacheKey,
 				first[0].Session != "", first[0].Session == next[0].Session)
 		})
 	}

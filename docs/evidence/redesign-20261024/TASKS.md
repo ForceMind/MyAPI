@@ -10,12 +10,18 @@
 | 简中与英文入口 | beta.73 已通过非浏览器验收。 | 顶栏、个人资料、旧偏好及切换回读见 [beta.73 CI](https://github.com/ForceMind/MyAPI/actions/runs/47088160749)。 |
 | 连接、额度、Key、请求详情 | 已核对各版本入口、权限和现有回归。 | [第二批核对记录](PLAN_PHASE2.md#第二批核对记录)。真实浏览器串联、遮挡和滚动待验。 |
 | 请求首响 | beta.76 计时和假上游回归通过。 | [计时口径及 DSH 读数](PLAN_PHASE2.md#beta76--chat-流式首响计时)。生产入口关联及分段延迟仍需自然请求证据。 |
-| Codex Chat 续聊与缓存用量 | 双假账号已取证，修复待确认。 | [10 个场景和原始 CI](#codex-chat-双假账号验证)。真实缓存命中率待自然样本。 |
+| Codex Chat 续聊与缓存用量 | 429 会话头修复已通过，默认关闭的亲和候选待完整 CI。 | [修复验收](#beta79-codex-chat-修复) · [修复前双假账号证据](#codex-chat-双假账号验证)。真实缓存命中率待自然样本。 |
 | CPU 过载记录 | beta.78 合成拒绝、权限和手动采样回归通过。宿主机已接入。 | [现网基线](handoff/README.md#现网基线)。首次只读窗口无自然模型请求和过载留存，无法作占用归因或超时关联。 |
 | 最新三版本候选 | Full、Lite 和两平台 Desktop 原生后端资格通过。 | [构建身份、范围和未验项](#beta78-三版本非浏览器验收) |
 | 浏览器核心流程 | 首轮及凭据作业复验未通过，失败已取证。 | [beta.78 核心流程浏览器验收](#beta78-核心流程浏览器验收)。部分步骤提前中止，完整双语、亮暗和窄屏验收待补。 |
 
 浏览器、实际 Desktop 安装及 GUI、正式签名与发行各自单列。下方日期条目记录各批完成时的状态。
+
+### beta.79 Codex Chat 修复
+
+2026-12-05 已获准分两批实现。第一批验证源码 `1397a1a134ea1cab698f6e4328b1dde37a47ef0d`，完整 CI 12 项成功、10 项按条件跳过。双假账号中 A 的明确 429 只切换一次，B 的自动 `Session_id` 与缓存键均与直接选中 B 的独立请求一致。客户端显式值、渠道覆盖、A 与 B 各自的删除规则通过。503 和断连各只派发一次并保留待核对额度，429 成功分支只结算一次，四种缓存用量回包沿用。 [第一批完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/47501128153) · [后端场景日志](https://github.com/ForceMind/MyAPI/actions/runs/47501128153/job/145615170428)
+
+第二批候选 `0.2.0-beta.79` 接入 `MYAPI_CODEX_CHAT_ACCOUNT_AFFINITY_ENABLED=false`。先由原路由确定分组与 Codex Chat 转换资格，再在该组内择用此前成功的合格账号。已有显式选路和亲和规则优先，绑定隔离到已认证用户、下发 Key 与凭据版本、模型和实际路由组。使用现有亲和缓存，并在确认成功后记录最后一次实际派发账号。第二批完整 CI 待回读。
 
 ### Codex Chat 双假账号验证
 
@@ -37,7 +43,7 @@
 
 首轮 CI 的第二枚假 Key 格式导致 HTTP 401，夹具已修正。首轮 `explicit_429` 在证实已发往 B、正文缓存键已变化后，因自动会话头相同而触发失败。复验把会话头是否沿用单独留证，严格核对实际出站、两枚下发 Key 的隔离、账务及防重放。既有缓存兼容对照也在首轮提交通过。[首轮后端失败证据](https://github.com/ForceMind/MyAPI/actions/runs/47485814841/job/145567092628) · [已存在的缓存兼容对照](https://github.com/ForceMind/MyAPI/actions/runs/47485814865)
 
-从代码看，MyAPI 默认 Codex 亲和入口匹配 `/v1/responses`，Chat 转发在账号选定后才补身份。第一次尝试写入的运行时请求头继续用于重试，默认生成器在已有运行时映射时直接返回。固定参考版 sub2api 在选账号前生成会话摘要并传给调度器。本轮合成结果支持优先核对选路与尝试级身份，实际供应商缓存命中率待自然流量取证。[MyAPI 默认规则](https://github.com/ForceMind/MyAPI/blob/a7691b76fe9cb9fc3baaf66cd5b81dc69a479b86/setting/operation_setting/channel_affinity_setting.go#L124-L138) · [MyAPI 会话头](https://github.com/ForceMind/MyAPI/blob/a7691b76fe9cb9fc3baaf66cd5b81dc69a479b86/relay/common/override.go#L484-L527) · [sub2api 选账号](https://github.com/Wei-Shaw/sub2api/blob/eb413d9b3922be9fd7374abe18741b8b86189561/backend/internal/handler/openai_chat_completions.go#L161-L189) · [待确认最小方案](PLAN_PHASE2.md#codex-chat-会话修复待确认)
+从代码看，MyAPI 默认 Codex 亲和入口匹配 `/v1/responses`，Chat 转发在账号选定后才补身份。第一次尝试写入的运行时请求头继续用于重试，默认生成器在已有运行时映射时直接返回。固定参考版 sub2api 在选账号前生成会话摘要并传给调度器。本轮合成结果支持优先核对选路与尝试级身份，实际供应商缓存命中率待自然流量取证。[MyAPI 默认规则](https://github.com/ForceMind/MyAPI/blob/a7691b76fe9cb9fc3baaf66cd5b81dc69a479b86/setting/operation_setting/channel_affinity_setting.go#L124-L138) · [MyAPI 会话头](https://github.com/ForceMind/MyAPI/blob/a7691b76fe9cb9fc3baaf66cd5b81dc69a479b86/relay/common/override.go#L484-L527) · [sub2api 选账号](https://github.com/Wei-Shaw/sub2api/blob/eb413d9b3922be9fd7374abe18741b8b86189561/backend/internal/handler/openai_chat_completions.go#L161-L189) · [最小方案](PLAN_PHASE2.md#codex-chat-会话修复)
 
 ### beta.78 核心流程浏览器验收
 

@@ -869,6 +869,7 @@ func RecordChannelAffinity(c *gin.Context, channelID int) {
 	}
 	cacheKey, ttlSeconds, ok := getChannelAffinityContext(c)
 	if !ok {
+		recordCodexChatAccountAffinity(c)
 		return
 	}
 	if ttlSeconds <= 0 {

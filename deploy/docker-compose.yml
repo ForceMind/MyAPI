@@ -4,7 +4,7 @@ services:
     # read-only fallback; the CLI and install script normalize the legacy
     # public URL before invoking this file, then the required check below
     # prevents an empty origin.
-    image: ${MYAPI_IMAGE:-${NEW_API_IMAGE:-ghcr.io/forcemind/myapi:v0.2.0-beta.78}}
+    image: ${MYAPI_IMAGE:-${NEW_API_IMAGE:-ghcr.io/forcemind/myapi:v0.2.0-beta.79}}
     container_name: my-api
     restart: always
     # Keep workstation and small-server deployments bounded by default. These
@@ -45,6 +45,7 @@ services:
       FULL_CONTENT_LOG_MAX_FILES: ${FULL_CONTENT_LOG_MAX_FILES:-10}
       MYAPI_UPSTREAM_DIAGNOSTIC_ENABLED: ${MYAPI_UPSTREAM_DIAGNOSTIC_ENABLED:-false}
       MYAPI_CHAT_FIRST_OUTPUT_TIMING_ENABLED: ${MYAPI_CHAT_FIRST_OUTPUT_TIMING_ENABLED:-false}
+      MYAPI_CODEX_CHAT_ACCOUNT_AFFINITY_ENABLED: ${MYAPI_CODEX_CHAT_ACCOUNT_AFFINITY_ENABLED:-false}
       CHANNEL_QUOTA_SNAPSHOT_RETENTION_DAYS: ${CHANNEL_QUOTA_SNAPSHOT_RETENTION_DAYS:-0}
       # Empty defaults preserve runtime defaults and allow admin UI changes.
       CHANNEL_QUOTA_SYNC_ENABLED: ${CHANNEL_QUOTA_SYNC_ENABLED:-}
