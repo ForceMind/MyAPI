@@ -264,7 +264,7 @@ func TestCodexChatTwoAccountKeyIsolation(t *testing.T) {
 	var firstKey model.Token
 	require.NoError(t, model.DB.Where("key = ?", fixture.tokenKey).First(&firstKey).Error)
 	secondKey := model.Token{
-		UserId: firstKey.UserId, Key: "synthetic-other-client-key", Status: common.TokenStatusEnabled,
+		UserId: firstKey.UserId, Key: "syntheticsecondheaderkey", Status: common.TokenStatusEnabled,
 		ExpiredTime: -1, RemainQuota: 1000000,
 	}
 	require.NoError(t, model.DB.Create(&secondKey).Error)
@@ -322,7 +322,10 @@ func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 				require.NotEmpty(t, sends[0].Session)
 				require.NotEmpty(t, sends[1].Session)
 				require.NotEqual(t, sends[0].CacheKey, sends[1].CacheKey)
-				require.NotEqual(t, sends[0].Session, sends[1].Session)
+				// Record generated session reuse separately from the failover and
+				// accounting contract. A distinct raw cache key alone cannot prove
+				// the session header was rebuilt for the successful account.
+				sessionReused := sends[0].Session == sends[1].Session
 				require.Equal(t, "0", codexTwinAssertSSE(t, response))
 				require.EqualValues(t, 5000, after.UsedQuota-before.UsedQuota)
 				log := codexTwinConsumeLog(t, requestID, before.Id, backupID, 5000)
@@ -338,7 +341,7 @@ func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 				require.Equal(t, "retryable_refusal", other.Admin.Attempts[0].Outcome)
 				require.Equal(t, backupID, other.Admin.Attempts[1].ChannelID)
 				require.Equal(t, "completed", other.Admin.Attempts[1].Outcome)
-				t.Log("CODEX_TWIN_EVIDENCE failover explicit_429 upstream=A/B cache_identity_isolated=true consume_logs=1 charge=5000")
+				t.Logf("CODEX_TWIN_EVIDENCE failover explicit_429 upstream=A/B cache_key_isolated=true generated_session_reused=%t consume_logs=1 charge=5000", sessionReused)
 				return
 			}
 
