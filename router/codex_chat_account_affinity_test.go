@@ -161,7 +161,7 @@ func TestCodexChatAccountAffinityRespectsAutoGroupOrder(t *testing.T) {
 		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(oldUsable))
 		require.NoError(t, setting.UpdateMaxTokenAutoGroups(strconv.Itoa(oldMax)))
 	})
-	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP"}`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP","auto":"Auto"}`))
 	require.NoError(t, setting.UpdateMaxTokenAutoGroups("2"))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":1}`))
 	require.NoError(t, model.DB.Model(&model.Token{}).Where("key = ?", fixture.tokenKey).Updates(map[string]any{
