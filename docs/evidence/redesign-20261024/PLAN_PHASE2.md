@@ -6,7 +6,7 @@
 
 ### Codex Chat 会话修复
 
-2026-12-05 按批准顺序执行。第一批已通过 GitHub Actions，第二批默认关闭的账号亲和候选待完整 CI。候选标识为 `0.2.0-beta.79`，实际部署另行验收。 [当前验证状态](TASKS.md#beta79-codex-chat-修复)
+2026-12-05 按批准顺序执行。两批均已通过各自 GitHub Actions 完整 CI。默认关闭的亲和选项已通过双假账号验证。候选标识为 `0.2.0-beta.79`，实际部署另行验收。 [当前验证状态](TASKS.md#beta79-codex-chat-修复)
 
 先修 Chat 转 Codex Responses 的尝试级会话头。在当前尝试使用当前账号的上下文重建自动生成的 `Session_id`，并从原始输入与当前账号推导正文缓存键。客户端明确提供的头、渠道覆盖及 `delete_header` 在本次尝试按原有优先级生效。第一批改动集中在 `relay/chat_completions_via_responses.go` 和双假账号测试。
 
