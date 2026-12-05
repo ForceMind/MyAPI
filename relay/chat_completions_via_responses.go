@@ -102,8 +102,14 @@ func seedCodexChatCacheIdentity(c *gin.Context, info *relaycommon.RelayInfo, req
 }
 
 func chatCompletionsViaResponses(c *gin.Context, info *relaycommon.RelayInfo, adaptor channel.Adaptor, request *dto.GeneralOpenAIRequest) (*dto.Usage, *types.NewAPIError) {
-	// Seed before parameter operations: body/header overrides and deletions,
-	// including a previously finalized runtime map, remain authoritative.
+	if info.RetryIndex > 0 && info.ChannelType == constant.ChannelTypeCodex && info.RelayFormat == types.RelayFormatOpenAI {
+		// The finalized header map belongs to the previous attempt. Resolve
+		// the original client headers and this channel's settings again.
+		info.RuntimeHeadersOverride = nil
+		info.UseRuntimeHeadersOverride = false
+		info.ParamOverrideAudit = nil
+	}
+	// Apply the current attempt's explicit overrides and deletions after seeding.
 	seedCodexChatCacheIdentity(c, info, request)
 	chatJSON, err := common.Marshal(request)
 	if err != nil {

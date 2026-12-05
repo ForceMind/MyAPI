@@ -108,10 +108,10 @@ func codexTwinAddAccount(t *testing.T, fixture *codexSessionHeadersFixture, poll
 	return channel.Id
 }
 
-func codexTwinRequest(t *testing.T, fixture *codexSessionHeadersFixture, body []byte, wantStatus, wantSends int) ([]codexTwinSend, *httptest.ResponseRecorder, string) {
+func codexTwinRequest(t *testing.T, fixture *codexSessionHeadersFixture, body []byte, wantStatus, wantSends int, withSession bool) ([]codexTwinSend, *httptest.ResponseRecorder, string) {
 	t.Helper()
 	before := fixture.calls.Load()
-	response := fixture.request(t, "/v1/chat/completions", body, false)
+	response := fixture.request(t, "/v1/chat/completions", body, withSession)
 	require.Equal(t, wantStatus, response.Code)
 	require.EqualValues(t, wantSends, fixture.calls.Load()-before)
 	require.Zero(t, fixture.external.Load(), "transport must stay on the fake upstream listener")
@@ -132,8 +132,13 @@ func codexTwinRequest(t *testing.T, fixture *codexSessionHeadersFixture, body []
 			t.Fatal("unexpected fake upstream account")
 		}
 		sends[i].Session = headers.Get("Session_id")
-		require.Empty(t, headers.Get("Thread_id"))
-		require.Empty(t, headers.Get("X-Codex-Turn-State"))
+		if withSession {
+			require.Equal(t, "client-thread", headers.Get("Thread_id"))
+			require.Equal(t, "client-turn-state", headers.Get("X-Codex-Turn-State"))
+		} else {
+			require.Empty(t, headers.Get("Thread_id"))
+			require.Empty(t, headers.Get("X-Codex-Turn-State"))
+		}
 		require.Empty(t, headers.Get("Cookie"))
 		require.Empty(t, headers.Get("X-Api-Key"))
 		require.Empty(t, headers.Get("Proxy-Authorization"))
@@ -211,8 +216,8 @@ func TestCodexChatTwoAccountContinuation(t *testing.T) {
 			var token model.Token
 			require.NoError(t, model.DB.Where("key = ?", fixture.tokenKey).First(&token).Error)
 
-			first, firstResponse, firstID := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1)
-			next, nextResponse, nextID := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinContinued), http.StatusOK, 1)
+			first, firstResponse, firstID := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, false)
+			next, nextResponse, nextID := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinContinued), http.StatusOK, 1, false)
 			require.NotEqual(t, firstID, nextID)
 			require.Len(t, first[0].Input, 1)
 			require.Len(t, next[0].Input, 3)
@@ -269,11 +274,11 @@ func TestCodexChatTwoAccountKeyIsolation(t *testing.T) {
 	}
 	require.NoError(t, model.DB.Create(&secondKey).Error)
 	require.NotEqual(t, firstKey.Id, secondKey.Id)
-	first, firstResponse, _ := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1)
+	first, firstResponse, _ := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, false)
 	fixture.tokenKey = secondKey.Key
-	other, otherResponse, _ := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1)
+	other, otherResponse, _ := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, false)
 	fixture.tokenKey = firstKey.Key
-	next, nextResponse, _ := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinContinued), http.StatusOK, 1)
+	next, nextResponse, _ := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinContinued), http.StatusOK, 1, false)
 	for _, sends := range [][]codexTwinSend{first, other, next} {
 		require.Equal(t, "A", sends[0].Account)
 		require.NotEmpty(t, sends[0].CacheKey)
@@ -310,7 +315,8 @@ func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-6.1-sol":0.01}`))
 			var before model.Token
 			require.NoError(t, model.DB.Where("key = ?", fixture.tokenKey).First(&before).Error)
-			sends, response, requestID := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), test.wantStatus, test.wantSendCount)
+			body := codexTwinChatBody(codexTwinModel, codexTwinFirstMessages)
+			sends, response, requestID := codexTwinRequest(t, fixture, body, test.wantStatus, test.wantSendCount, false)
 			require.Equal(t, "A", sends[0].Account)
 			var after model.Token
 			require.NoError(t, model.DB.First(&after, before.Id).Error)
@@ -322,10 +328,7 @@ func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 				require.NotEmpty(t, sends[0].Session)
 				require.NotEmpty(t, sends[1].Session)
 				require.NotEqual(t, sends[0].CacheKey, sends[1].CacheKey)
-				// Record generated session reuse separately from the failover and
-				// accounting contract. A distinct raw cache key alone cannot prove
-				// the session header was rebuilt for the successful account.
-				sessionReused := sends[0].Session == sends[1].Session
+				require.NotEqual(t, sends[0].Session, sends[1].Session)
 				require.Equal(t, "0", codexTwinAssertSSE(t, response))
 				require.EqualValues(t, 5000, after.UsedQuota-before.UsedQuota)
 				log := codexTwinConsumeLog(t, requestID, before.Id, backupID, 5000)
@@ -341,7 +344,17 @@ func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 				require.Equal(t, "retryable_refusal", other.Admin.Attempts[0].Outcome)
 				require.Equal(t, backupID, other.Admin.Attempts[1].ChannelID)
 				require.Equal(t, "completed", other.Admin.Attempts[1].Outcome)
-				t.Logf("CODEX_TWIN_EVIDENCE failover explicit_429 upstream=A/B cache_key_isolated=true generated_session_reused=%t consume_logs=1 charge=5000", sessionReused)
+
+				// New request with identical input and Key, selecting B directly.
+				require.NoError(t, model.DB.Model(&model.Ability{}).Where("channel_id = ?", fixture.channelID).Update("enabled", false).Error)
+				direct, directResponse, directID := codexTwinRequest(t, fixture, body, http.StatusOK, 1, false)
+				require.NotEqual(t, requestID, directID)
+				require.Equal(t, "B", direct[0].Account)
+				require.Equal(t, sends[1].CacheKey, direct[0].CacheKey)
+				require.Equal(t, sends[1].Session, direct[0].Session)
+				require.Equal(t, "0", codexTwinAssertSSE(t, directResponse))
+				codexTwinConsumeLog(t, directID, before.Id, backupID, 5000)
+				t.Log("CODEX_TWIN_EVIDENCE failover explicit_429 upstream=A/B cache_key_isolated=true generated_session_isolated=true direct_B_identical=true consume_logs=1 charge=5000")
 				return
 			}
 
@@ -353,6 +366,59 @@ func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 			require.Equal(t, "usage_unknown", review.State)
 			require.Nil(t, review.ActualQuota)
 			t.Logf("CODEX_TWIN_EVIDENCE failover %s upstream=A consume_logs=0 held=5000 usage_unknown=true", test.name)
+		})
+	}
+}
+
+func TestCodexChatTwoAccountRetryOverrides(t *testing.T) {
+	const explicitKey = "synthetic-client-cache-key"
+	const deleteIdentity = `{"operations":[{"mode":"delete_header","path":"Session_id"},{"mode":"delete","path":"prompt_cache_key"}]}`
+	for _, test := range []struct {
+		name              string
+		primaryOperations string
+		backupHeader      string
+		backupOperations  string
+		wantSession       [2]string
+		wantCacheKey      [2]string
+	}{
+		{
+			name: "client_values", wantSession: [2]string{"client-session", "client-session"},
+			wantCacheKey: [2]string{explicitKey, explicitKey},
+		},
+		{
+			name: "channel_override",
+			primaryOperations: `{"operations":[{"mode":"set_header","path":"Session_id","value":"primary-session"}]}`,
+			backupHeader: `{"Session_id":"backup-session"}`,
+			wantSession: [2]string{"primary-session", "backup-session"}, wantCacheKey: [2]string{explicitKey, explicitKey},
+		},
+		{
+			name: "backup_deletion", backupHeader: `{"Session_id":"backup-session"}`, backupOperations: deleteIdentity,
+			wantSession: [2]string{"client-session", ""}, wantCacheKey: [2]string{explicitKey, ""},
+		},
+		{
+			name: "primary_deletion", primaryOperations: deleteIdentity,
+			wantSession: [2]string{"", "client-session"}, wantCacheKey: [2]string{"", explicitKey},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("MYAPI_CODEX_CHAT_DEFAULT_CACHE_IDENTITY_ENABLED", "true")
+			fixture := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, http.StatusTooManyRequests, false)
+			backupID := codexTwinAddAccount(t, fixture, false)
+			common.RetryTimes = 1
+			require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", fixture.channelID).Update("param_override", test.primaryOperations).Error)
+			require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", backupID).Updates(map[string]any{
+				"header_override": test.backupHeader, "param_override": test.backupOperations,
+			}).Error)
+			body := fmt.Appendf(nil, `%s,"prompt_cache_key":%q}`, strings.TrimSuffix(string(codexTwinChatBody(codexTwinModel, codexTwinFirstMessages)), "}"), explicitKey)
+			sends, response, _ := codexTwinRequest(t, fixture, body, http.StatusOK, 2, true)
+			require.Equal(t, "A", sends[0].Account)
+			require.Equal(t, "B", sends[1].Account)
+			for i := range sends {
+				require.Equal(t, test.wantSession[i], sends[i].Session)
+				require.Equal(t, test.wantCacheKey[i], sends[i].CacheKey)
+			}
+			require.Equal(t, "0", codexTwinAssertSSE(t, response))
+			t.Logf("CODEX_TWIN_EVIDENCE retry_overrides case=%s upstream=A/B expected_values=true", test.name)
 		})
 	}
 }
@@ -380,7 +446,7 @@ func TestCodexChatTwoAccountCacheUsagePresence(t *testing.T) {
 			require.NoError(t, ratio_setting.UpdateCompletionRatioByJSONString(`{"synthetic-usage-model":2}`))
 			var before model.Token
 			require.NoError(t, model.DB.Where("key = ?", fixture.tokenKey).First(&before).Error)
-			sends, response, requestID := codexTwinRequest(t, fixture, codexTwinChatBody(usageModel, codexTwinFirstMessages), http.StatusOK, 1)
+			sends, response, requestID := codexTwinRequest(t, fixture, codexTwinChatBody(usageModel, codexTwinFirstMessages), http.StatusOK, 1, false)
 			require.Equal(t, "A", sends[0].Account)
 			require.Equal(t, test.client, codexTwinAssertSSE(t, response))
 
