@@ -1,0 +1,43 @@
+name: Rehearse beta.79 Full on containerd
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/beta79-full-cutover.yml'
+      - 'tools/operations/rehearse_beta79_full_cutover.py'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rehearse:
+    if: github.repository == 'ForceMind/MyAPI' && github.ref == 'refs/heads/dev'
+    name: Verify original OCI and rehearse beta.78 to beta.79 SQLite cutover
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out exact rehearsal tools
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify and rehearse the original Full bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$(git -c core.fileMode=false rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(cat VERSION)" == '0.2.0-beta.79' ]]
+          python3 -u -B tools/operations/rehearse_beta79_full_cutover.py
+
+      - name: Preserve image identity and the safe cutover report
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: myapi-beta79-full-cutover-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/beta79-full-cutover/report.json
+          if-no-files-found: error
+          retention-days: 30
