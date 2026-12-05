@@ -12,6 +12,8 @@
 
 ### 当前开发候选
 
+2026-12-04 的 Codex Chat 双假账号验证已通过 10 个场景。相同 DSH 格式续聊在合成多 Key 渠道上两次均由 A 换到 B，429 切换时已确认自动生成的 `Session_id` 沿用 A 的值。不同下发 Key 隔离、四种缓存用量及防重放与单次结算均已回读。测试源码 `e78ea0e2f3613034ce77888c13e85e5ff1bf3341`。本轮提交仅包含测试和取证，产品方案待确认，真实缓存命中率待自然流量证据。[验证记录](../TASKS.md#codex-chat-双假账号验证) · [待确认方案](../PLAN_PHASE2.md#codex-chat-会话修复待确认) · [完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/47487761963)
+
 生产 Full 应用源码为 `a7691b76fe9cb9fc3baaf66cd5b81dc69a479b86`，树为 `bbde877bd58afb50eb628e382acd2748a0c82e41`。三版本资格以 `2faf09c13c5774787a34c9b5fcb05def998d219b` 运行，相较应用源码只增加 beta.78 Full 切换工作流及其演练脚本。两次构建产生的制品分别登记。 Full、Lite 和 macOS ARM64、Windows x64 Desktop 原生后端资格均通过。详见[构建身份和验收证据](../TASKS.md#beta78-三版本非浏览器验收)。
 
 接手续读[当前执行方案](../PLAN_PHASE2.md#当前执行方案)和[当前任务清单](../TASKS.md#当前任务清单)。浏览器、Desktop 实际安装与 GUI、Windows ACL、正式签名，以及自然流量的过载与首响关联仍分项验收。

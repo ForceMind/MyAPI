@@ -4,6 +4,14 @@
 
 2026-12-04 更新。生产基线为 beta.78 Full + SQLite。双语入口、核心流程的非浏览器检查，以及 beta.78 的 Full、Lite、两平台 Desktop 原生后端资格均已验收。原定八批沿用已有非浏览器证据。最新候选见[三版本非浏览器验收](TASKS.md#beta78-三版本非浏览器验收)，线上事实见[现网基线](handoff/README.md#现网基线)。
 
+### Codex Chat 会话修复待确认
+
+先修 Chat 转 Codex Responses 的尝试级会话头。在当前尝试使用当前账号的上下文重建自动生成的 `Session_id`，并从原始输入与当前账号推导正文缓存键。客户端明确提供的头、渠道覆盖及 `delete_header` 在本次尝试按原有优先级生效。候选文件为 `relay/chat_completions_via_responses.go`、`relay/common/override.go`、必要的尝试初始化入口及对应测试。
+
+再用默认关闭的路由选项在选账号前计算稳定会话标识，复用现有渠道与账号亲和缓存。标识按用户、下发 Key、已授权路由组和模型隔离，优先使用现有显式会话信号，缺失时使用稳定请求前缀的摘要。仅在目标符合 Codex Chat 转 Responses 策略时使用，按现有权限、渠道状态、配额和冷却资格判断，成功完成后记录最终出站账号。候选入口为 `middleware/distributor.go`、`service/channel_affinity.go`、`service/channel_account_affinity.go` 和对应测试。开启亲和选项会改变合格账号间的选路分布，默认维持当前调度。
+
+验收沿用两个假账号和真实网关入口。复用同一 Key 续聊时优先回到可用的原账号，不同 Key 仍独立。A 明确拒绝后只允许现有规则许可的切换，B 的自动会话头和缓存键应与同一请求直接选中 B 时一致。覆盖显式值、删除、失去资格、503、断连、取消及流中错误，核对首次发送次数、未知用量保留和单次结算。使用 GitHub Actions 执行，四种缓存回包与账务口径沿用现有证据。[证据与首轮失败](TASKS.md#codex-chat-双假账号验证)
+
 ### 第一批 · 统一简体中文和英文入口
 
 从候选代码看，Full 与 Lite 共用两项选择及同一份运行时语言配置。登录和已有会话恢复时读取账号偏好，浏览器首次访问或刷新时读取本机偏好。[语言选项](../../../web/src/i18n/languages.ts) · [顶栏](../../../web/src/components/language-switcher.tsx) · [个人资料](../../../web/src/features/profile/components/language-preferences-card.tsx)
