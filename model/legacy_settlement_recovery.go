@@ -66,8 +66,8 @@ func finalizeLegacySettlementJournal(ctx context.Context, db *gorm.DB, requestID
 			return ErrAccountQuotaMutationConflict
 		}
 		switch {
-		case fact.Kind == AccountQuotaSettlementKindLegacyWallet && row.FundingSource == BillingSourceWallet:
-		case fact.Kind == AccountQuotaSettlementKindLegacySubscription && row.FundingSource == BillingSourceSubscription:
+		case fact.Kind == AccountQuotaSettlementKindLegacyWallet && row.FundingSource == "wallet":
+		case fact.Kind == AccountQuotaSettlementKindLegacySubscription && row.FundingSource == "subscription":
 		case fact.Kind == AccountQuotaSettlementKindLegacySelfUse && row.FundingSource == BillingSourceSelfUse && row.UsagePolicyRevision > 0:
 		default:
 			return ErrAccountQuotaMutationConflict

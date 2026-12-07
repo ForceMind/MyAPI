@@ -38,7 +38,7 @@ func verifyLegacySettlementJournalRecovery(t *testing.T, db *gorm.DB, namespace 
 		t.Run(tc.name, func(t *testing.T) {
 			requestID := namespace + "-" + tc.name
 			row := LegacyUsageReservation{
-				RequestID: requestID, UserID: user.Id, TokenID: token.Id, FundingSource: BillingSourceWallet,
+				RequestID: requestID, UserID: user.Id, TokenID: token.Id, FundingSource: "wallet",
 				State: LegacyUsagePrepared, ReservedQuota: 100, TokenReservedQuota: 100,
 				LockVersion: 1, SettlementRecoveryVersion: tc.version,
 			}
