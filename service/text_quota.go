@@ -482,12 +482,20 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		logger.LogError(ctx, fmt.Sprintf("total tokens is 0, cannot consume quota, userId %d, channelId %d, tokenId %d, model %s， pre-consumed quota %d", relayInfo.UserId, relayInfo.ChannelId, relayInfo.TokenId, summary.ModelName, relayInfo.FinalPreConsumedQuota))
 	}
 
-	if err := SettleBilling(ctx, relayInfo, summary.Quota); err != nil {
-		logger.LogError(ctx, "error settling billing: "+err.Error())
-		recordPendingBillingSettlementWithDisposition(ctx, relayInfo, textUsageReviewDisposition(ctx, relayInfo, originUsage))
-		return
+	settlementErr := SettleBilling(ctx, relayInfo, summary.Quota)
+	var deferredDisposition usageReviewDisposition
+	if settlementErr != nil {
+		logger.LogError(ctx, "error settling billing: "+settlementErr.Error())
+		deferredDisposition = textUsageReviewDisposition(ctx, relayInfo, originUsage)
+		session, legacy := relayInfo.Billing.(*BillingSession)
+		if !common.LogConsumeEnabled || !legacy || session == nil || !session.legacyUsageJournal ||
+			deferredDisposition.RequestOutcome != usageReviewRequestOutcomeCompleted ||
+			deferredDisposition.UsageOutcome != usageReviewUsageOutcomeReported {
+			recordPendingBillingSettlementWithDisposition(ctx, relayInfo, deferredDisposition)
+			return
+		}
 	}
-	if summary.hasBillableUsage() {
+	if settlementErr == nil && summary.hasBillableUsage() {
 		model.UpdateUserUsedQuotaAndRequestCount(relayInfo.UserId, summary.Quota)
 		model.UpdateChannelUsedQuota(relayInfo.ChannelId, summary.Quota)
 	}
@@ -502,7 +510,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		extraContent = append(extraContent, fmt.Sprintf("模型 %s", summary.ModelName))
 	}
 
-	if ctx != nil && ctx.Request != nil {
+	if settlementErr == nil && ctx != nil && ctx.Request != nil {
 		if state := RelayFailoverFromContext(ctx.Request.Context()); state != nil {
 			outcome := "completed"
 			if relayInfo.IsStream && textUsageReviewReason(ctx, originUsage) != "" || relayInfo.StreamStatus != nil && (!relayInfo.StreamStatus.IsNormalEnd() || relayInfo.StreamStatus.HasErrors()) {
@@ -575,6 +583,27 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		other["confirmed_api_usage_cost"] = relayInfo.ConfirmedAPIUsageCost
 	}
 	attachQuotaSaturation(ctx, relayInfo, other)
+
+	if settlementErr != nil {
+		metadata, err := common.Marshal(other)
+		if err == nil {
+			saveCtx, cancel := billingOperationContext(ctx, 5*time.Second)
+			err = model.SaveLegacyDeferredConsumeLog(saveCtx, model.DB, model.Log{
+				RequestId: relayInfo.RequestId, UpstreamRequestId: ctx.GetString(common.UpstreamRequestIdKey),
+				UserId: relayInfo.UserId, Username: ctx.GetString("username"), TokenId: relayInfo.TokenId,
+				ChannelId: relayInfo.ChannelId, ModelName: logModel, TokenName: summary.TokenName,
+				Quota: summary.Quota, PromptTokens: summary.PromptTokens, CompletionTokens: summary.CompletionTokens,
+				Type: model.LogTypeConsume, CreatedAt: common.GetTimestamp(), Content: logContent, Other: string(metadata),
+				UseTime: int(summary.UseTimeSeconds), IsStream: relayInfo.IsStream, Group: relayInfo.UsingGroup,
+			})
+			cancel()
+		}
+		if err != nil {
+			logger.LogWarn(ctx, "could not persist deferred consumption evidence")
+		}
+		recordPendingBillingSettlementWithDisposition(ctx, relayInfo, deferredDisposition)
+		return
+	}
 
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,

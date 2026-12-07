@@ -40,6 +40,9 @@ func (accountQuotaRefundRecoveryHandler) Run(ctx context.Context, task *model.Sy
 	projected, projectionErr := model.RunUsageReviewProjections(ctx, model.DB, model.LOG_DB, worker.BatchSize)
 	processed += projected
 	recoveryErr = errors.Join(recoveryErr, projectionErr)
+	finalized, finalizationErr := model.RunLegacySettlementJournalRecovery(ctx, model.DB, model.LOG_DB, worker.BatchSize)
+	processed += finalized
+	recoveryErr = errors.Join(recoveryErr, finalizationErr)
 	finishQuotaProjectionSystemTask(task, runnerID, processed, recoveryErr)
 }
 

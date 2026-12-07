@@ -96,7 +96,7 @@ func BindLegacyUsageReservation(ctx context.Context, db *gorm.DB, input LegacyUs
 			return err
 		}
 		result := tx.Model(&LegacyUsageReservation{}).Where("id = ? AND state = ? AND lock_version = ?", row.ID, LegacyUsagePreparing, row.LockVersion).
-			Updates(map[string]interface{}{"funding_source": input.FundingSource, "subscription_id": input.SubscriptionID, "channel_id": input.ChannelID, "model_name": input.ModelName, "reserved_quota": input.ReservedQuota, "token_reserved_quota": input.TokenReservedQuota, "state": LegacyUsagePrepared, "updated_at": now, "lock_version": row.LockVersion + 1})
+			Updates(map[string]interface{}{"funding_source": input.FundingSource, "subscription_id": input.SubscriptionID, "channel_id": input.ChannelID, "model_name": input.ModelName, "reserved_quota": input.ReservedQuota, "token_reserved_quota": input.TokenReservedQuota, "state": LegacyUsagePrepared, "updated_at": now, "lock_version": row.LockVersion + 1, "settlement_recovery_version": legacySettlementRecoveryVersion})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -124,6 +124,9 @@ func FailLegacyUsageAdmission(ctx context.Context, db *gorm.DB, requestID string
 // existing settlement/refund facts. ReservedQuota is NOT a confirmed charge;
 // ActualQuota remains NULL until a known settlement completes.
 type LegacyUsageReservation struct {
+	SettlementRecoveryVersion int     `json:"-" gorm:"not null;default:0"`
+	DeferredConsumeLog        *string `json:"-" gorm:"type:text"`
+	DeferredConsumePending    bool    `json:"-" gorm:"not null;default:false;index"`
 	UsagePolicyRevision int64  `json:"-" gorm:"type:bigint;not null;default:0"`
 	ID                  int64  `json:"id" gorm:"primaryKey"`
 	RequestID           string `json:"request_id" gorm:"type:varchar(64);not null;uniqueIndex"`
