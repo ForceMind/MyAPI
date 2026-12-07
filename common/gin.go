@@ -66,7 +66,15 @@ func GetRequestBody(c *gin.Context) (io.Seeker, error) {
 	contentLength := c.Request.ContentLength
 
 	// 使用新的存储系统
+	timing := chatDispatchTimingFromContext(c)
+	trackBodyRead := timing != nil && timing.bodyReadStartedAt.IsZero()
+	if trackBodyRead {
+		timing.bodyReadStartedAt = time.Now()
+	}
 	storage, err := CreateBodyStorageFromReader(c.Request.Body, contentLength, maxBytes)
+	if trackBodyRead {
+		timing.bodyReadFinishedAt = time.Now()
+	}
 	_ = c.Request.Body.Close()
 
 	if err != nil {

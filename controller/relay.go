@@ -95,6 +95,7 @@ func writeChatCompletionStreamError(c *gin.Context, clientCtx context.Context, d
 }
 
 func Relay(c *gin.Context, relayFormat types.RelayFormat) {
+	common.MarkChatDispatchStage(c, common.ChatDispatchRelaySetup)
 	defer service.FinishUpstreamAcceptanceRelayOperation(c)
 
 	requestId := c.GetString(common.RequestIdKey)
@@ -173,6 +174,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 	}()
 
+	common.MarkChatDispatchStage(c, common.ChatDispatchValidation)
 	request, err := helper.GetAndValidateRequest(c, relayFormat)
 	if err != nil {
 		// Map "request body too large" to 413 so clients can handle it correctly
@@ -184,12 +186,14 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		return
 	}
 
+	common.MarkChatDispatchStage(c, common.ChatDispatchRelayInfo)
 	relayInfo, err := relaycommon.GenRelayInfo(c, relayFormat, request, ws)
 	if err != nil {
 		newAPIError = types.NewError(err, types.ErrorCodeGenRelayInfoFailed)
 		return
 	}
 
+	common.MarkChatDispatchStage(c, common.ChatDispatchTokenMetadata)
 	needSensitiveCheck := setting.ShouldCheckPromptSensitive()
 	needCountToken := constant.CountToken
 	// Avoid building huge CombineText (strings.Join) when token counting and sensitive check are both disabled.
@@ -200,6 +204,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		meta = fastTokenCountMetaForPricing(request)
 	}
 
+	common.MarkChatDispatchStage(c, common.ChatDispatchSensitiveCheck)
 	if needSensitiveCheck && meta != nil {
 		contains, words := service.CheckSensitiveText(meta.CombineText)
 		if contains {
@@ -209,12 +214,14 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 	}
 
+	common.MarkChatDispatchStage(c, common.ChatDispatchTokenEstimate)
 	tokens, err := service.EstimateRequestToken(c, meta, relayInfo)
 	if err != nil {
 		newAPIError = types.NewError(err, types.ErrorCodeCountTokenFailed)
 		return
 	}
 
+	common.MarkChatDispatchStage(c, common.ChatDispatchInputLimit)
 	relayInfo.SetEstimatePromptTokens(tokens)
 	service.PrepareRequestInputEstimate(c, relayInfo)
 	if inputErr := service.EnforceRequestInputLimit(c, relayInfo); inputErr != nil {
@@ -222,6 +229,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		return
 	}
 
+	common.MarkChatDispatchStage(c, common.ChatDispatchPricing)
 	priceData, err := helper.ModelPriceHelper(c, relayInfo, tokens, meta)
 	if err != nil {
 		newAPIError = types.NewError(err, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest))
@@ -230,6 +238,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 	// common.SetContextKey(c, constant.ContextKeyTokenCountMeta, meta)
 
+	common.MarkChatDispatchStage(c, common.ChatDispatchPreconsume)
 	if priceData.FreeModel {
 		logger.LogInfo(c, fmt.Sprintf("模型 %s 免费，跳过预扣费", relayInfo.OriginModelName))
 	} else {
@@ -254,6 +263,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 	}()
 
+	common.MarkChatDispatchStage(c, common.ChatDispatchAttemptPreparation)
 	retryParam := &service.RetryParam{
 		Ctx:         c,
 		TokenGroup:  relayInfo.TokenGroup,
@@ -316,6 +326,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 		c.Request.Body = io.NopCloser(bodyStorage)
 
+		common.MarkChatDispatchStage(c, common.ChatDispatchConversion)
 		switch relayFormat {
 		case types.RelayFormatOpenAIRealtime:
 			newAPIError = relay.WssHelper(c, relayInfo)

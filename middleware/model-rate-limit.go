@@ -237,6 +237,7 @@ func memoryRateLimitHandler(durationSeconds int64, totalMaxCount, successMaxCoun
 // ModelRequestRateLimit 模型请求限流中间件
 func ModelRequestRateLimit() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		common.MarkChatDispatchStage(c, common.ChatDispatchRateLimit)
 		// 获取分组
 		group := common.GetContextKeyString(c, constant.ContextKeyTokenGroup)
 		if group == "" {

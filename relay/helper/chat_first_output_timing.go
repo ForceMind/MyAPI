@@ -23,7 +23,7 @@ type chatFirstOutputTiming struct {
 	writeFailed bool
 }
 
-// ChatFirstOutputTiming records only the matched route and the first Chat SSE output.
+// ChatFirstOutputTiming records phase timings and the first Chat SSE output.
 func ChatFirstOutputTiming(c *gin.Context) {
 	if c.FullPath() != "/v1/chat/completions" || c.Request.Method != http.MethodPost {
 		c.Next()
@@ -37,9 +37,23 @@ func ChatFirstOutputTiming(c *gin.Context) {
 
 	timing := &chatFirstOutputTiming{ingressAt: time.Now()}
 	c.Set(chatFirstOutputTimingKey, timing)
+	dispatchTiming := common.StartChatDispatchTiming(c, timing.ingressAt)
 	c.Next()
 
-	if timing.outputKind == "" && !common.GetContextKeyBool(c, constant.ContextKeyIsStream) {
+	isStream := common.GetContextKeyBool(c, constant.ContextKeyIsStream)
+	_, streamKnown := common.GetContextKey(c, constant.ContextKeyIsStream)
+	streamState := ""
+	if isStream || timing.outputKind != "" {
+		streamState = "true"
+	} else if !streamKnown && (c.IsAborted() || c.Writer.Status() >= http.StatusBadRequest || c.Request.Context().Err() != nil) {
+		streamState = "unknown"
+	}
+	if streamState != "" {
+		logger.LogInfo(c, fmt.Sprintf("chat_pre_dispatch_timing route=%s ingress_at_unix_ms=%d stream=%s%s",
+			c.FullPath(), timing.ingressAt.UnixMilli(), streamState, dispatchTiming.LogFields(time.Now())))
+	}
+
+	if timing.outputKind == "" && !isStream {
 		return
 	}
 	message := fmt.Sprintf("chat_first_output_timing route=%s ingress_at_unix_ms=%d", c.FullPath(), timing.ingressAt.UnixMilli())

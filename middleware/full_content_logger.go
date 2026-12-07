@@ -103,6 +103,7 @@ func FullContentLogger() gin.HandlerFunc {
 	writer := getFullContentLogWriter()
 
 	return func(c *gin.Context) {
+		common.MarkChatDispatchStage(c, common.ChatDispatchRequestLog)
 		startedAt := time.Now()
 		identity := captureFullContentRequestIdentity(c)
 		responseWriter := &fullContentResponseWriter{

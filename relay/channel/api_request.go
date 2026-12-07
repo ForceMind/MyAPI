@@ -503,6 +503,7 @@ func keepUpstreamRedirectResponse(_ *http.Request, _ []*http.Request) error {
 }
 
 func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http.Response, error) {
+	common2.MarkChatDispatchStage(c, common2.ChatDispatchAdmission)
 	acceptance := service.UpstreamAcceptanceModeEnabled() && info.ChannelType == rootconstant.ChannelTypeCodex
 	if acceptance {
 		var key service.CodexOAuthKey
@@ -631,7 +632,11 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 			return nil, types.NewErrorWithStatusCode(errors.New(common2.TranslateMessage(c, i18n.MsgInvalidParams)), types.ErrorCode("upstream_acceptance_denied"), http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
 	} else {
+		timing := common2.StartChatGenerationHTTP(c)
 		resp, err = relayClient.Do(req)
+		if timing != nil {
+			timing.FinishChatGenerationHTTP(err == nil && resp != nil)
+		}
 	}
 	service.ObserveRelayTransientFailure(c, resp, err)
 	if err != nil {

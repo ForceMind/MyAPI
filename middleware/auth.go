@@ -379,6 +379,7 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 
 func TokenAuth() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		common.MarkChatDispatchStage(c, common.ChatDispatchAuthentication)
 		if raw, ok := authorizationToken(c.GetHeader("Authorization")); ok && strings.HasPrefix(raw, model.ManagementKeyPrefix) {
 			writeDashboardAuthError(c, service.ErrAuthTokenInvalid)
 			return
