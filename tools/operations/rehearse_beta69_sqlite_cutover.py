@@ -202,11 +202,12 @@ def verify_image(root, bundle):
 
 
 @contextlib.contextmanager
-def create_container(image, data, session_secret):
+def create_container(image, data, session_secret, *, chat_timing=False):
+    timing_env = ["--env", "MYAPI_CHAT_FIRST_OUTPUT_TIMING_ENABLED=true"] if chat_timing else []
     instance = cutover.docker(
         "create", "--pull", "never", "--network", "none", "--platform", PLATFORM,
         "--user", f"{os.getuid()}:{os.getgid()}", "--env", SQLITE_ENV, "--env", "TZ=UTC",
-        "--env", "SESSION_SECRET", "--mount", f"type=bind,src={data},dst=/data", image,
+        "--env", "SESSION_SECRET", *timing_env, "--mount", f"type=bind,src={data},dst=/data", image,
         env={**os.environ, "SESSION_SECRET": session_secret},
     )
     try:
@@ -218,6 +219,8 @@ def create_container(image, data, session_secret):
         assert mount["Type"] == "bind" and mount["Source"] == str(data) and mount["RW"] is True
         return_env = {key: value for key, value in (item.split("=", 1) for item in inspected["Config"]["Env"])}
         assert return_env["SESSION_SECRET"] == session_secret, "Session setting differs from requested value"
+        if chat_timing:
+            assert return_env["MYAPI_CHAT_FIRST_OUTPUT_TIMING_ENABLED"] == "true"
         assert return_env["SQLITE_PATH"] == SQLITE_ENV.split("=", 1)[1] and return_env["TZ"] == "UTC"
         assert all(key not in return_env for key in ("SQL_DSN", "LOG_SQL_DSN", "SQL_MAX_OPEN_CONNS", "SQL_MAX_IDLE_CONNS"))
         yield instance
