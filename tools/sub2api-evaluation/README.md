@@ -68,6 +68,26 @@ sub2api 轻量模式每例各一条用量日志，日志行数无法确认上游
 | --- | --- |
 | 核对停止动作与范围 | 已核对固定源码的 Codex 端点判定、HTTP 传输和 handler 的停止分支。 |
 | 编写补丁和夹具 | 候选与对照用同一套合成输入，runner 应用候选前核对 SHA、应用后核对只改一个源文件。 |
-| 回读并交付 | 等 Actions 结果，记录实际派发、客户端 HTTP、用量日志和未知结果标记。 |
+| 回读并交付 | 三个作业均成功，已回读派发、HTTP、用量日志及每例告警计数。 |
 
 接手入口是本分支的 `Fixed SHA gateway comparison`。补丁只在 runner 生效，产出只包含合成日志和源码身份。
+
+
+### 最终复验
+
+[Actions 48020592906](https://github.com/ForceMind/MyAPI/actions/runs/48020592906) 的 MyAPI、sub2api 原版和候选作业全部成功。工作流提交为 `c798d8e8bae92286b9023081ebb449669e3e2fc3`，日志回读的两个源码 SHA 与本页开头一致。候选补丁 SHA-256 为 `5d369c797727f4e600daf60cbd7fe0eada4e0abc4219b724f9bd1454299a8644`，与[首次通过的核心回归](https://github.com/ForceMind/MyAPI/actions/runs/48017338508)相同。
+
+| 合成场景 | sub2api 原版 | 候选 |
+| --- | --- | --- |
+| 普通 503 | A→B，HTTP 200，本地用量日志 1 行 | 仅 A，HTTP 502 JSON 错误，本地用量日志 0 行，未知结果告警 1 条 |
+| 响应头前断连，无法确认请求未发送 | A→B，HTTP 200，本地用量日志 1 行 | 仅 A，HTTP 502 JSON 错误，本地用量日志 0 行，未知结果告警 1 条 |
+| 已记录连接后出现拨号错误 | A→B，HTTP 200，本地用量日志 1 行 | 仅 A，HTTP 502 JSON 错误，本地用量日志 0 行，未知结果告警 1 条 |
+| 明确建连前拨号失败 | A→B，HTTP 200 | A→B，HTTP 200 |
+| 瞬时 429 / 明确额度用尽 429 | A→A / A→B | A→A / A→B |
+| 响应头后无事件断连 / 仅收到 `response.created` 后断连 / 已输出文本后断连 | 各只派发 A，HTTP 分别为 502 / 200 / 200 | 各只派发 A，HTTP 分别为 502 / 200 / 200 |
+
+三个未知结果告警均带请求 ID、账号 ID 和上游状态。普通 503 的上游状态为 503，两种传输错误记为 0。正常工具 SSE、缓存四态、会话亲和及调度专项通过原有回归。缓存四态、权重和亲和在两个产品之间仍有前文所述差异。
+
+[MyAPI 日志](https://github.com/ForceMind/MyAPI/actions/runs/48020592906/job/147320414110) · [原版 sub2api 日志](https://github.com/ForceMind/MyAPI/actions/runs/48020592906/job/147320413520) · [候选日志](https://github.com/ForceMind/MyAPI/actions/runs/48020592906/job/147320413960) · [候选合成报告](https://github.com/ForceMind/MyAPI/actions/runs/48020592906/artifacts/16148384820)
+
+隔离验收只证明网关层的派发和本地日志行为。真实 DSH 客户端、下层代理或传输的实际重试、供应商执行及扣费、数据库迁移和现网部署需要各自的验收。批准的隔离测试计划到此结束。
