@@ -98,6 +98,34 @@ jobs:
           go test -tags unit -json -p 2 -count=1 -timeout=4m ./internal/handler ./internal/service \
             -run '^(TestMyAPIEvaluation.*|TestOpenAIGatewayService_SelectAccountWithScheduler_(SessionStickyRateLimitedAccountFallsBackToFreshCandidate|UsesAccountPriorityWithinGroupPool|LoadBalanceDistributesAcrossSessions)|TestBuildOpenAIWeightedSelectionOrder_DeterministicBySessionSeed)$' \
             | tee ../../evidence/tests.jsonl
+      - name: Verify warnings for unknown upstream outcomes
+        if: matrix.gateway == 'sub2api-patched'
+        run: |
+          python3 - <<'PY'
+          import json
+          from collections import Counter
+
+          scenarios = {
+              "http_503": 1,
+              "disconnect_before_headers": 1,
+              "dial_failure_after_connection": 1,
+          }
+          warnings = Counter()
+          with open("evidence/tests.jsonl", encoding="utf-8") as log:
+              for line in log:
+                  event = json.loads(line)
+                  output = event.get("Output", "")
+                  if "retry stopped with unknown upstream outcome" not in output:
+                      continue
+                  probe = event.get("Test", "")
+                  prefix = "TestMyAPIEvaluationChatReplay/"
+                  if probe.startswith(prefix):
+                      warnings[probe.removeprefix(prefix)] += 1
+          if warnings != scenarios:
+              raise SystemExit(f"unexpected warning counts: {dict(warnings)}")
+          for scenario, count in sorted(warnings.items()):
+              print(f"EVALUATION_EVIDENCE unknown_outcome scenario={scenario} warnings={count}")
+          PY
       - name: Write probe evidence to the job summary
         if: ${{ !cancelled() }}
         env:
