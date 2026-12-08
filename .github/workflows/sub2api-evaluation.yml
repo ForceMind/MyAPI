@@ -1,0 +1,108 @@
+name: Fixed SHA gateway comparison
+on:
+  push:
+    branches: [sub2api-evaluation]
+    paths:
+      - '.github/workflows/sub2api-evaluation.yml'
+      - 'tools/sub2api-evaluation/**'
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: ${{ matrix.gateway }} synthetic probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gateway: myapi
+            repo: ForceMind/MyAPI
+            sha: e7ccbb7a1231c7430900a113313e6472a17e9432
+            module: pinned
+          - gateway: sub2api
+            repo: Wei-Shaw/sub2api
+            sha: aa5d53fe81509314f371d53e3b3aa6495ac88b00
+            module: pinned/backend
+    env:
+      GOWORK: 'off'
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.sha }}
+          path: pinned
+          persist-credentials: false
+      - name: Verify source identity and add only test files
+        env:
+          SOURCE_SHA: ${{ matrix.sha }}
+          GATEWAY: ${{ matrix.gateway }}
+        run: |
+          set -euo pipefail
+          [[ "$(git -c core.fileMode=false -C pinned rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          mkdir -p evidence
+          printf 'source=%s\nharness=%s\n' "$SOURCE_SHA" "$GITHUB_SHA" | tee evidence/sources.txt
+          if [[ "$GATEWAY" == myapi ]]; then
+            test ! -e pinned/router/zzz_sub2api_evaluation_test.go
+            test ! -e pinned/model/zzz_sub2api_evaluation_test.go
+            cp harness/tools/sub2api-evaluation/myapi_chat.go.txt pinned/router/zzz_sub2api_evaluation_test.go
+            cp harness/tools/sub2api-evaluation/myapi_weights.go.txt pinned/model/zzz_sub2api_evaluation_test.go
+            mkdir -p pinned/web/dist
+            touch pinned/web/dist/index.html
+          else
+            test ! -e pinned/backend/internal/handler/zzz_sub2api_evaluation_test.go
+            cp harness/tools/sub2api-evaluation/sub2api_chat.go.txt pinned/backend/internal/handler/zzz_sub2api_evaluation_test.go
+          fi
+          git -c core.fileMode=false -C pinned diff --exit-code
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+      - name: Run MyAPI Chat, affinity, replay and routing contracts
+        if: matrix.gateway == 'myapi'
+        working-directory: pinned
+        run: |
+          set -euo pipefail
+          go test -json -p 2 -count=1 -timeout=4m ./router ./model ./relay/channel/openai \
+            -run '^(TestSub2APIEvaluation.*|TestCodexChat(TwoAccount.*|AccountAffinity.*)|TestOaiResponsesToChatStreamHandlerConvertsSSEOrderAndUsage|TestSelectChannelFromRoutingPolicy(AllZeroTierIsEven|UsesPriorityFallbackTiers)|TestDatabaseAndCacheRoutingUseSameZeroWeightContract)$' \
+            | tee ../evidence/tests.jsonl
+      - name: Run sub2api Chat handler and account scheduler contracts
+        if: matrix.gateway == 'sub2api'
+        working-directory: pinned/backend
+        run: |
+          set -euo pipefail
+          go test -tags unit -json -p 2 -count=1 -timeout=4m ./internal/handler ./internal/service \
+            -run '^(TestMyAPIEvaluation.*|TestOpenAIGatewayService_SelectAccountWithScheduler_(SessionStickyRateLimitedAccountFallsBackToFreshCandidate|UsesAccountPriorityWithinGroupPool|LoadBalanceDistributesAcrossSessions)|TestBuildOpenAIWeightedSelectionOrder_DeterministicBySessionSeed)$' \
+            | tee ../../evidence/tests.jsonl
+      - name: Write probe evidence to the job summary
+        if: ${{ !cancelled() }}
+        env:
+          GATEWAY: ${{ matrix.gateway }}
+        run: |
+          printf '## %s\n\n```text\n' "$GATEWAY" >> "$GITHUB_STEP_SUMMARY"
+          if test -f evidence/sources.txt; then cat evidence/sources.txt >> "$GITHUB_STEP_SUMMARY"; fi
+          if test -f evidence/tests.jsonl; then
+            python3 -c 'import json,sys
+          for line in sys.stdin:
+              try: event = json.loads(line)
+              except ValueError: continue
+              output = event.get("Output", "").strip()
+              if "EVALUATION_EVIDENCE " in output or "CODEX_TWIN_EVIDENCE " in output or "CODEX_CHAT_AFFINITY_EVIDENCE " in output:
+                  print(output)
+              if event.get("Action") == "fail":
+                  print("FAIL", event.get("Package", ""), event.get("Test", ""))' < evidence/tests.jsonl >> "$GITHUB_STEP_SUMMARY"
+          fi
+          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve synthetic evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: ${{ matrix.gateway }}-synthetic-evidence
+          path: evidence/
+          retention-days: 7

@@ -1,0 +1,25 @@
+package model
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestSub2APIEvaluationChannelWeightBoundaries(t *testing.T) {
+	policy := BuildChannelRoutingPolicy([]ChannelRoutingCandidate{
+		{ChannelID: 1, Weight: 80}, {ChannelID: 2, Weight: 20},
+	})
+	for _, edge := range []struct {
+		draw uint64
+		channel int
+	}{{0, 1}, {79, 1}, {80, 2}, {99, 2}} {
+		id, found, err := selectChannelFromRoutingPolicy(policy, 0, routingDraw(edge.draw))
+		require.NoError(t, err)
+		require.True(t, found)
+		require.Equal(t, edge.channel, id)
+	}
+	require.InDelta(t, .80, policy.Tiers[0].Candidates[0].ExpectedShare, 1e-12)
+	require.InDelta(t, .20, policy.Tiers[0].Candidates[1].ExpectedShare, 1e-12)
+	t.Log("EVALUATION_EVIDENCE weighted_first_choice configured=80:20 draw_0_79=A draw_80_99=B")
+}

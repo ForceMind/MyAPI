@@ -1,0 +1,35 @@
+package router
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/ForceMind/MyAPI/common"
+	"github.com/stretchr/testify/require"
+)
+
+func TestSub2APIEvaluationChatDisconnectAfterOutput(t *testing.T) {
+	fixture := newCodexSessionHeadersFixture(t, codexTwinModel, false, false, "", func(f *codexSessionHeadersFixture) {
+		f.observedBodies = make(chan []byte, 4)
+		f.responseSSE = codexTwinSuccessStream(codexTwinModel, codexTwinCachedDetails)
+		f.handleUpstream = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.Header.Get("ChatGPT-Account-Id") != codexTwinAccountA {
+				return false
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			// Content-Length exceeds the bytes sent so EOF is a transport failure
+			// after one delivered output event, with no terminal usage.
+			w.Header().Set("Content-Length", "4096")
+			fmt.Fprintf(w, "data: %s\n\n", codexTwinOutputDelta)
+			w.(http.Flusher).Flush()
+			return true
+		}
+	})
+	codexTwinAddAccount(t, fixture, false)
+	common.RetryTimes = 1
+	sends, reply, _ := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, false)
+	require.Equal(t, "A", sends[0].Account)
+	require.Contains(t, reply.Body.String(), "synthetic answer")
+	t.Logf("EVALUATION_EVIDENCE chat disconnect_after_output status=%d upstream=A sends=1 observed_text=true", reply.Code)
+}

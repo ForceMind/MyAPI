@@ -1,0 +1,309 @@
+//go:build unit
+
+package handler
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
+)
+
+const evalModel = "gpt-6.1-sol"
+const evalFirst = `[{"role":"system","content":"synthetic instructions"},{"role":"user","content":"synthetic first question"}]`
+const evalNext = `[{"role":"system","content":"synthetic instructions"},{"role":"user","content":"synthetic first question"},{"role":"assistant","content":"synthetic answer"},{"role":"user","content":"synthetic follow-up"}]`
+const evalText = `{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"synthetic answer"}`
+
+type evalBinding struct {
+	group int64
+	key string
+}
+
+type evalStickyCache struct {
+	service.GatewayCache
+	bindings map[evalBinding]int64
+}
+
+func (c *evalStickyCache) GetSessionAccountID(_ context.Context, group int64, key string) (int64, error) {
+	account := c.bindings[evalBinding{group, key}]
+	if account == 0 {
+		return 0, service.ErrStickySessionNotFound
+	}
+	return account, nil
+}
+
+func (c *evalStickyCache) SetSessionAccountID(_ context.Context, group int64, key string, account int64, _ time.Duration) error {
+	c.bindings[evalBinding{group, key}] = account
+	return nil
+}
+
+func (c *evalStickyCache) RefreshSessionTTL(context.Context, int64, string, time.Duration) error {
+	return nil
+}
+
+func (c *evalStickyCache) DeleteSessionAccountID(_ context.Context, group int64, key string) error {
+	delete(c.bindings, evalBinding{group, key})
+	return nil
+}
+
+type evalSend struct {
+	account string
+	session string
+	cacheKey string
+}
+
+type evalUpstream struct {
+	t *testing.T
+	cachedDetail string
+	failure string
+	tool bool
+	sends []evalSend
+}
+
+func (u *evalUpstream) Do(req *http.Request, _ string, accountID int64, _ int) (*http.Response, error) {
+	require.Equal(u.t, "/backend-api/codex/responses", req.URL.Path)
+	require.Contains(u.t, []int64{1, 2}, accountID)
+	label := "A"
+	if accountID == 2 {
+		label = "B"
+	}
+	require.Equal(u.t, "Bearer synthetic-access-"+label, req.Header.Get("Authorization"))
+	require.Equal(u.t, "synthetic-account-"+label, req.Header.Get("ChatGPT-Account-Id"))
+	body, err := io.ReadAll(req.Body)
+	require.NoError(u.t, err)
+	require.True(u.t, gjson.GetBytes(body, "stream").Bool())
+	u.sends = append(u.sends, evalSend{label, req.Header.Get("session_id"), gjson.GetBytes(body, "prompt_cache_key").String()})
+	reply := &http.Response{StatusCode: http.StatusOK, Header: http.Header{
+		"Content-Type": {"text/event-stream"}, "X-Request-Id": {fmt.Sprintf("synthetic-eval-%d", len(u.sends))},
+	}}
+	if label == "A" {
+		switch u.failure {
+		case "http_503", "http_429":
+			reply.StatusCode = http.StatusServiceUnavailable
+			if u.failure == "http_429" {
+				reply.StatusCode = http.StatusTooManyRequests
+				reply.Header.Set("Retry-After", "60")
+			}
+			reply.Header.Set("Content-Type", "application/json")
+			reply.Body = io.NopCloser(strings.NewReader(`{"error":{"message":"synthetic request refused","type":"synthetic_error","code":"synthetic_error"}}`))
+			return reply, nil
+		case "disconnect_before_headers":
+			return nil, io.ErrUnexpectedEOF
+		case "disconnect_after_output":
+			reply.Body = io.NopCloser(io.MultiReader(strings.NewReader("data: "+evalText+"\n\n"), evalReadFailure{}))
+			return reply, nil
+		}
+	}
+
+	events := []string{evalText}
+	output := "[]"
+	if u.tool {
+		events = append(events,
+			`{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup"}}`,
+			`{"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_1","delta":"{\"q\":\"x\"}"}`)
+		output = `[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"q\":\"x\"}"}]`
+	}
+	events = append(events, fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_synthetic_eval","object":"response","status":"completed","model":%q,"output":%s,"usage":{"input_tokens":20,"output_tokens":3,"total_tokens":23%s}}}`, evalModel, output, u.cachedDetail))
+	reply.Body = io.NopCloser(strings.NewReader("data: "+strings.Join(events, "\n\ndata: ")+"\n\ndata: [DONE]\n\n"))
+	return reply, nil
+}
+
+func (u *evalUpstream) DoWithTLS(req *http.Request, proxy string, account int64, concurrency int, _ *tlsfingerprint.Profile) (*http.Response, error) {
+	return u.Do(req, proxy, account, concurrency)
+}
+
+type evalReadFailure struct{}
+
+func (evalReadFailure) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+
+func newMyAPIEvaluationHandler(t *testing.T) (*gin.Engine, *grokCredentialHandlerRepo, *evalUpstream, *compositePoolUsageLogRepo) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	group := &service.Group{ID: 902, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true}
+	accounts := make([]service.Account, 0, 2)
+	for i, label := range []string{"A", "B"} {
+		id := int64(i + 1)
+		accounts = append(accounts, service.Account{
+			ID: id, Name: label, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
+			Status: service.StatusActive, Schedulable: true, Concurrency: 2, Priority: i+1,
+			GroupIDs: []int64{group.ID},
+			AccountGroups: []service.AccountGroup{{AccountID: id, GroupID: group.ID}},
+			Credentials: map[string]any{"access_token": "synthetic-access-"+label, "chatgpt_account_id": "synthetic-account-"+label},
+		})
+	}
+	repo := &grokCredentialHandlerRepo{accounts: accounts}
+	upstream := &evalUpstream{t: t}
+	usage := &compositePoolUsageLogRepo{}
+	cfg := &config.Config{RunMode: config.RunModeSimple}
+	cfg.Gateway.MaxAccountSwitches = 1
+	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+	t.Cleanup(billing.Stop)
+	sticky := &evalStickyCache{bindings: make(map[evalBinding]int64)}
+	gateway := service.NewOpenAIGatewayService(repo, usage, nil, nil, nil, nil, sticky, cfg, nil, nil,
+		service.NewBillingService(cfg, nil), nil, billing, upstream, service.NewDeferredService(nil, nil, 0),
+		nil, nil, nil, nil, nil, nil, nil)
+	slots := &concurrencyCacheMock{
+		acquireUserSlotFn: func(context.Context, int64, int, string) (bool, error) { return true, nil },
+		acquireAccountSlotFn: func(context.Context, int64, int, string) (bool, error) { return true, nil },
+	}
+	handler := NewOpenAIGatewayHandler(gateway, service.NewConcurrencyService(slots), billing, &service.APIKeyService{},
+		nil, nil, nil, nil, cfg)
+	router := gin.New()
+	router.Use(middleware.RequestLogger(), func(c *gin.Context) {
+		keyID := int64(7)
+		if c.GetHeader("X-Eval-Key") == "second" {
+			keyID = 8
+		}
+		user := &service.User{ID: 903, Status: service.StatusActive, Concurrency: 2, Balance: 100}
+		key := &service.APIKey{ID: keyID, GroupID: &group.ID, Status: service.StatusActive, UserID: user.ID, User: user, Group: group}
+		c.Set(string(middleware.ContextKeyAPIKey), key)
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: user.ID, Concurrency: 2})
+		c.Next()
+	})
+	router.POST("/v1/chat/completions", handler.ChatCompletions)
+	return router, repo, upstream, usage
+}
+
+func evalChat(router *gin.Engine, messages, session, key string) *httptest.ResponseRecorder {
+	body := fmt.Sprintf(`{"model":%q,"messages":%s,"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],"stream":true,"stream_options":{"include_usage":true}}`, evalModel, messages)
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("session_id", session)
+	req.Header.Set("X-Eval-Key", key)
+	reply := httptest.NewRecorder()
+	router.ServeHTTP(reply, req)
+	return reply
+}
+
+func evalChatUsage(t *testing.T, reply *httptest.ResponseRecorder, tool bool) string {
+	t.Helper()
+	require.Equal(t, http.StatusOK, reply.Code, reply.Body.String())
+	require.Contains(t, reply.Header().Get("Content-Type"), "text/event-stream")
+	require.NotEmpty(t, reply.Header().Get("X-Request-ID"))
+	sequence := []string{}
+	cache := "missing"
+	for _, line := range strings.Split(reply.Body.String(), "\n") {
+		data, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
+			continue
+		}
+		if data == "[DONE]" {
+			sequence = append(sequence, "done")
+			continue
+		}
+		require.True(t, gjson.Valid(data), "invalid SSE data: %s", data)
+		if gjson.Get(data, "choices.0.delta.content").String() == "synthetic answer" {
+			sequence = append(sequence, "text")
+		}
+		if gjson.Get(data, "choices.0.delta.tool_calls.0.function.name").String() == "lookup" {
+			sequence = append(sequence, "tool")
+		}
+		if gjson.Get(data, "choices.0.delta.tool_calls.0.function.arguments").String() == `{"q":"x"}` {
+			sequence = append(sequence, "arguments")
+		}
+		if reason := gjson.Get(data, "choices.0.finish_reason").String(); reason != "" {
+			sequence = append(sequence, reason)
+		}
+		if usage := gjson.Get(data, "usage"); usage.IsObject() {
+			sequence = append(sequence, "usage")
+			require.EqualValues(t, 20, usage.Get("prompt_tokens").Int())
+			require.EqualValues(t, 3, usage.Get("completion_tokens").Int())
+			require.EqualValues(t, 23, usage.Get("total_tokens").Int())
+			if raw := usage.Get("prompt_tokens_details.cached_tokens").Raw; raw != "" {
+				cache = raw
+			}
+		}
+	}
+	want := []string{"text", "stop", "usage", "done"}
+	if tool {
+		want = []string{"text", "tool", "arguments", "tool_calls", "usage", "done"}
+	}
+	require.Equal(t, want, sequence, reply.Body.String())
+	return cache
+}
+
+func TestMyAPIEvaluationChatStreamAndCache(t *testing.T) {
+	for _, test := range []struct{ name, detail string; cache int; tool bool }{
+		{"missing", "", 0, false},
+		{"null", `,"input_tokens_details":{"cached_tokens":null}`, 0, false},
+		{"zero", `,"input_tokens_details":{"cached_tokens":0}`, 0, false},
+		{"positive", `,"input_tokens_details":{"cached_tokens":8}`, 8, false},
+		{"tool", `,"input_tokens_details":{"cached_tokens":8}`, 8, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			router, _, u, usage := newMyAPIEvaluationHandler(t)
+			u.cachedDetail, u.tool = test.detail, test.tool
+			reply := evalChat(router, evalFirst, "synthetic-stream", "")
+			require.Len(t, u.sends, 1, reply.Body.String())
+			clientCache := evalChatUsage(t, reply, test.tool)
+			logs := usage.snapshot()
+			require.Len(t, logs, 1)
+			require.Equal(t, test.cache, logs[0].CacheReadTokens)
+			if test.cache > 0 {
+				require.Equal(t, fmt.Sprint(test.cache), clientCache)
+			}
+			t.Logf("EVALUATION_EVIDENCE stream case=%s client_cached_tokens=%s usage_log_cache_read=%d text_finish_usage_done=true sends=1 tool=%t", test.name, clientCache, logs[0].CacheReadTokens, test.tool)
+		})
+	}
+}
+
+func TestMyAPIEvaluationChatAffinity(t *testing.T) {
+	router, repo, u, _ := newMyAPIEvaluationHandler(t)
+	evalChatUsage(t, evalChat(router, evalFirst, "synthetic-shared", ""), false)
+	require.Len(t, u.sends, 1)
+	require.Equal(t, "A", u.sends[0].account)
+	repo.accounts[0].Priority = 10
+	evalChatUsage(t, evalChat(router, evalNext, "synthetic-shared", ""), false)
+	evalChatUsage(t, evalChat(router, evalFirst, "synthetic-shared", "second"), false)
+	evalChatUsage(t, evalChat(router, evalFirst, "synthetic-fresh", "second"), false)
+	require.Len(t, u.sends, 4)
+	require.Equal(t, u.sends[0], u.sends[1])
+	require.Equal(t, "B", u.sends[3].account, "fresh session selects changed priority")
+	for _, send := range u.sends {
+		require.NotEmpty(t, send.session)
+		require.NotEmpty(t, send.cacheKey)
+	}
+	require.NotEqual(t, u.sends[1].session, u.sends[2].session)
+	require.NotEqual(t, u.sends[1].cacheKey, u.sends[2].cacheKey)
+	t.Logf("EVALUATION_EVIDENCE affinity first=%s repeat=%s same_group_second_key=%s fresh_after_priority_change=%s second_key_wire_identity_isolated=true",
+		u.sends[0].account, u.sends[1].account, u.sends[2].account, u.sends[3].account)
+}
+
+func TestMyAPIEvaluationChatReplay(t *testing.T) {
+	for _, failure := range []string{"http_429", "http_503", "disconnect_before_headers", "disconnect_after_output"} {
+		t.Run(failure, func(t *testing.T) {
+			router, _, u, usage := newMyAPIEvaluationHandler(t)
+			u.failure = failure
+			reply := evalChat(router, evalFirst, "synthetic-replay", "")
+			require.NotEmpty(t, u.sends, reply.Body.String())
+			require.Equal(t, "A", u.sends[0].account)
+			require.LessOrEqual(t, len(u.sends), 2)
+			path := []string{"A"}
+			if len(u.sends) == 2 {
+				require.Equal(t, "B", u.sends[1].account)
+				path = append(path, "B")
+				evalChatUsage(t, reply, false)
+			}
+			if failure == "http_429" {
+				require.Len(t, u.sends, 2)
+			}
+			if failure == "disconnect_after_output" {
+				require.Contains(t, reply.Body.String(), "synthetic answer")
+				require.Len(t, u.sends, 1)
+			}
+			t.Logf("EVALUATION_EVIDENCE replay case=%s status=%d upstream=%s sends=%d usage_log_rows=%d", failure, reply.Code, strings.Join(path, "/"), len(u.sends), len(usage.snapshot()))
+		})
+	}
+}
