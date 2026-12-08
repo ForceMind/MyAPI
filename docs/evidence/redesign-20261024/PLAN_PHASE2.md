@@ -4,6 +4,8 @@
 
 ### MyAPI 应用内升级排空 · 2026-12-08
 
+应用内暂停提交 `26db5586` 的[完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48031904443)通过。[Full + SQLite API-only 原包验收](https://github.com/ForceMind/MyAPI/actions/runs/48032199403)通过。下一步用[已验证源绑定的 Full 原包](https://github.com/ForceMind/MyAPI/actions/runs/48032199403/artifacts/16153738720)，在 Actions 重演旧版正常退出和长流超时的首次切换门槛。
+
 维护者选择应用内暂停接单。此前独立门禁演练保留为历史证据，公网 Nginx 和 Cloudflare 路由未接入该门禁。新方案先在 `dev` 验证单进程 Full。首个支持版本的上线须按部署证据核验。
 
 使用已登录的 root 运维会话在同源下请求 `/api/operations/admission`。先 `GET` 读实例和代次，再 `POST` 传入 `action`、`instance` 和 `generation`。`pause` 另传 `wait_seconds`，允许 1 至 900 秒。暂停后除健康探针和这两个运维操作入口，其余新请求返回 HTTP `503`，已受理的请求继续处理。控制路径沿用现有运维会话、来源和限流保护。
