@@ -90,15 +90,25 @@ func (u *evalUpstream) Do(req *http.Request, _ string, accountID int64, _ int) (
 	}}
 	if label == "A" {
 		switch u.failure {
-		case "http_503", "http_429":
+		case "http_503":
 			reply.StatusCode = http.StatusServiceUnavailable
-			if u.failure == "http_429" {
-				reply.StatusCode = http.StatusTooManyRequests
-				reply.Header.Set("Retry-After", "60")
-			}
 			reply.Header.Set("Content-Type", "application/json")
 			reply.Body = io.NopCloser(strings.NewReader(`{"error":{"message":"synthetic request refused","type":"synthetic_error","code":"synthetic_error"}}`))
 			return reply, nil
+		case "quota_429":
+			reply.StatusCode = http.StatusTooManyRequests
+			reply.Header.Set("Content-Type", "application/json")
+			reply.Body = io.NopCloser(strings.NewReader(fmt.Sprintf(`{"error":{"message":"synthetic quota exhausted","type":"usage_limit_reached","resets_at":%d}}`, time.Now().Add(time.Hour).Unix())))
+			return reply, nil
+		case "transient_429":
+			// A single transient refusal exposes the same-account retry
+			// without waiting out the two-minute production retry window.
+			if len(u.sends) == 1 {
+				reply.StatusCode = http.StatusTooManyRequests
+				reply.Header.Set("Content-Type", "application/json")
+				reply.Body = io.NopCloser(strings.NewReader(`{"error":{"message":"synthetic transient refusal","type":"synthetic_error","code":"synthetic_error"}}`))
+				return reply, nil
+			}
 		case "disconnect_before_headers":
 			return nil, io.ErrUnexpectedEOF
 		case "disconnect_after_output":
@@ -282,28 +292,38 @@ func TestMyAPIEvaluationChatAffinity(t *testing.T) {
 }
 
 func TestMyAPIEvaluationChatReplay(t *testing.T) {
-	for _, failure := range []string{"http_429", "http_503", "disconnect_before_headers", "disconnect_after_output"} {
-		t.Run(failure, func(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		path []string
+	}{
+		{"transient_429", []string{"A", "A"}},
+		{"quota_429", []string{"A", "B"}},
+		{"http_503", []string{"A", "B"}},
+		{"disconnect_before_headers", []string{"A", "B"}},
+		{"disconnect_after_output", []string{"A"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			router, _, u, usage := newMyAPIEvaluationHandler(t)
-			u.failure = failure
+			u.failure = test.name
 			reply := evalChat(router, evalFirst, "synthetic-replay", "")
-			require.NotEmpty(t, u.sends, reply.Body.String())
-			require.Equal(t, "A", u.sends[0].account)
-			require.LessOrEqual(t, len(u.sends), 2)
-			path := []string{"A"}
-			if len(u.sends) == 2 {
-				require.Equal(t, "B", u.sends[1].account)
-				path = append(path, "B")
-				evalChatUsage(t, reply, false)
+			path := make([]string, 0, len(u.sends))
+			for _, send := range u.sends {
+				path = append(path, send.account)
 			}
-			if failure == "http_429" {
-				require.Len(t, u.sends, 2)
-			}
-			if failure == "disconnect_after_output" {
+			logs := usage.snapshot()
+			t.Logf("EVALUATION_EVIDENCE replay case=%s status=%d upstream=%s sends=%d usage_log_rows=%d", test.name, reply.Code, strings.Join(path, "/"), len(u.sends), len(logs))
+			require.Equal(t, test.path, path)
+			if test.name == "disconnect_after_output" {
 				require.Contains(t, reply.Body.String(), "synthetic answer")
-				require.Len(t, u.sends, 1)
+				return
 			}
-			t.Logf("EVALUATION_EVIDENCE replay case=%s status=%d upstream=%s sends=%d usage_log_rows=%d", failure, reply.Code, strings.Join(path, "/"), len(u.sends), len(usage.snapshot()))
+			evalChatUsage(t, reply, false)
+			require.Len(t, logs, 1)
+			expectedAccountID := int64(1)
+			if path[len(path)-1] == "B" {
+				expectedAccountID = 2
+			}
+			require.Equal(t, expectedAccountID, logs[0].AccountID)
 		})
 	}
 }

@@ -3,6 +3,7 @@ package router
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/ForceMind/MyAPI/common"
@@ -32,4 +33,22 @@ func TestSub2APIEvaluationChatDisconnectAfterOutput(t *testing.T) {
 	require.Equal(t, "A", sends[0].Account)
 	require.Contains(t, reply.Body.String(), "synthetic answer")
 	t.Logf("EVALUATION_EVIDENCE chat disconnect_after_output status=%d upstream=A sends=1 observed_text=true", reply.Code)
+}
+
+func TestSub2APIEvaluationChatToolStream(t *testing.T) {
+	fixture := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
+	toolEvents := "data: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_1\",\"name\":\"lookup\"}}\n\n" +
+		"data: {\"type\":\"response.function_call_arguments.delta\",\"output_index\":1,\"item_id\":\"fc_1\",\"delta\":\"{\\\"q\\\":\\\"x\\\"}\"}\n\n"
+	fixture.responseSSE = strings.Replace(fixture.responseSSE, "data: "+codexTwinOutputDelta+"\n\n",
+		"data: "+codexTwinOutputDelta+"\n\n"+toolEvents, 1)
+	codexTwinAddAccount(t, fixture, false)
+	_, reply, _ := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, false)
+	require.Equal(t, "0", codexTwinAssertSSE(t, reply))
+	previous := -1
+	for _, token := range []string{`"content":"synthetic answer"`, `"name":"lookup"`, `"arguments":"{\"q\":\"x\"}"`, `"finish_reason":"tool_calls"`, `"usage":{"prompt_tokens":20`, "data: [DONE]"} {
+		position := strings.Index(reply.Body.String(), token)
+		require.Greater(t, position, previous, "out-of-order event %s in %s", token, reply.Body.String())
+		previous = position
+	}
+	t.Log("EVALUATION_EVIDENCE chat tool_stream text_tool_arguments_finish_usage_done=true sends=1")
 }

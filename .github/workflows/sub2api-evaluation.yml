@@ -57,7 +57,9 @@ jobs:
             touch pinned/web/dist/index.html
           else
             test ! -e pinned/backend/internal/handler/zzz_sub2api_evaluation_test.go
+            test ! -e pinned/backend/internal/service/zzz_sub2api_evaluation_test.go
             cp harness/tools/sub2api-evaluation/sub2api_chat.go.txt pinned/backend/internal/handler/zzz_sub2api_evaluation_test.go
+            cp harness/tools/sub2api-evaluation/sub2api_weights.go.txt pinned/backend/internal/service/zzz_sub2api_evaluation_test.go
           fi
           git -c core.fileMode=false -C pinned diff --exit-code
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
