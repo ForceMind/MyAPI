@@ -1,0 +1,80 @@
+diff --git a/backend/internal/service/openai_gateway_chat_completions.go b/backend/internal/service/openai_gateway_chat_completions.go
+--- a/backend/internal/service/openai_gateway_chat_completions.go
++++ b/backend/internal/service/openai_gateway_chat_completions.go
+@@ -6,7 +6,9 @@
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
+-	"net/http"
++	"net"
++	"net/http"
++	"net/http/httptrace"
+ 	"regexp"
+ 	"strconv"
+ 	"strings"
+@@ -408,10 +410,32 @@
+ 	if account.ProxyID != nil && account.Proxy != nil {
+ 		proxyURL = account.Proxy.URL()
+ 	}
+-	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+-	if err != nil {
+-		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
+-	}
++	guardCodexReplay := account.IsOpenAIOAuth() && isCodexResponsesUpstreamRequest(upstreamReq)
++	var upstreamConnected atomic.Bool
++	if guardCodexReplay {
++		trace := &httptrace.ClientTrace{
++			GotConn: func(httptrace.GotConnInfo) { upstreamConnected.Store(true) },
++		}
++		upstreamReq = upstreamReq.WithContext(httptrace.WithClientTrace(upstreamReq.Context(), trace))
++	}
++	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
++	if err != nil {
++		forwardErr := s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
++		var failoverErr *UpstreamFailoverError
++		if guardCodexReplay && errors.As(forwardErr, &failoverErr) {
++			var dnsErr *net.DNSError
++			var dialErr *net.OpError
++			// No response headers is insufficient evidence that the request was
++			// never sent. Preserve failover when a typed pre-connect failure
++			// proves that this attempt could not have reached the upstream.
++			failedBeforeConnect := !upstreamConnected.Load() &&
++				(errors.As(err, &dnsErr) || errors.As(err, &dialErr) && dialErr.Op == "dial")
++			if !failedBeforeConnect {
++				stopCodexChatReplay(c, failoverErr, account.ID, 0)
++			}
++		}
++		return nil, forwardErr
++	}
+ 	defer func() {
+ 		cancelUpstream()
+ 		_ = resp.Body.Close()
+@@ -456,6 +480,10 @@
+ 			return s.forwardAsRawChatCompletionsWithStartTime(ctx, c, account, body, defaultMappedModel, startTime)
+ 		}
+ 		if foErr := s.failoverOpenAIUpstreamHTTPError(ctx, c, account, resp, respBody, upstreamMsg, upstreamModel); foErr != nil {
++			if guardCodexReplay && resp.StatusCode == http.StatusServiceUnavailable &&
++				!foErr.RequestScopedTransient && !foErr.IsCredentialFailure() {
++				stopCodexChatReplay(c, foErr, account.ID, resp.StatusCode)
++			}
+ 			return nil, foErr
+ 		}
+ 		return s.handleChatCompletionsErrorResponse(resp, c, account, billingModel)
+@@ -507,6 +535,17 @@
+ 	return result, handleErr
+ }
+ 
++// stopCodexChatReplay preserves the existing error response and stops both retry loops.
++func stopCodexChatReplay(c *gin.Context, failure *UpstreamFailoverError, accountID int64, status int) {
++	failure.NextAccountAction = NextAccountStop
++	failure.RetryableOnSameAccount = false
++	logger.L().Warn("openai chat_completions: retry stopped with unknown upstream outcome",
++		zap.String("request_id", c.Writer.Header().Get("X-Request-ID")),
++		zap.Int64("account_id", accountID),
++		zap.Int("upstream_status", status),
++	)
++}
++
+ var responsesInputStringValidationError = regexp.MustCompile(`^['"]loc['"]\s*:\s*\(\s*['"]body['"]\s*,\s*['"]input['"]\s*,\s*['"]str['"]\s*\)$`)
+ var responsesStringValidationMessage = regexp.MustCompile(`^['"]msg['"]\s*:\s*['"]Input should be a valid string['"]$`)
+ var responsesStringValidationType = regexp.MustCompile(`^['"]type['"]\s*:\s*['"]string_type['"]$`)

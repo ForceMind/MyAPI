@@ -25,6 +25,10 @@ jobs:
             repo: Wei-Shaw/sub2api
             sha: aa5d53fe81509314f371d53e3b3aa6495ac88b00
             module: pinned/backend
+          - gateway: sub2api-patched
+            repo: Wei-Shaw/sub2api
+            sha: aa5d53fe81509314f371d53e3b3aa6495ac88b00
+            module: pinned/backend
     env:
       GOWORK: 'off'
       GOMAXPROCS: '2'
@@ -62,6 +66,16 @@ jobs:
             cp harness/tools/sub2api-evaluation/sub2api_weights.go.txt pinned/backend/internal/service/zzz_sub2api_evaluation_test.go
           fi
           git -c core.fileMode=false -C pinned diff --exit-code
+      - name: Apply the candidate only in this runner checkout
+        if: matrix.gateway == 'sub2api-patched'
+        run: |
+          set -euo pipefail
+          candidate="$GITHUB_WORKSPACE/harness/tools/sub2api-evaluation/codex-chat-no-replay.patch"
+          sha256sum "$candidate" | tee -a evidence/sources.txt
+          git -c core.fileMode=false -C pinned apply --check "$candidate"
+          git -c core.fileMode=false -C pinned apply "$candidate"
+          git -c core.fileMode=false -C pinned diff --check
+          test "$(git -c core.fileMode=false -C pinned diff --name-only)" = backend/internal/service/openai_gateway_chat_completions.go
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: ${{ matrix.module }}/go.mod
@@ -75,7 +89,9 @@ jobs:
             -run '^(TestSub2APIEvaluation.*|TestCodexChat(TwoAccount.*|AccountAffinity.*)|TestOaiResponsesToChatStreamHandlerConvertsSSEOrderAndUsage|TestSelectChannelFromRoutingPolicy(AllZeroTierIsEven|UsesPriorityFallbackTiers)|TestDatabaseAndCacheRoutingUseSameZeroWeightContract)$' \
             | tee ../evidence/tests.jsonl
       - name: Run sub2api Chat handler and account scheduler contracts
-        if: matrix.gateway == 'sub2api'
+        if: matrix.gateway != 'myapi'
+        env:
+          EVAL_GATEWAY_VARIANT: ${{ matrix.gateway }}
         working-directory: pinned/backend
         run: |
           set -euo pipefail
