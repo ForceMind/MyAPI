@@ -29,6 +29,29 @@ jobs:
           umask 077
           [[ "$(git -c core.fileMode=false rev-parse HEAD)" == "$GITHUB_SHA" ]]
           python3 -u -B tools/operations/rehearse_chat_timing_full_cutover.py
+      - name: Package the exact ingress gate used in the rehearsal
+        run: |
+          set -euo pipefail
+          umask 077
+          source_commit=2f9b1a6a37aee821061ffa6d8cf183f30e892956
+          source_path=deploy/ingress-gate/main.go
+          source_blob=fb2acb518651aff00b5e589afc4bf7ef8102b736
+          [[ "$(git -c core.fileMode=false rev-parse "HEAD:$source_path")" == "$source_blob" ]]
+          [[ "$(uname -sm)" == "Linux x86_64" ]]
+          package="$RUNNER_TEMP/ingress-gate-package"
+          mkdir -m 700 "$package"
+          install -m 755 "$RUNNER_TEMP/chat-timing-cutover/myapi-ingress-gate" "$package/myapi-ingress-gate"
+          cd "$package"
+          sha256sum myapi-ingress-gate > SHA256SUMS
+          printf '%s\n' "source_commit=$source_commit" "source_blob=$source_blob" "workflow_commit=$GITHUB_SHA" "run_id=$GITHUB_RUN_ID" "run_attempt=$GITHUB_RUN_ATTEMPT" "platform=linux/amd64" > BUILD-INFO
+          cat BUILD-INFO SHA256SUMS
+      - name: Preserve the qualified Linux ingress gate
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: myapi-ingress-gate-linux-amd64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ingress-gate-package/
+          if-no-files-found: error
+          retention-days: 30
       - name: Preserve sanitized cutover report
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
