@@ -1,3 +1,10 @@
+sub2api-evaluation:.github/workflows/beta77-full-cutover.yml:155:        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+sub2api-evaluation:.github/workflows/beta78-full-cutover.yml:155:        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+sub2api-evaluation:.github/workflows/ci.yml:1644:        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+sub2api-evaluation:.github/workflows/docker-build.yml:268:        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+sub2api-evaluation:.github/workflows/docker-build.yml:346:        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+sub2api-evaluation:.github/workflows/docker-image-branch.yml:226:        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+sub2api-evaluation:.github/workflows/docker-smoke.yml:418:        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
 //go:build unit
 
 package handler
@@ -72,6 +79,8 @@ type evalSend struct {
 type evalUpstream struct {
 	t *testing.T
 	cachedDetail string
+	terminalUsage string
+	rootUsage string
 	failure string
 	tool bool
 	sends []evalSend
@@ -144,7 +153,15 @@ func (u *evalUpstream) Do(req *http.Request, _ string, accountID int64, _ int) (
 			`{"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_1","delta":"{\"q\":\"x\"}"}`)
 		output = `[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"q\":\"x\"}"}]`
 	}
-	events = append(events, fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_synthetic_eval","object":"response","status":"completed","model":%q,"output":%s,"usage":{"input_tokens":20,"output_tokens":3,"total_tokens":23%s}}}`, evalModel, output, u.cachedDetail))
+	usage := fmt.Sprintf(`{"input_tokens":20,"output_tokens":3,"total_tokens":23%s}`, u.cachedDetail)
+	if u.terminalUsage != "" {
+		usage = u.terminalUsage
+	}
+	rootUsage := ""
+	if u.rootUsage != "" {
+		rootUsage = `,"usage":` + u.rootUsage
+	}
+	events = append(events, fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_synthetic_eval","object":"response","status":"completed","model":%q,"output":%s,"usage":%s}%s}`, evalModel, output, usage, rootUsage))
 	reply.Body = io.NopCloser(strings.NewReader("data: "+strings.Join(events, "\n\ndata: ")+"\n\ndata: [DONE]\n\n"))
 	return reply, nil
 }
@@ -158,6 +175,11 @@ type evalReadFailure struct{}
 func (evalReadFailure) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 
 func newMyAPIEvaluationHandler(t *testing.T) (*gin.Engine, *grokCredentialHandlerRepo, *evalUpstream, *compositePoolUsageLogRepo) {
+	t.Helper()
+	return newEvaluationHandlerWithBilling(t, nil)
+}
+
+func newEvaluationHandlerWithBilling(t *testing.T, repository service.UsageBillingRepository) (*gin.Engine, *grokCredentialHandlerRepo, *evalUpstream, *compositePoolUsageLogRepo) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	group := &service.Group{ID: 902, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true}
@@ -177,10 +199,19 @@ func newMyAPIEvaluationHandler(t *testing.T) (*gin.Engine, *grokCredentialHandle
 	usage := &compositePoolUsageLogRepo{}
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Gateway.MaxAccountSwitches = 1
-	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+	gate := cfg
+	if repository != nil {
+		cfg.Default.RateMultiplier = 1
+		group.RateMultiplier = 1
+		cfg.SimpleModeKeyRateLimitEnabled = true
+		// Leave admission on the synthetic fixture without a rate-limit cache.
+		// The recording service below submits the actual Key-window billing command.
+		gate = &config.Config{RunMode: config.RunModeSimple}
+	}
+	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, gate, nil)
 	t.Cleanup(billing.Stop)
 	sticky := &evalStickyCache{bindings: make(map[evalBinding]int64)}
-	gateway := service.NewOpenAIGatewayService(repo, usage, nil, nil, nil, nil, sticky, cfg, nil, nil,
+	gateway := service.NewOpenAIGatewayService(repo, usage, repository, nil, nil, nil, sticky, cfg, nil, nil,
 		service.NewBillingService(cfg, nil), nil, billing, upstream, service.NewDeferredService(nil, nil, 0),
 		nil, nil, nil, nil, nil, nil, nil)
 	slots := &concurrencyCacheMock{
@@ -197,6 +228,9 @@ func newMyAPIEvaluationHandler(t *testing.T) (*gin.Engine, *grokCredentialHandle
 		}
 		user := &service.User{ID: 903, Status: service.StatusActive, Concurrency: 2, Balance: 100}
 		key := &service.APIKey{ID: keyID, GroupID: &group.ID, Status: service.StatusActive, UserID: user.ID, User: user, Group: group}
+		if repository != nil {
+			key.RateLimit5h = 100
+		}
 		c.Set(string(middleware.ContextKeyAPIKey), key)
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: user.ID, Concurrency: 2})
 		c.Next()
@@ -206,7 +240,11 @@ func newMyAPIEvaluationHandler(t *testing.T) (*gin.Engine, *grokCredentialHandle
 }
 
 func evalChat(router *gin.Engine, messages, session, key string) *httptest.ResponseRecorder {
-	body := fmt.Sprintf(`{"model":%q,"messages":%s,"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],"stream":true,"stream_options":{"include_usage":true}}`, evalModel, messages)
+	return evalChatWithMode(router, messages, session, key, true)
+}
+
+func evalChatWithMode(router *gin.Engine, messages, session, key string, stream bool) *httptest.ResponseRecorder {
+	body := fmt.Sprintf(`{"model":%q,"messages":%s,"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],"stream":%t,"stream_options":{"include_usage":true}}`, evalModel, messages, stream)
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("session_id", session)

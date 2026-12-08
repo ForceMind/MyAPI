@@ -91,3 +91,16 @@ sub2api 轻量模式每例各一条用量日志，日志行数无法确认上游
 [MyAPI 日志](https://github.com/ForceMind/MyAPI/actions/runs/48020592906/job/147320414110) · [原版 sub2api 日志](https://github.com/ForceMind/MyAPI/actions/runs/48020592906/job/147320413520) · [候选日志](https://github.com/ForceMind/MyAPI/actions/runs/48020592906/job/147320413960) · [候选合成报告](https://github.com/ForceMind/MyAPI/actions/runs/48020592906/artifacts/16148384820)
 
 隔离验收只证明网关层的派发和本地日志行为。真实 DSH 客户端、下层代理或传输的实际重试、供应商执行及扣费、数据库迁移和现网部署需要各自的验收。批准的隔离测试计划到此结束。
+
+
+## 缓存四态候选
+
+批准范围是在两个固定源码 SHA 的 Actions 对照中，附加 Codex OAuth Chat 回包的四态修正。候选在 runner 临时检出先应用防重放补丁，再应用 `codex-chat-cache-four-states.patch`。补丁保留原有用量对象和数值，记录权威输入明细的显式 null 或 0，并只在 Codex OAuth 桥接输出时应用。
+
+| 步骤 | 验收条件及状态 |
+| --- | --- |
+| 核对来源和回包边界 | 已定位 Responses 解码、SSE/JSON 投影和独立的计费用量链。 |
+| 最小候选与合成探针 | 已准备两种回包的四态、别名、顶层与内层冲突、损坏输入及其他明细。内存假仓储捕获交给 Key 窗口计费的真实命令。 |
+| 实测与交付 | 等三组网关测试和逐帧差分。只允许目标字段及其所需父对象发生预期变化，确认计费命令与派发条件后登记结果。 |
+
+接手从本分支的 `Fixed SHA gateway comparison` 工作流进入。补丁仅在 Actions 临时检出生效。

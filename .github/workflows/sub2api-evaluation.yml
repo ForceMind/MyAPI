@@ -64,18 +64,24 @@ jobs:
             test ! -e pinned/backend/internal/service/zzz_sub2api_evaluation_test.go
             cp harness/tools/sub2api-evaluation/sub2api_chat.go.txt pinned/backend/internal/handler/zzz_sub2api_evaluation_test.go
             cp harness/tools/sub2api-evaluation/sub2api_weights.go.txt pinned/backend/internal/service/zzz_sub2api_evaluation_test.go
+            target=pinned/backend/internal/handler/zzz_sub2api_cache_wire_test.go
+            test ! -e "$target"
+            cp harness/tools/sub2api-evaluation/sub2api_cache_wire.go.txt "$target"
           fi
           git -c core.fileMode=false -C pinned diff --exit-code
       - name: Apply the candidate only in this runner checkout
         if: matrix.gateway == 'sub2api-patched'
         run: |
           set -euo pipefail
-          candidate="$GITHUB_WORKSPACE/harness/tools/sub2api-evaluation/codex-chat-no-replay.patch"
-          sha256sum "$candidate" | tee -a evidence/sources.txt
-          git -c core.fileMode=false -C pinned apply --check "$candidate"
-          git -c core.fileMode=false -C pinned apply "$candidate"
+          for name in codex-chat-no-replay codex-chat-cache-four-states; do
+            candidate="$GITHUB_WORKSPACE/harness/tools/sub2api-evaluation/$name.patch"
+            sha256sum "$candidate" | tee -a evidence/sources.txt
+            git -c core.fileMode=false -C pinned apply --check "$candidate"
+            git -c core.fileMode=false -C pinned apply "$candidate"
+          done
           git -c core.fileMode=false -C pinned diff --check
-          test "$(git -c core.fileMode=false -C pinned diff --name-only)" = backend/internal/service/openai_gateway_chat_completions.go
+          expected="$(printf '%s\n' backend/internal/pkg/apicompat/responses_to_chatcompletions.go backend/internal/pkg/apicompat/types.go backend/internal/service/openai_gateway_chat_completions.go)"
+          [[ "$(git -c core.fileMode=false -C pinned diff --name-only)" == "$expected" ]]
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: ${{ matrix.module }}/go.mod
@@ -92,6 +98,7 @@ jobs:
         if: matrix.gateway != 'myapi'
         env:
           EVAL_GATEWAY_VARIANT: ${{ matrix.gateway }}
+          EVAL_CACHE_REPORT: ${{ github.workspace }}/evidence/cache-wire.json
         working-directory: pinned/backend
         run: |
           set -euo pipefail
@@ -152,3 +159,25 @@ jobs:
           name: ${{ matrix.gateway }}-synthetic-evidence
           path: evidence/
           retention-days: 7
+
+  cache-wire-comparison:
+    name: Compare Chat wire and billing parameters
+    needs: compare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: sub2api*-synthetic-evidence
+          path: results
+      - name: Assert only the permitted cache field changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/sub2api-evaluation/compare_cache_wire.py \
+            results/sub2api-synthetic-evidence/cache-wire.json \
+            results/sub2api-patched-synthetic-evidence/cache-wire.json \
+            | tee -a "$GITHUB_STEP_SUMMARY"

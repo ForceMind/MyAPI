@@ -1,0 +1,132 @@
+//go:build unit
+
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/stretchr/testify/require"
+)
+
+type cacheWireBillingRepo struct {
+	service.UsageBillingRepository
+	commands []service.UsageBillingCommand
+}
+
+func (repo *cacheWireBillingRepo) Apply(_ context.Context, cmd *service.UsageBillingCommand) (*service.UsageBillingApplyResult, error) {
+	command := *cmd
+	// The request id and its fingerprint may differ across runners.
+	command.RequestID = ""
+	command.RequestFingerprint = ""
+	repo.commands = append(repo.commands, command)
+	return &service.UsageBillingApplyResult{Applied: false}, nil
+}
+
+type cacheWireObservation struct {
+	Case        string                        `json:"case"`
+	Mode        string                        `json:"mode"`
+	Status      int                           `json:"status"`
+	ContentType string                        `json:"content_type"`
+	Upstream    []string                      `json:"upstream"`
+	Wire        []any                         `json:"wire"`
+	Billing     []service.UsageBillingCommand `json:"billing"`
+}
+
+func recordCacheWire(t *testing.T, reply *httptest.ResponseRecorder) []any {
+	t.Helper()
+	content := reply.Body.String()
+	normalize := func(payload string) map[string]any {
+		var parsed map[string]any
+		require.NoError(t, json.Unmarshal([]byte(payload), &parsed))
+		delete(parsed, "id")
+		delete(parsed, "created")
+		return parsed
+	}
+	if !strings.Contains(reply.Header().Get("Content-Type"), "text/event-stream") {
+		return []any{normalize(content)}
+	}
+	var frames []any
+	for _, line := range strings.Split(content, "\n") {
+		payload, isData := strings.CutPrefix(line, "data: ")
+		if isData && payload != "[DONE]" {
+			frames = append(frames, normalize(payload))
+		} else {
+			frames = append(frames, line)
+		}
+	}
+	return frames
+}
+
+func TestMyAPIEvaluationCacheWireAndBilling(t *testing.T) {
+	const counts = `"input_tokens":20,"output_tokens":3,"total_tokens":23`
+	const normalUsage = `{`+counts+`}`
+	const positiveUsage = `{`+counts+`,"input_tokens_details":{"cached_tokens":8}}`
+	cases := []struct {
+		name          string
+		terminalUsage string
+		rootUsage     string
+		cacheRead     int
+		cacheWrite    int
+		malformed     bool
+	}{
+		{name: "missing", terminalUsage: normalUsage},
+		{name: "null", terminalUsage: `{`+counts+`,"input_tokens_details":{"cached_tokens":null}}`},
+		{name: "zero", terminalUsage: `{`+counts+`,"input_tokens_details":{"cached_tokens":0}}`},
+		{name: "positive", terminalUsage: positiveUsage, cacheRead: 8},
+		{name: "zero_with_other_details", terminalUsage: `{`+counts+`,"input_tokens_details":{"cached_tokens":0,"audio_tokens":1,"cache_write_tokens":2}}`, cacheWrite: 2},
+		{name: "alias_null", terminalUsage: `{"prompt_tokens":20,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":null}}`},
+		{name: "canonical_over_alias", terminalUsage: `{`+counts+`,"input_tokens_details":{},"prompt_tokens_details":{"cached_tokens":8}}`},
+		{name: "nested_over_root", terminalUsage: `{`+counts+`,"input_tokens_details":{"cached_tokens":0}}`, rootUsage: positiveUsage},
+		{name: "root_only", terminalUsage: "null", rootUsage: `{`+counts+`,"input_tokens_details":{"cached_tokens":0}}`},
+		{name: "malformed", terminalUsage: `{`+counts+`,"input_tokens_details":{"cached_tokens":"bad"}}`, malformed: true},
+	}
+	var evidence []cacheWireObservation
+	for _, mode := range []string{"sse", "json"} {
+		for _, test := range cases {
+			t.Run(mode+"/"+test.name, func(t *testing.T) {
+				repository := &cacheWireBillingRepo{}
+				router, _, upstream, logs := newEvaluationHandlerWithBilling(t, repository)
+				upstream.terminalUsage = test.terminalUsage
+				upstream.rootUsage = test.rootUsage
+				reply := evalChatWithMode(router, evalFirst, "synthetic-cache-wire", "", mode == "sse")
+				row := cacheWireObservation{
+					Case: test.name, Mode: mode, Status: reply.Code,
+					ContentType: reply.Header().Get("Content-Type"),
+					Wire: recordCacheWire(t, reply), Billing: repository.commands,
+				}
+				for _, send := range upstream.sends {
+					row.Upstream = append(row.Upstream, send.account)
+				}
+				if !test.malformed {
+					require.Equal(t, http.StatusOK, reply.Code, reply.Body.String())
+					require.Equal(t, []string{"A"}, row.Upstream)
+					if mode == "sse" {
+						evalChatUsage(t, reply, false)
+					}
+					require.Len(t, logs.snapshot(), 1)
+					require.Len(t, repository.commands, 1)
+					cmd := repository.commands[0]
+					require.Equal(t, 20-test.cacheRead-test.cacheWrite, cmd.InputTokens)
+					require.Equal(t, 3, cmd.OutputTokens)
+					require.Equal(t, test.cacheRead, cmd.CacheReadTokens)
+					require.Equal(t, test.cacheWrite, cmd.CacheCreationTokens)
+					require.Positive(t, cmd.APIKeyRateLimitCost)
+					require.Zero(t, cmd.BalanceCost)
+				}
+				evidence = append(evidence, row)
+			})
+		}
+	}
+	if path := os.Getenv("EVAL_CACHE_REPORT"); path != "" {
+		data, err := json.MarshalIndent(evidence, "", "  ")
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(path, data, 0600))
+	}
+}
