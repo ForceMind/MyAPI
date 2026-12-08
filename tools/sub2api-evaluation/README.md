@@ -106,3 +106,5 @@ sub2api 轻量模式每例各一条用量日志，日志行数无法确认上游
 接手从本分支的 `Fixed SHA gateway comparison` 工作流进入。补丁仅在 Actions 临时检出生效。
 
 首轮 [Actions 48038495023](https://github.com/ForceMind/MyAPI/actions/runs/48038495023) 中，MyAPI 通过。两组 sub2api 在编译夹具时失败，原因是夹具首部误带入前序工作流扫描的输出。已删除误入行，保留候选产品补丁及现有测试断言。
+
+[Actions 48040646501](https://github.com/ForceMind/MyAPI/actions/runs/48040646501) 的三个网关作业通过，差分在第一组结算命令发现两台 runner 生成不同的本地请求 ID。复验让两端收到同一个合成请求 ID，并把完整请求关联字段留在结算命令比较中。两份产品补丁和差分断言均沿用。

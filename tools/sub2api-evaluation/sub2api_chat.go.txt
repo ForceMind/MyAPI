@@ -233,15 +233,16 @@ func newEvaluationHandlerWithBilling(t *testing.T, repository service.UsageBilli
 }
 
 func evalChat(router *gin.Engine, messages, session, key string) *httptest.ResponseRecorder {
-	return evalChatWithMode(router, messages, session, key, true)
+	return evalChatWithMode(router, messages, session, key, true, "")
 }
 
-func evalChatWithMode(router *gin.Engine, messages, session, key string, stream bool) *httptest.ResponseRecorder {
+func evalChatWithMode(router *gin.Engine, messages, session, key string, stream bool, requestID string) *httptest.ResponseRecorder {
 	body := fmt.Sprintf(`{"model":%q,"messages":%s,"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],"stream":%t,"stream_options":{"include_usage":true}}`, evalModel, messages, stream)
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("session_id", session)
 	req.Header.Set("X-Eval-Key", key)
+	req.Header.Set("X-Request-ID", requestID)
 	reply := httptest.NewRecorder()
 	router.ServeHTTP(reply, req)
 	return reply

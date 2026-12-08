@@ -21,11 +21,7 @@ type cacheWireBillingRepo struct {
 }
 
 func (repo *cacheWireBillingRepo) Apply(_ context.Context, cmd *service.UsageBillingCommand) (*service.UsageBillingApplyResult, error) {
-	command := *cmd
-	// The request id and its fingerprint may differ across runners.
-	command.RequestID = ""
-	command.RequestFingerprint = ""
-	repo.commands = append(repo.commands, command)
+	repo.commands = append(repo.commands, *cmd)
 	return &service.UsageBillingApplyResult{Applied: false}, nil
 }
 
@@ -95,7 +91,8 @@ func TestMyAPIEvaluationCacheWireAndBilling(t *testing.T) {
 				router, _, upstream, logs := newEvaluationHandlerWithBilling(t, repository)
 				upstream.terminalUsage = test.terminalUsage
 				upstream.rootUsage = test.rootUsage
-				reply := evalChatWithMode(router, evalFirst, "synthetic-cache-wire", "", mode == "sse")
+				requestID := "synthetic-cache-" + mode + "-" + test.name
+				reply := evalChatWithMode(router, evalFirst, "synthetic-cache-wire", "", mode == "sse", requestID)
 				row := cacheWireObservation{
 					Case: test.name, Mode: mode, Status: reply.Code,
 					ContentType: reply.Header().Get("Content-Type"),
@@ -117,6 +114,7 @@ func TestMyAPIEvaluationCacheWireAndBilling(t *testing.T) {
 					require.Equal(t, 3, cmd.OutputTokens)
 					require.Equal(t, test.cacheRead, cmd.CacheReadTokens)
 					require.Equal(t, test.cacheWrite, cmd.CacheCreationTokens)
+					require.Equal(t, "local:"+requestID, cmd.RequestPayloadHash)
 					require.Positive(t, cmd.APIKeyRateLimitCost)
 					require.Zero(t, cmd.BalanceCost)
 				}
