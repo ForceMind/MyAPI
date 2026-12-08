@@ -8,12 +8,15 @@ import (
 
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/middleware"
+	"github.com/ForceMind/MyAPI/service"
 
 	"github.com/gin-gonic/gin"
 )
 
 func SetRouter(router *gin.Engine, assets WebAssets) {
-	SetApiRouter(router)
+	admission := service.NewMaintenanceAdmission()
+	router.Use(admitDuringMaintenance(admission))
+	setAPIRouter(router, admission)
 	SetDashboardRouter(router)
 	SetRelayRouter(router)
 	SetTaskOperationRouter(router)

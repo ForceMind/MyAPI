@@ -2,6 +2,9 @@ playground.image_provider_unsupported: "本版本不支援透過此提供方路�
 playground.file_provider_unsupported: "內嵌 PDF 需要相容 OpenAI 檔案輸入的路由；目前提供方路由暫不支援"
 usage_dispatch.pending: "此請求不能再次傳送，請先核對其用量結算狀態。"
 # Chinese (Traditional) translations
+maintenance.paused: "MyAPI 維護期間暫停接收新請求"
+maintenance.billing_pending: "仍有帳務待處理"
+maintenance.admission_conflict: "接單狀態已變更或仍有請求在執行，請核對目前狀態後繼續"
 codex_credential.subject_unknown: "無法確認此憑證對應的帳號，請核對帳號或重新授權；上游重新整理可能已替換其 refresh token。"
 codex_credential.subject_mismatch: "此憑證屬於其他帳號，請建立獨立目標渠道並使用帳號遷移流程。"
 codex_credential.safe_update_required: "請透過 Codex 重新授權或已驗證的本機匯入替換憑證，一般渠道編輯不能替換帳號。"

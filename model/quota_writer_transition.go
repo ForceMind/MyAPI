@@ -486,6 +486,14 @@ func (r *QuotaWriterDrainReport) refresh(db *gorm.DB) error {
 	return nil
 }
 
+// ReadQuotaWriterDrainReport checks the existing quota queues without
+// dispatching work or switching the active writer.
+func ReadQuotaWriterDrainReport(db *gorm.DB) (QuotaWriterDrainReport, error) {
+	var report QuotaWriterDrainReport
+	err := report.refresh(db)
+	return report, err
+}
+
 // DriveQuotaWriterDrains synchronously drives the existing drain workers to
 // zero within a bounded number of rounds: each round runs the existing batch
 // update flush (which persists and applies balance drain generations) and one

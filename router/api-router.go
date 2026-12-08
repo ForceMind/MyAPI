@@ -5,6 +5,7 @@ import (
 
 	"github.com/ForceMind/MyAPI/controller"
 	"github.com/ForceMind/MyAPI/middleware"
+	"github.com/ForceMind/MyAPI/service"
 
 	// Import oauth package to register providers via init()
 	_ "github.com/ForceMind/MyAPI/oauth"
@@ -14,6 +15,10 @@ import (
 )
 
 func SetApiRouter(router *gin.Engine) {
+	setAPIRouter(router, nil)
+}
+
+func setAPIRouter(router *gin.Engine, admission *service.MaintenanceAdmission) {
 	apiRouter := router.Group("/api")
 	apiRouter.Use(func(c *gin.Context) {
 		// A global rate-limit rejection happens before the rotation route chain.
@@ -36,7 +41,7 @@ func SetApiRouter(router *gin.Engine) {
 	apiRouter.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	apiRouter.Use(middleware.GlobalAPIRateLimit())
 	registerManagementKeyRoutes(apiRouter)
-	registerOperationsRoutes(apiRouter)
+	registerOperationsRoutes(apiRouter, admission)
 	anonymousRequestBodyLimit := middleware.AnonymousRequestBodyLimit()
 	{
 		apiRouter.GET("/setup", controller.GetSetup)

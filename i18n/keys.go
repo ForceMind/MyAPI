@@ -1,5 +1,11 @@
 package i18n
 
+const (
+	MsgMaintenancePaused            = "maintenance.paused"
+	MsgMaintenanceBillingPending    = "maintenance.billing_pending"
+	MsgMaintenanceAdmissionConflict = "maintenance.admission_conflict"
+)
+
 const MsgPlaygroundImageProviderUnsupported = "playground.image_provider_unsupported"
 
 const MsgRequestInputLimitExceeded = "request_input_limit.exceeded"
