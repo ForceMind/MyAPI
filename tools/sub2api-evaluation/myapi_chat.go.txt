@@ -52,3 +52,46 @@ func TestSub2APIEvaluationChatToolStream(t *testing.T) {
 	}
 	t.Log("EVALUATION_EVIDENCE chat tool_stream text_tool_arguments_finish_usage_done=true sends=1")
 }
+
+
+func TestSub2APIEvaluationChatDisconnectBeforeOutput(t *testing.T) {
+	const created = `{"type":"response.created","response":{"id":"resp_eval_interrupted","model":"gpt-6.1-sol"}}`
+	for _, scenario := range []struct {
+		name  string
+		event string
+	}{
+		{name: "disconnect_after_headers"},
+		{name: "disconnect_after_created", event: created},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			fixture := newCodexSessionHeadersFixture(t, codexTwinModel, false, false, "", func(f *codexSessionHeadersFixture) {
+				f.observedBodies = make(chan []byte, 4)
+				f.responseSSE = codexTwinSuccessStream(codexTwinModel, codexTwinCachedDetails)
+				f.handleUpstream = func(w http.ResponseWriter, r *http.Request) bool {
+					if r.Header.Get("ChatGPT-Account-Id") != codexTwinAccountA {
+						return false
+					}
+					w.Header().Set("Content-Type", "text/event-stream")
+					// Closing before the declared body length causes unexpected EOF.
+					w.Header().Set("Content-Length", "4096")
+					w.WriteHeader(http.StatusOK)
+					if scenario.event != "" {
+						fmt.Fprintf(w, "data: %s\n\n", scenario.event)
+					}
+					w.(http.Flusher).Flush()
+					return true
+				}
+			})
+			codexTwinAddAccount(t, fixture, false)
+			common.RetryTimes = 1
+			reply := fixture.request(t, "/v1/chat/completions", codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), false)
+			sends := fixture.calls.Load()
+			t.Logf("EVALUATION_EVIDENCE chat case=%s status=%d sends=%d observed_text=%t", scenario.name, reply.Code, sends, strings.Contains(reply.Body.String(), "synthetic answer"))
+			require.EqualValues(t, 1, sends)
+			require.Zero(t, fixture.external.Load())
+			require.Len(t, fixture.observed, 1)
+			require.Equal(t, codexTwinAccountA, (<-fixture.observed).Get("ChatGPT-Account-Id"))
+			require.NotContains(t, reply.Body.String(), "synthetic answer")
+		})
+	}
+}

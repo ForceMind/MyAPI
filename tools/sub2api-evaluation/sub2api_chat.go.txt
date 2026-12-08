@@ -111,6 +111,13 @@ func (u *evalUpstream) Do(req *http.Request, _ string, accountID int64, _ int) (
 			}
 		case "disconnect_before_headers":
 			return nil, io.ErrUnexpectedEOF
+		case "disconnect_after_headers":
+			reply.Body = io.NopCloser(evalReadFailure{})
+			return reply, nil
+		case "disconnect_after_created":
+			const created = `{"type":"response.created","response":{"id":"resp_eval_interrupted","model":"gpt-6.1-sol"}}`
+			reply.Body = io.NopCloser(io.MultiReader(strings.NewReader("data: "+created+"\n\n"), evalReadFailure{}))
+			return reply, nil
 		case "disconnect_after_output":
 			reply.Body = io.NopCloser(io.MultiReader(strings.NewReader("data: "+evalText+"\n\n"), evalReadFailure{}))
 			return reply, nil
@@ -300,6 +307,8 @@ func TestMyAPIEvaluationChatReplay(t *testing.T) {
 		{"quota_429", []string{"A", "B"}},
 		{"http_503", []string{"A", "B"}},
 		{"disconnect_before_headers", []string{"A", "B"}},
+		{"disconnect_after_headers", []string{"A"}},
+		{"disconnect_after_created", []string{"A"}},
 		{"disconnect_after_output", []string{"A"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -313,6 +322,10 @@ func TestMyAPIEvaluationChatReplay(t *testing.T) {
 			logs := usage.snapshot()
 			t.Logf("EVALUATION_EVIDENCE replay case=%s status=%d upstream=%s sends=%d usage_log_rows=%d", test.name, reply.Code, strings.Join(path, "/"), len(u.sends), len(logs))
 			require.Equal(t, test.path, path)
+			if test.name == "disconnect_after_headers" || test.name == "disconnect_after_created" {
+				require.NotContains(t, reply.Body.String(), "synthetic answer")
+				return
+			}
 			if test.name == "disconnect_after_output" {
 				require.Contains(t, reply.Body.String(), "synthetic answer")
 				return

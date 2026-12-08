@@ -37,3 +37,8 @@ MyAPI 执行已有的真实路由、两账号 SQLite 假上游、用量和亲和
 [MyAPI 日志](https://github.com/ForceMind/MyAPI/actions/runs/47987730185/job/147212167459) · [sub2api 日志](https://github.com/ForceMind/MyAPI/actions/runs/47987730185/job/147212167749)
 
 工作流成功表示观测完成和测试断言通过。直接替换的剩余差距为缓存四态、同组 Key 的会话亲和隔离、渠道配额分流语义、503 与响应头前断连时的派发策略。sub2api 测试从合成认证上下文进入真实 Chat handler，使用测试缓存和轻量模式用量日志，真实 Key 鉴权、真实 DSH 应用、账务迁移和供应商调用属于后续独立验收。原 `dev` 回读为 `67ca558027aff5d03eabc6fcb4652dac983ea740`，索引摘要与建工作树前一致。
+
+
+## 断连补测
+
+沿用相同的固定源码和评估分支，再补 HTTP 200 响应头已收到、尚无文本时的两个边界：未收到任何 SSE 事件，以及只收到 `response.created`。两假上游配置中 B 能正常成功，A 在两种指定位置提前关闭响应。验收读取实际派发次数和顺序、客户端是否收到文本及 HTTP 状态。待 Actions 复验。
