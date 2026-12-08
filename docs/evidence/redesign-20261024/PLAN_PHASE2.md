@@ -2,6 +2,12 @@
 
 ## 当前执行方案
 
+### 双入口升级前排空 · 2026-12-07
+
+本批交付独立的[本地准入服务和操作说明](../../../deploy/ingress-gate/README.md)。直连域名的 Nginx 与 Tunnel 通往 MyAPI 的入口共用一个实例。按请求关闭准入后，已接收的流继续运行。超时恢复同一旧服务。覆盖范围以[原包切换演练](https://github.com/ForceMind/MyAPI/actions/workflows/chat-timing-full-cutover.yml)对应提交为准。演练使用真实 Nginx、本地模拟的 Tunnel 源站连接、假上游和 SQLite。
+
+生产接线须单独确认。接入前须核实所有通向 MyAPI 的规则和本地调用方，处置旧入口既有连接，并取得独立的后台账务收尾证据。任一条件未知时保持旧服务运行。
+
 2026-12-04 更新。生产基线为 beta.78 Full + SQLite。双语入口、核心流程的非浏览器检查，以及 beta.78 的 Full、Lite、两平台 Desktop 原生后端资格均已验收。原定八批沿用已有非浏览器证据。最新候选见[三版本非浏览器验收](TASKS.md#beta78-三版本非浏览器验收)，线上事实见[现网基线](handoff/README.md#现网基线)。
 
 ### Codex Chat 会话修复

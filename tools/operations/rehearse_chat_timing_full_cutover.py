@@ -7,12 +7,15 @@ import os
 from pathlib import Path
 import secrets
 import select
+import shutil
 import socket
 import sqlite3
 import subprocess
 import sys
 import threading
 import time
+
+from ingress_gate_fixture import TunnelOrigin, start_ingress
 
 from rehearse_beta69_sqlite_cutover import (
     Bundle, OPTIONS, check_database, check_runtime_options, check_wal_backup,
@@ -91,79 +94,7 @@ def rehearse(root, old_id, new_id):
 
 
 
-class FixtureIngress(http.server.ThreadingHTTPServer):
-    """Request-level admission and ownership for the isolated rehearsal."""
-
-    def __init__(self):
-        self.drained = threading.Condition()
-        self.accepting = True
-        self.active = 0
-        super().__init__(("127.0.0.1", 0), FixtureIngressHandler)
-
-    def set_admission(self, accepting):
-        with self.drained:
-            self.accepting = accepting
-            return self.active
-
-    def wait_until_drained(self, seconds):
-        with self.drained:
-            return self.drained.wait_for(lambda: self.active == 0, timeout=seconds)
-
-
-class FixtureIngressHandler(http.server.BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-
-    def log_message(self, *_args):
-        pass
-
-    def do_GET(self):
-        self.forward()
-
-    def do_POST(self):
-        self.forward()
-
-    def forward(self):
-        with self.server.drained:
-            admitted = self.server.accepting
-            if admitted:
-                self.server.active += 1
-        if not admitted:
-            self.send_response(503)
-            self.send_header("Retry-After", "1")
-            self.send_header("Content-Length", "0")
-            self.send_header("Connection", "close")
-            self.end_headers()
-            return
-
-        backend = http.client.HTTPConnection("127.0.0.1", 3000, timeout=140)
-        try:
-            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-            headers = {key: self.headers[key] for key in ("Authorization", "Content-Type") if key in self.headers}
-            backend.request(self.command, self.path, body, headers)
-            with backend.getresponse() as response:
-                self.send_response(response.status)
-                for key in ("Content-Type", "X-Oneapi-Request-Id"):
-                    if key in response.headers:
-                        self.send_header(key, response.headers[key])
-                if self.command == "GET":
-                    payload = response.read()
-                    self.send_header("Content-Length", str(len(payload)))
-                    self.end_headers()
-                    self.wfile.write(payload)
-                else:
-                    self.send_header("Connection", "close")
-                    self.end_headers()
-                    for line in response:
-                        self.wfile.write(line)
-                        self.wfile.flush()
-        finally:
-            backend.close()
-            with self.server.drained:
-                self.server.active -= 1
-                self.server.drained.notify_all()
-
-
-def isolated_stream(mode="after_signal"):
+def isolated_stream(mode, gate_binary):
     assert {name for _, name in socket.if_nameindex()} == {"lo"}, "Fixture requires an isolated loopback"
     release = threading.Event()
     calls = []
@@ -204,18 +135,17 @@ def isolated_stream(mode="after_signal"):
         stack.callback(upstream.shutdown)
         port = 3000
         if mode == "before_signal":
-            ingress = stack.enter_context(FixtureIngress())
-            threading.Thread(target=ingress.serve_forever, daemon=True).start()
-            stack.callback(ingress.shutdown)
-            port = ingress.server_port
-            probe = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-            stack.callback(probe.close)
-            probe.request("GET", "/api/status")
-            with probe.getresponse() as health:
-                assert health.status == 200 and json.loads(health.read())["success"] is True
-            assert ingress.wait_until_drained(8)
-            keep_alive = probe.sock
-            assert keep_alive is not None
+            ingress = stack.enter_context(start_ingress(gate_binary))
+            port = ingress.port
+            probes = [http.client.HTTPConnection("127.0.0.1", port, timeout=10), TunnelOrigin(ingress.tunnel)]
+            for probe in probes:
+                stack.callback(probe.close)
+                probe.request("GET", "/api/status")
+                with probe.getresponse() as health:
+                    assert health.status == 200 and json.loads(health.read())["success"] is True
+            ingress.wait_idle()
+            keep_alive = probes[0].sock
+            assert keep_alive is not None and probes[1].sock is None
         client = http.client.HTTPConnection("127.0.0.1", port, timeout=140)
         payload = json.dumps({
             "model": STREAM_MODEL, "messages": [{"role": "user", "content": "fixture input"}],
@@ -234,20 +164,23 @@ def isolated_stream(mode="after_signal"):
                 if mode == "before_signal":
                     assert sys.stdin.readline().strip() == "close_gate"
                     assert ingress.set_admission(False) == 1
-                    probe.request("POST", "/v1/chat/completions", payload, headers)
-                    assert probe.sock is keep_alive, "Pre-drain probe must reuse an established connection"
-                    with probe.getresponse() as rejected:
-                        assert rejected.status == 503 and rejected.headers["Retry-After"] == "1"
-                        rejected.read()
+                    for probe in probes:
+                        probe.request("POST", "/v1/chat/completions", payload, headers)
+                        if probe is probes[0]:
+                            assert probe.sock is keep_alive, "Direct request must reuse its ingress connection"
+                        with probe.getresponse() as rejected:
+                            assert rejected.status == 503 and rejected.headers["Retry-After"] == "1"
+                            rejected.read()
                     assert len(calls) == 1
                     print(json.dumps({"event": "gate_closed"}), flush=True)
                     action = sys.stdin.readline().strip()
                     if action == "expire":
-                        assert not ingress.wait_until_drained(1)
+                        ingress.wait_closed(1, expected=2)
                         assert ingress.set_admission(True) == 1
-                        probe.request("GET", "/api/status")
-                        with probe.getresponse() as health:
-                            assert health.status == 200 and json.loads(health.read())["success"] is True
+                        for probe in probes:
+                            probe.request("GET", "/api/status")
+                            with probe.getresponse() as health:
+                                assert health.status == 200 and json.loads(health.read())["success"] is True
                         print(json.dumps({"event": "admission_restored"}), flush=True)
                         action = sys.stdin.readline().strip()
                 else:
@@ -277,7 +210,10 @@ def isolated_stream(mode="after_signal"):
                 except (http.client.IncompleteRead, ConnectionResetError):
                     pass
                 if mode == "before_signal":
-                    assert ingress.wait_until_drained(8)
+                    if ingress.snapshot["accepting"]:
+                        ingress.wait_idle()
+                    else:
+                        ingress.wait_closed(8)
                 print(json.dumps({"event": "stream_closed", "done": done, "clean_eof": closed_cleanly,
                                   "upstream_calls": len(calls)}), flush=True)
         finally:
@@ -315,6 +251,7 @@ def start_worker(instance, mode):
         "sudo", "-n", "nsenter", "--target", str(pid), "--net",
         "--setuid", str(os.getuid()), "--setgid", str(os.getgid()), "--",
         sys.executable, "-u", "-B", str(Path(__file__).resolve()), "--stream-worker", mode,
+        str(Path(os.environ["RUNNER_TEMP"]) / "chat-timing-cutover" / "myapi-ingress-gate"),
     ]
     return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
@@ -517,6 +454,11 @@ def main():
     for bundle in (BASELINE, TIMING):
         download_bundle(root, bundle, bundle.source, ".github/workflows/docker-smoke.yml", "workflow_dispatch")
     os.environ.pop("GH_TOKEN", None)
+    if not shutil.which("nginx"):
+        subprocess.run(["sudo", "-n", "apt-get", "update", "-qq"], check=True)
+        subprocess.run(["sudo", "-n", "apt-get", "install", "-y", "--no-install-recommends", "nginx"], check=True)
+    subprocess.run(["go", "build", "-trimpath", "-o", str(root / "myapi-ingress-gate"), "./deploy/ingress-gate"],
+                   env=dict(os.environ, GO111MODULE="off", GOWORK="off", GOTOOLCHAIN="local"), check=True)
     old, new = (verify_image(root, bundle) for bundle in (BASELINE, TIMING))
     old_id, new_id = (image["archive_oci_manifest_and_loaded_image_id"] for image in (old, new))
     assert old_id == BASELINE_OCI and new_id != old_id
@@ -527,14 +469,16 @@ def main():
               "active_stream_timed_out": rehearse_active_stream(root / "timed-out", old_id, new_id, True),
               "pre_drain_completed": rehearse_active_stream(root / "drained", old_id, new_id, False, True),
               "pre_drain_aborted": rehearse_active_stream(root / "aborted", old_id, new_id, True, True)}
+    report["ingress_paths_exercised"] = ["local nginx", "local HTTP origin leg of Tunnel"]
+    report["public_dns_tls_or_cloudflare_tested"] = False
     rendered = json.dumps(report, indent=2) + "\n"
     print(rendered)
     (root / "report.json").write_text(rendered, encoding="utf-8")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--stream-worker":
+    if len(sys.argv) == 4 and sys.argv[1] == "--stream-worker":
         assert sys.argv[2] in {"before_signal", "after_signal", "candidate"}
-        isolated_stream(sys.argv[2])
+        isolated_stream(sys.argv[2], sys.argv[3])
     else:
         main()
