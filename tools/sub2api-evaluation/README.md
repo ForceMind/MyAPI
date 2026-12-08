@@ -41,4 +41,18 @@ MyAPI 执行已有的真实路由、两账号 SQLite 假上游、用量和亲和
 
 ## 断连补测
 
-沿用相同的固定源码和评估分支，再补 HTTP 200 响应头已收到、尚无文本时的两个边界：未收到任何 SSE 事件，以及只收到 `response.created`。两假上游配置中 B 能正常成功，A 在两种指定位置提前关闭响应。验收读取实际派发次数和顺序、客户端是否收到文本及 HTTP 状态。待 Actions 复验。
+沿用相同的固定源码和评估分支，再补 HTTP 200 响应头已收到、尚无文本时的两个边界：未收到任何 SSE 事件，以及只收到 `response.created`。两假上游配置中 B 能正常成功，A 在两种指定位置提前关闭响应。验收读取实际派发次数和顺序、客户端是否收到文本及 HTTP 状态。
+
+
+[补测 Actions 48015608549](https://github.com/ForceMind/MyAPI/actions/runs/48015608549) 两个作业均成功，测试提交 `53ca813f1b0c72b672f93447125383c6a29cf160`。已回读原固定 SHA 及两个用例的实际日志。
+
+| 假上游 A 的中断位置 | MyAPI | sub2api |
+| --- | --- | --- |
+| HTTP 200 响应头后、首个 SSE 事件前 | 只发送 A，客户端 HTTP 200，无模型文本 | 只发送 A，客户端 HTTP 502，无模型文本 |
+| 仅收到 `response.created` 后 | 只发送 A，客户端 HTTP 200，无模型文本 | 只发送 A，客户端 HTTP 200，无模型文本 |
+
+sub2api 轻量模式每例各一条用量日志，日志行数无法确认上游实际执行或扣费。两种新增场景在现有代码下无需调整账号重试。既有普通 503 和响应头前传输异常仍会换到 B。
+
+配置核对中，`max_account_switches: 0` 会回落到 handler 默认上限，正数只限制换号次数。关闭 transport cooldown 只改变账号冷却，传输错误仍返回 failover 错误。候选补丁宜限定在 Codex OAuth 的 Chat→Responses，遇到普通 503 或无法确认请求未发送的响应头前传输错误时，阻止同账号和跨账号再次派发，保留真实失败及结果未知的证据。补丁需另获批准。验收用同一组假上游回归明确拒绝与瞬时 429、响应头后断连和正常 SSE。没有上线或迁移演练。
+
+[MyAPI 补测日志](https://github.com/ForceMind/MyAPI/actions/runs/48015608549/job/147303817165) · [sub2api 补测日志](https://github.com/ForceMind/MyAPI/actions/runs/48015608549/job/147303817786)
