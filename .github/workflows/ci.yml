@@ -184,7 +184,7 @@ jobs:
     # f83f027d CI39738004066 reached the final 180s race command at 29m49s;
     # the job was cancelled just after its 30m limit, before completion.
     # Keep every individual test deadline and bound the entire serial suite.
-    timeout-minutes: 35
+    timeout-minutes: 50
     env:
       GOWORK: 'off'
       GOMAXPROCS: '1'
