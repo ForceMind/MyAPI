@@ -198,13 +198,7 @@ func TestFullContentLoggerCapturesOriginalJimengRequestBeforeConversion(t *testi
 			return
 		}
 		writer := value.(*fullContentFileWriter)
-		writer.mu.Lock()
-		if writer.file != nil {
-			_ = writer.file.Close()
-			writer.file = nil
-			writer.size = 0
-		}
-		writer.mu.Unlock()
+		writer.closeMatchingFileLocked("")
 		fullContentLogWriters.Delete(writer)
 	})
 
