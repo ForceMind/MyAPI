@@ -129,3 +129,5 @@ MyAPI 的拟议内网接口为 `GET /api/internal/codex-sync/channels/{channel_i
 [配对日志](https://github.com/ForceMind/MyAPI/actions/runs/48231377935/job/148055803980) · [MyAPI 导出修正提交](https://github.com/ForceMind/MyAPI/commit/ded92f26eac683d6364feb609f034073e9639e91)
 
 首轮失败来自测试目录权限。复验用私有测试目录，产品的父目录校验沿用原实现。本轮没有运行真实账户或真实供应商，也没有部署。实际目标服务的 Redis、调度和隧道仍需独立验收。
+
+同一导出提交的 [MyAPI 全量 CI 48231124535](https://github.com/ForceMind/MyAPI/actions/runs/48231124535) 已结束。后端作业到达 35 分钟时限，在原有竞态检查步骤被取消。全量 CI 尚无完整通过证据，导出和消费者的定向联调结果见上。
