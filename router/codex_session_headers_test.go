@@ -231,7 +231,20 @@ type codexSessionHeadersFixture struct {
 
 func newCodexSessionHeadersFixture(t *testing.T, modelName string, channelPass, globalPass bool, headerConfig string, configure ...func(*codexSessionHeadersFixture)) *codexSessionHeadersFixture {
 	t.Helper()
-	return newCodexSessionHeadersFixtureWithDB(t, setupRelayRouterTestDB, modelName, channelPass, globalPass, headerConfig, configure...)
+	setupDB := func(t *testing.T) {
+		t.Helper()
+		setupRelayRouterTestDB(t)
+		require.NoError(t, model.DB.AutoMigrate(
+			&model.UpstreamAcceptanceRun{}, &model.RelayAccountHold{}, &model.ChannelQuotaSnapshot{}, &model.Option{},
+			&model.SubscriptionPlan{}, &model.UserSubscription{}, &model.SubscriptionPreConsumeRecord{},
+			&model.UserQuotaMutationReceipt{}, &model.AccountQuotaMutationReceipt{}, &model.AccountQuotaReservationHead{},
+			&model.AccountQuotaTerminalRecoveryObligation{}, &model.AccountQuotaRefundFact{},
+			&model.AccountQuotaSettlementIntent{}, &model.AccountQuotaSettlementFact{}, &model.LegacyUsageReservation{},
+			&model.SystemTask{}, &model.SystemTaskLock{}, &model.QuotaWriterEpoch{}, &model.QuotaProjectionObligation{},
+			&model.QuotaBalanceBatchDrain{}, &model.QuotaBalanceBatchSubject{}, &model.QuotaWorkCursor{},
+		))
+	}
+	return newCodexSessionHeadersFixtureWithDB(t, setupDB, modelName, channelPass, globalPass, headerConfig, configure...)
 }
 
 func newCodexSessionHeadersFixtureWithDB(t *testing.T, setupDB func(*testing.T), modelName string, channelPass, globalPass bool, headerConfig string, configure ...func(*codexSessionHeadersFixture)) *codexSessionHeadersFixture {
@@ -241,15 +254,6 @@ func newCodexSessionHeadersFixtureWithDB(t *testing.T, setupDB func(*testing.T),
 	setupDB(t)
 	require.NoError(t, i18n.Init())
 	db := model.DB
-	require.NoError(t, db.AutoMigrate(
-		&model.UpstreamAcceptanceRun{}, &model.RelayAccountHold{}, &model.ChannelQuotaSnapshot{}, &model.Option{},
-		&model.SubscriptionPlan{}, &model.UserSubscription{}, &model.SubscriptionPreConsumeRecord{},
-		&model.UserQuotaMutationReceipt{}, &model.AccountQuotaMutationReceipt{}, &model.AccountQuotaReservationHead{},
-		&model.AccountQuotaTerminalRecoveryObligation{}, &model.AccountQuotaRefundFact{},
-		&model.AccountQuotaSettlementIntent{}, &model.AccountQuotaSettlementFact{}, &model.LegacyUsageReservation{},
-		&model.SystemTask{}, &model.SystemTaskLock{}, &model.QuotaWriterEpoch{}, &model.QuotaProjectionObligation{},
-		&model.QuotaBalanceBatchDrain{}, &model.QuotaBalanceBatchSubject{}, &model.QuotaWorkCursor{},
-	))
 	require.NoError(t, model.EnsureQuotaWriterEpochStateWithDB(db))
 	oldMemory, oldBatch, oldLog, oldRetries := common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled, common.RetryTimes
 	oldCooldown, oldTimeout, oldTLS := common.RelayFailureCooldownSeconds, common.RelayFailoverTimeoutSeconds, common.TLSInsecureSkipVerify
