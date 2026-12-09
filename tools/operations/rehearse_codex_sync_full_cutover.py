@@ -49,7 +49,7 @@ def rehearse_bridge_isolation(root, old_image, new_image):
         prefix = ("sudo", "-n", "ip", "netns", "exec", namespace) if forwarded else ()
         return run(
             *prefix, "curl", "--noproxy", "*", "--fail", "--max-time", "4",
-            "--silent", f"http://{address}:3000/api/status", check=False,
+            "--silent", "--show-error", f"http://{address}:3000/api/status", check=False,
         )
 
     def counter(chain):
@@ -92,11 +92,6 @@ add rule inet {table} host_output oifname "{bridge}" tcp dport 3000 counter reje
 add rule inet {table} forwarded oifname "{bridge}" tcp dport 3000 counter reject with tcp reset
 '''
     with ExitStack() as cleanup:
-        docker(
-            "network", "create", "--subnet", "198.18.41.0/24",
-            "--opt", f"com.docker.network.bridge.name={bridge}", network,
-        )
-        cleanup.callback(docker, "network", "rm", network)
         run("sudo", "-n", "ip", "netns", "add", namespace)
         cleanup.callback(run, "sudo", "-n", "ip", "netns", "delete", namespace, check=False)
         run("sudo", "-n", "ip", "link", "add", host_link, "type", "veth", "peer", "name", peer_link)
@@ -110,6 +105,14 @@ add rule inet {table} forwarded oifname "{bridge}" tcp dport 3000 counter reject
         run(*client, "ip", "link", "set", peer_link, "up")
         run(*client, "ip", "route", "add", "default", "via", "198.18.42.1")
         assert run("sysctl", "-n", "net.ipv4.ip_forward").stdout.strip() == "1"
+        # Allow the one synthetic routed source to reach the published port before
+        # testing our guard, instead of relying on Docker's own default drop.
+        docker(
+            "network", "create", "--subnet", "198.18.41.0/24",
+            "--opt", f"com.docker.network.bridge.name={bridge}",
+            "--opt", f"com.docker.network.bridge.trusted_host_interfaces={host_link}", network,
+        )
+        cleanup.callback(docker, "network", "rm", network)
 
         old_ip, new_ip = "198.18.41.10", "198.18.41.11"
         old = create(old_image, old_ip, "unless-stopped")
@@ -117,6 +120,8 @@ add rule inet {table} forwarded oifname "{bridge}" tcp dport 3000 counter reject
         cutover.start_and_read_status(old, VERSION)
         confirm_only_target_on_bridge(old)
         assert all(probe(target).returncode == 0 for target in (host_origin, old_ip))
+        before_guard = probe(old_ip, forwarded=True)
+        assert before_guard.returncode == 0, f"Routed fixture is unreachable before isolation: {before_guard.stderr}"
 
         run("sudo", "-n", "nft", "-c", "-f", "-", input_text=rules)
         run("sudo", "-n", "nft", "-f", "-", input_text=rules)
@@ -139,6 +144,8 @@ add rule inet {table} forwarded oifname "{bridge}" tcp dport 3000 counter reject
 
         run("sudo", "-n", "nft", "delete", "table", "inet", table)
         assert all(probe(target).returncode == 0 for target in (host_origin, new_ip))
+        after_guard = probe(new_ip, forwarded=True)
+        assert after_guard.returncode == 0, f"Routed fixture is unreachable after removal: {after_guard.stderr}"
         docker("update", "--restart", "unless-stopped", candidate)
         restored = inspect(candidate)
         assert restored["HostConfig"]["RestartPolicy"]["Name"] == "unless-stopped"
