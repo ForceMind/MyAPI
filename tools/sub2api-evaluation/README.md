@@ -107,3 +107,15 @@ MyAPI 的拟议内网接口为 `GET /api/internal/codex-sync/channels/{channel_i
 [脚本测试日志](https://github.com/ForceMind/MyAPI/actions/runs/48227183027/job/148041705062) · [原版受限账号测试](https://github.com/ForceMind/MyAPI/actions/runs/48227183027/job/148041705431)
 
 接手从脚本的 `--config` 和 `--state` 参数开始。MyAPI 聊天已提出内网 Unix socket 的导出方案，接口仍待其授权实现。当前通过合成接口和原版单测，实际 MyAPI 导出、部署中的 Redis 与真实上游尚无联调证据。原 `dev` 和索引已核对。
+
+## MyAPI 导出联调
+
+已批准在 GitHub Actions 联调 MyAPI 的真实 Unix socket 导出和现有同步脚本。使用合成 MyAPI 渠道、假的上游和假的 sub2api 管理接口。服务器、真实渠道、供应商请求和迁移另行授权。
+
+| 步骤 | 验收条件及状态 |
+| --- | --- |
+| MyAPI 导出实现 | 已由负责 MyAPI 的聊天接手。等待可检出的提交、生产导出路由测试入口和 Actions 证据。 |
+| 消费者联调驱动 | 已准备 `probe_codex_sync_export.py`。启动实际导出监听后，脚本检查无效管理凭据被拒绝，再对同一渠道做创建、轮换和停用三轮验证。 |
+| 合成验收 | 将回填确切提交、运行、账号 ID 持续性及验收范围。 |
+
+驱动由 MyAPI 的 Go 夹具在 Actions 中启动，参数为 `--source-socket` 与 `--channel-id`。父夹具通过环境变量 `MYAPI_CODEX_SYNC_TOKEN` 传入合成管理 Key。首次同步返回 `created` 后，Go 夹具更新同一渠道的合成令牌并发送一行 `rotate`。驱动返回 `rotated` 后，Go 夹具禁用同一渠道并发送 `disable`。驱动输出 `disabled` 且退出码为零才通过。夹具应沿用生产监听、鉴权和序列化，并通过其合成数据库更新渠道以便每次读请求走实际导出路径。
