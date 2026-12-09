@@ -81,7 +81,10 @@ func newCodexSyncFixture(t *testing.T) *codexSyncFixture {
 		Name: "synthetic-sync", Scopes: []string{CodexSyncScope}, ChannelIDs: []int{f.channel.Id},
 	})
 	require.NoError(t, err)
-	f.socket = filepath.Join(t.TempDir(), "export.sock")
+	socketDir, err := os.MkdirTemp("", "myapi-sync-")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, os.RemoveAll(socketDir)) })
+	f.socket = filepath.Join(socketDir, "export.sock")
 	t.Setenv(CodexSyncSocketEnv, f.socket)
 	server, err := listenCodexSync(f.socket, func(message string) {
 		f.auditMu.Lock()
