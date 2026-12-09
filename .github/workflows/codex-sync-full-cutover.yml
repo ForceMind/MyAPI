@@ -25,9 +25,15 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          if ! command -v nginx >/dev/null; then
+          packages=()
+          for package in nginx nftables; do
+            executable="$package"
+            if [[ "$package" == 'nftables' ]]; then executable=nft; fi
+            command -v "$executable" >/dev/null || packages+=("$package")
+          done
+          if (( ${#packages[@]} )); then
             sudo -n apt-get update -qq
-            sudo -n apt-get install -y --no-install-recommends nginx
+            sudo -n apt-get install -y --no-install-recommends "${packages[@]}"
           fi
           fixture_dir="$RUNNER_TEMP/chat-timing-cutover"
           mkdir -m 700 "$fixture_dir"
