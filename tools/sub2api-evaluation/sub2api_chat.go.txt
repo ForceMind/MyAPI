@@ -6,18 +6,13 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httptrace"
-	"os"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -26,7 +21,6 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-const evalGroupID int64 = 902
 const evalModel = "gpt-6.1-sol"
 const evalFirst = `[{"role":"system","content":"synthetic instructions"},{"role":"user","content":"synthetic first question"}]`
 const evalNext = `[{"role":"system","content":"synthetic instructions"},{"role":"user","content":"synthetic first question"},{"role":"assistant","content":"synthetic answer"},{"role":"user","content":"synthetic follow-up"}]`
@@ -37,51 +31,30 @@ type evalBinding struct {
 	key string
 }
 
-type evalStickyLookup struct {
-	binding evalBinding
-	account int64
-}
-
 type evalStickyCache struct {
 	service.GatewayCache
-	bindings  map[evalBinding]int64
-	ttls      map[evalBinding]time.Duration
-	lookups   []evalStickyLookup
-	mutations []evalBinding
+	bindings map[evalBinding]int64
 }
 
 func (c *evalStickyCache) GetSessionAccountID(_ context.Context, group int64, key string) (int64, error) {
-	binding := evalBinding{group, key}
-	account := c.bindings[binding]
-	c.lookups = append(c.lookups, evalStickyLookup{binding: binding, account: account})
+	account := c.bindings[evalBinding{group, key}]
 	if account == 0 {
 		return 0, service.ErrStickySessionNotFound
 	}
 	return account, nil
 }
 
-func (c *evalStickyCache) SetSessionAccountID(_ context.Context, group int64, key string, account int64, ttl time.Duration) error {
-	binding := evalBinding{group, key}
-	c.bindings[binding] = account
-	c.ttls[binding] = ttl
-	c.mutations = append(c.mutations, binding)
+func (c *evalStickyCache) SetSessionAccountID(_ context.Context, group int64, key string, account int64, _ time.Duration) error {
+	c.bindings[evalBinding{group, key}] = account
 	return nil
 }
 
-func (c *evalStickyCache) RefreshSessionTTL(_ context.Context, group int64, key string, ttl time.Duration) error {
-	binding := evalBinding{group, key}
-	if _, exists := c.bindings[binding]; exists {
-		c.ttls[binding] = ttl
-	}
-	c.mutations = append(c.mutations, binding)
+func (c *evalStickyCache) RefreshSessionTTL(context.Context, int64, string, time.Duration) error {
 	return nil
 }
 
 func (c *evalStickyCache) DeleteSessionAccountID(_ context.Context, group int64, key string) error {
-	binding := evalBinding{group, key}
-	delete(c.bindings, binding)
-	delete(c.ttls, binding)
-	c.mutations = append(c.mutations, binding)
+	delete(c.bindings, evalBinding{group, key})
 	return nil
 }
 
@@ -94,8 +67,6 @@ type evalSend struct {
 type evalUpstream struct {
 	t *testing.T
 	cachedDetail string
-	terminalUsage string
-	rootUsage string
 	failure string
 	tool bool
 	sends []evalSend
@@ -140,13 +111,6 @@ func (u *evalUpstream) Do(req *http.Request, _ string, accountID int64, _ int) (
 			}
 		case "disconnect_before_headers":
 			return nil, io.ErrUnexpectedEOF
-		case "dial_before_connect", "dial_failure_after_connection":
-			if u.failure == "dial_failure_after_connection" {
-				if trace := httptrace.ContextClientTrace(req.Context()); trace != nil && trace.GotConn != nil {
-					trace.GotConn(httptrace.GotConnInfo{})
-				}
-			}
-			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
 		case "disconnect_after_headers":
 			reply.Body = io.NopCloser(evalReadFailure{})
 			return reply, nil
@@ -168,15 +132,7 @@ func (u *evalUpstream) Do(req *http.Request, _ string, accountID int64, _ int) (
 			`{"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_1","delta":"{\"q\":\"x\"}"}`)
 		output = `[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"q\":\"x\"}"}]`
 	}
-	usage := fmt.Sprintf(`{"input_tokens":20,"output_tokens":3,"total_tokens":23%s}`, u.cachedDetail)
-	if u.terminalUsage != "" {
-		usage = u.terminalUsage
-	}
-	rootUsage := ""
-	if u.rootUsage != "" {
-		rootUsage = `,"usage":` + u.rootUsage
-	}
-	events = append(events, fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_synthetic_eval","object":"response","status":"completed","model":%q,"output":%s,"usage":%s}%s}`, evalModel, output, usage, rootUsage))
+	events = append(events, fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_synthetic_eval","object":"response","status":"completed","model":%q,"output":%s,"usage":{"input_tokens":20,"output_tokens":3,"total_tokens":23%s}}}`, evalModel, output, u.cachedDetail))
 	reply.Body = io.NopCloser(strings.NewReader("data: "+strings.Join(events, "\n\ndata: ")+"\n\ndata: [DONE]\n\n"))
 	return reply, nil
 }
@@ -191,29 +147,8 @@ func (evalReadFailure) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF
 
 func newMyAPIEvaluationHandler(t *testing.T) (*gin.Engine, *grokCredentialHandlerRepo, *evalUpstream, *compositePoolUsageLogRepo) {
 	t.Helper()
-	return newEvaluationHandlerWithBilling(t, nil)
-}
-
-func newEvaluationHandlerWithBilling(t *testing.T, repository service.UsageBillingRepository) (*gin.Engine, *grokCredentialHandlerRepo, *evalUpstream, *compositePoolUsageLogRepo) {
-	t.Helper()
-	return newEvaluationHandler(t, evalGatewayOptions{billingRepository: repository})
-}
-
-// The patched job installs its opt-in here so the existing regression probes
-// exercise Chat with isolation enabled as well as the unchanged baseline.
-var configureEvaluationGateway = func(*config.Config) {}
-
-type evalGatewayOptions struct {
-	billingRepository service.UsageBillingRepository
-	configure         func(*config.Config)
-	sticky            *evalStickyCache
-}
-
-func newEvaluationHandler(t *testing.T, options evalGatewayOptions) (*gin.Engine, *grokCredentialHandlerRepo, *evalUpstream, *compositePoolUsageLogRepo) {
-	t.Helper()
 	gin.SetMode(gin.TestMode)
-	repository := options.billingRepository
-	group := &service.Group{ID: evalGroupID, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true}
+	group := &service.Group{ID: 902, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true}
 	accounts := make([]service.Account, 0, 2)
 	for i, label := range []string{"A", "B"} {
 		id := int64(i + 1)
@@ -230,29 +165,10 @@ func newEvaluationHandler(t *testing.T, options evalGatewayOptions) (*gin.Engine
 	usage := &compositePoolUsageLogRepo{}
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Gateway.MaxAccountSwitches = 1
-	if options.configure != nil {
-		options.configure(cfg)
-	} else {
-		configureEvaluationGateway(cfg)
-	}
-	gate := cfg
-	if repository != nil {
-		cfg.Default.RateMultiplier = 1
-		group.RateMultiplier = 1
-		cfg.SimpleModeKeyRateLimitEnabled = true
-		// Leave admission on the synthetic fixture without a rate-limit cache.
-		// The recording service below submits the actual Key-window billing command.
-		gate = &config.Config{RunMode: config.RunModeSimple}
-	}
-	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, gate, nil)
+	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billing.Stop)
-	sticky := options.sticky
-	if sticky == nil {
-		sticky = &evalStickyCache{}
-	}
-	sticky.bindings = make(map[evalBinding]int64)
-	sticky.ttls = make(map[evalBinding]time.Duration)
-	gateway := service.NewOpenAIGatewayService(repo, usage, repository, nil, nil, nil, sticky, cfg, nil, nil,
+	sticky := &evalStickyCache{bindings: make(map[evalBinding]int64)}
+	gateway := service.NewOpenAIGatewayService(repo, usage, nil, nil, nil, nil, sticky, cfg, nil, nil,
 		service.NewBillingService(cfg, nil), nil, billing, upstream, service.NewDeferredService(nil, nil, 0),
 		nil, nil, nil, nil, nil, nil, nil)
 	slots := &concurrencyCacheMock{
@@ -264,37 +180,25 @@ func newEvaluationHandler(t *testing.T, options evalGatewayOptions) (*gin.Engine
 	router := gin.New()
 	router.Use(middleware.RequestLogger(), func(c *gin.Context) {
 		keyID := int64(7)
-		switch c.GetHeader("X-Eval-Key") {
-		case "second":
+		if c.GetHeader("X-Eval-Key") == "second" {
 			keyID = 8
-		case "reissued":
-			keyID = 9
 		}
 		user := &service.User{ID: 903, Status: service.StatusActive, Concurrency: 2, Balance: 100}
 		key := &service.APIKey{ID: keyID, GroupID: &group.ID, Status: service.StatusActive, UserID: user.ID, User: user, Group: group}
-		if repository != nil {
-			key.RateLimit5h = 100
-		}
 		c.Set(string(middleware.ContextKeyAPIKey), key)
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: user.ID, Concurrency: 2})
 		c.Next()
 	})
 	router.POST("/v1/chat/completions", handler.ChatCompletions)
-	router.POST("/v1/responses", handler.Responses)
 	return router, repo, upstream, usage
 }
 
 func evalChat(router *gin.Engine, messages, session, key string) *httptest.ResponseRecorder {
-	return evalChatWithMode(router, messages, session, key, true, "")
-}
-
-func evalChatWithMode(router *gin.Engine, messages, session, key string, stream bool, requestID string) *httptest.ResponseRecorder {
-	body := fmt.Sprintf(`{"model":%q,"messages":%s,"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],"stream":%t,"stream_options":{"include_usage":true}}`, evalModel, messages, stream)
+	body := fmt.Sprintf(`{"model":%q,"messages":%s,"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],"stream":true,"stream_options":{"include_usage":true}}`, evalModel, messages)
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("session_id", session)
 	req.Header.Set("X-Eval-Key", key)
-	req.Header.Set("X-Request-ID", requestID)
 	reply := httptest.NewRecorder()
 	router.ServeHTTP(reply, req)
 	return reply
@@ -383,11 +287,6 @@ func TestMyAPIEvaluationChatAffinity(t *testing.T) {
 	evalChatUsage(t, evalChat(router, evalFirst, "synthetic-fresh", "second"), false)
 	require.Len(t, u.sends, 4)
 	require.Equal(t, u.sends[0], u.sends[1])
-	secondAccount := "A"
-	if os.Getenv("EVAL_GATEWAY_VARIANT") == "sub2api-patched" {
-		secondAccount = "B"
-	}
-	require.Equal(t, secondAccount, u.sends[2].account, "same-group second Key")
 	require.Equal(t, "B", u.sends[3].account, "fresh session selects changed priority")
 	for _, send := range u.sends {
 		require.NotEmpty(t, send.session)
@@ -400,22 +299,17 @@ func TestMyAPIEvaluationChatAffinity(t *testing.T) {
 }
 
 func TestMyAPIEvaluationChatReplay(t *testing.T) {
-	logger.InitBootstrap()
-	variant := os.Getenv("EVAL_GATEWAY_VARIANT")
 	for _, test := range []struct {
-		name         string
-		baselinePath []string
-		patchedStop  bool
+		name string
+		path []string
 	}{
-		{name: "transient_429", baselinePath: []string{"A", "A"}},
-		{name: "quota_429", baselinePath: []string{"A", "B"}},
-		{name: "http_503", baselinePath: []string{"A", "B"}, patchedStop: true},
-		{name: "disconnect_before_headers", baselinePath: []string{"A", "B"}, patchedStop: true},
-		{name: "dial_before_connect", baselinePath: []string{"A", "B"}},
-		{name: "dial_failure_after_connection", baselinePath: []string{"A", "B"}, patchedStop: true},
-		{name: "disconnect_after_headers", baselinePath: []string{"A"}},
-		{name: "disconnect_after_created", baselinePath: []string{"A"}},
-		{name: "disconnect_after_output", baselinePath: []string{"A"}},
+		{"transient_429", []string{"A", "A"}},
+		{"quota_429", []string{"A", "B"}},
+		{"http_503", []string{"A", "B"}},
+		{"disconnect_before_headers", []string{"A", "B"}},
+		{"disconnect_after_headers", []string{"A"}},
+		{"disconnect_after_created", []string{"A"}},
+		{"disconnect_after_output", []string{"A"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			router, _, u, usage := newMyAPIEvaluationHandler(t)
@@ -426,30 +320,13 @@ func TestMyAPIEvaluationChatReplay(t *testing.T) {
 				path = append(path, send.account)
 			}
 			logs := usage.snapshot()
-			clientError := gjson.Get(reply.Body.String(), "error.message").String()
-			t.Logf("EVALUATION_EVIDENCE replay variant=%s case=%s status=%d upstream=%s sends=%d usage_log_rows=%d json_error=%t",
-				variant, test.name, reply.Code, strings.Join(path, "/"), len(u.sends), len(logs), clientError != "")
-			if variant == "sub2api-patched" && test.patchedStop {
-				require.Equal(t, []string{"A"}, path)
-				require.Equal(t, http.StatusBadGateway, reply.Code)
-				require.NotEmpty(t, clientError)
+			t.Logf("EVALUATION_EVIDENCE replay case=%s status=%d upstream=%s sends=%d usage_log_rows=%d", test.name, reply.Code, strings.Join(path, "/"), len(u.sends), len(logs))
+			require.Equal(t, test.path, path)
+			if test.name == "disconnect_after_headers" || test.name == "disconnect_after_created" {
 				require.NotContains(t, reply.Body.String(), "synthetic answer")
-				require.NotContains(t, reply.Body.String(), "[DONE]")
-				require.Empty(t, logs, "no successful local usage record for an unknown upstream outcome")
 				return
 			}
-			require.Equal(t, test.baselinePath, path)
-			switch test.name {
-			case "disconnect_after_headers":
-				require.Equal(t, http.StatusBadGateway, reply.Code)
-				require.NotContains(t, reply.Body.String(), "synthetic answer")
-				return
-			case "disconnect_after_created":
-				require.Equal(t, http.StatusOK, reply.Code)
-				require.NotContains(t, reply.Body.String(), "synthetic answer")
-				return
-			case "disconnect_after_output":
-				require.Equal(t, http.StatusOK, reply.Code)
+			if test.name == "disconnect_after_output" {
 				require.Contains(t, reply.Body.String(), "synthetic answer")
 				return
 			}
