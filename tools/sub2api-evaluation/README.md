@@ -140,7 +140,7 @@ MyAPI 的拟议内网接口为 `GET /api/internal/codex-sync/channels/{channel_i
 | --- | --- |
 | 目标端测试入口 | 复用原版受限账号路由、实际账号仓储、Redis 调度和令牌缓存。目标端由夹具注入合成受限 principal。 |
 | 三阶段联调 | 固定 SHA 的实际 MyAPI socket 经 Python 脚本接目标端。预热旧令牌及会话，验证轮换清缓存并取到新令牌，禁用后用同一会话无法选中。首轮 [Actions 48237907015](https://github.com/ForceMind/MyAPI/actions/runs/48237907015) 在注入夹具缺少 testing 导入处停止，原版代码和 Redis 尚未进入联调。 |
-| 全量 CI | 已确认获准把 MyAPI 后端作业的总上限由 35 分钟调整为 50 分钟。等待 MyAPI 聊天的提交及运行结果。 |
+| 全量 CI | 已确认获准把 MyAPI 后端作业的总上限由 35 分钟调整为 50 分钟。修正后的全量 CI 已通过，12 个作业成功，10 个按条件跳过。 |
 
 ### Redis 联调验收
 
@@ -150,4 +150,4 @@ MyAPI 的拟议内网接口为 `GET /api/internal/codex-sync/channels/{channel_i
 
 [真实 Redis 联调日志](https://github.com/ForceMind/MyAPI/actions/runs/48238357203/job/148078967397) · [合成证据包](https://github.com/ForceMind/MyAPI/actions/runs/48238357203/artifacts/16254235015)
 
-MyAPI 全量 CI 的复验运行是 [48236978947](https://github.com/ForceMind/MyAPI/actions/runs/48236978947)。`dev` 提交 `d14371a30b95fcac14688e240e134e13dee38ce2` 相对合成验证所用 MyAPI 提交只将后端作业总时限从 35 分钟改为 50 分钟。
+MyAPI 的 [全量 CI 复验](https://github.com/ForceMind/MyAPI/actions/runs/48236978947) 已通过。`dev` 提交 `d14371a30b95fcac14688e240e134e13dee38ce2` 相对合成验证所用 MyAPI 提交只将后端作业总时限从 35 分钟改为 50 分钟。 该运行已完成且结论为成功。
