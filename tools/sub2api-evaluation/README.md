@@ -131,3 +131,13 @@ MyAPI 的拟议内网接口为 `GET /api/internal/codex-sync/channels/{channel_i
 首轮失败来自测试目录权限。复验用私有测试目录，产品的父目录校验沿用原实现。本轮没有运行真实账户或真实供应商，也没有部署。实际目标服务的 Redis、调度和隧道仍需独立验收。
 
 同一导出提交的 [MyAPI 全量 CI 48231124535](https://github.com/ForceMind/MyAPI/actions/runs/48231124535) 已结束。后端作业到达 35 分钟时限，在原有竞态检查步骤被取消。全量 CI 尚无完整通过证据，导出和消费者的定向联调结果见上。
+
+## 原版 sub2api 的 PostgreSQL 和 Redis 联调
+
+本轮批准在 GitHub Actions 中将 MyAPI 真实合成导出、现有 Python 脚本和固定 sub2api 管理路由连通，使用 runner 启动的空 PostgreSQL 和 Redis。官方源码只加入测试入口，产品文件保持原样。MyAPI 全量 CI 的后端时限调整得到单独批准，由 MyAPI 聊天处理。
+
+| 步骤 | 验收条件及状态 |
+| --- | --- |
+| 目标端测试入口 | 复用原版受限账号路由、实际账号仓储、Redis 调度和令牌缓存。目标端由夹具注入合成受限 principal。 |
+| 三阶段联调 | 固定 SHA 的实际 MyAPI socket 经 Python 脚本接目标端。预热旧令牌及会话，验证轮换清缓存并取到新令牌，禁用后用同一会话无法选中。待 Actions 运行。 |
+| 全量 CI | 已确认获准把 MyAPI 后端作业的总上限由 35 分钟调整为 50 分钟。等待 MyAPI 聊天的提交及运行结果。 |

@@ -1,0 +1,275 @@
+//go:build unit
+
+package admin
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"sync"
+
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
+	"github.com/Wei-Shaw/sub2api/internal/repository"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	_ "github.com/lib/pq"
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	liveSyncKey = "adm_sc_synthetic_live_sync"
+	liveReadOnlyKey = "adm_sc_synthetic_live_read"
+	liveControlKey = "synthetic_sync_probe_only"
+	liveSyncModel = "allowed-alias"
+)
+
+type liveSyncProbe struct {
+	mu sync.Mutex
+	client *dbent.Client
+	repo service.AccountRepository
+	gateway *service.OpenAIGatewayService
+	tokenCache service.GeminiTokenCache
+	schedulerCache service.SchedulerCache
+	stickyCache service.GatewayCache
+	groupID int64
+	accountID int64
+	sessionHash string
+	phase string
+	done chan struct{}
+	logf func(string, ...any)
+}
+
+func (p *liveSyncProbe) inspect(ctx context.Context, stage, wantToken string) (int64, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if stage == "empty" {
+		count, err := p.client.Account.Query().Count(ctx)
+		if err != nil || count != 0 || p.phase != "" {
+			return 0, errors.New("unauthorized requests did not leave the database empty")
+		}
+		return 0, nil
+	}
+	if stage == "done" {
+		if p.phase != "disabled" {
+			return 0, errors.New("fixture stopped before disable was verified")
+		}
+		return p.accountID, nil
+	}
+
+	account, err := p.client.Account.Query().Only(ctx)
+	if err != nil {
+		return 0, errors.New("expected exactly one PostgreSQL account")
+	}
+	if _, exists := account.Credentials["refresh_token"]; exists {
+		return 0, errors.New("a refresh token field reached PostgreSQL")
+	}
+
+	if stage == "created" {
+		if p.phase != "" || p.accountID != 0 {
+			return 0, errors.New("create was observed more than once")
+		}
+		p.accountID = account.ID
+	} else if account.ID != p.accountID {
+		return 0, errors.New("destination account ID changed")
+	}
+
+	if stage == "disabled" {
+		if p.phase != "rotated" || account.Schedulable {
+			return 0, errors.New("source disable did not stop PostgreSQL scheduling")
+		}
+		cached, err := p.schedulerCache.GetAccount(ctx, account.ID)
+		if err != nil || cached == nil || cached.Schedulable {
+			return 0, errors.New("source disable did not propagate to the Redis scheduler")
+		}
+		selection, err := p.selectAccount(ctx)
+		if !errors.Is(err, service.ErrNoAvailableAccounts) || selection != nil {
+			return 0, errors.New("disabled account remained eligible on the warm session")
+		}
+		p.phase = stage
+		return account.ID, nil
+	}
+
+	if stage != "created" && (stage != "rotated" || p.phase != "created") {
+		return 0, errors.New("unexpected fixture stage")
+	}
+	if wantToken == "" || account.Credentials["access_token"] != wantToken {
+		return 0, errors.New("PostgreSQL did not receive the current synthetic access token")
+	}
+	cachedAccount, err := p.schedulerCache.GetAccount(ctx, account.ID)
+	if err != nil || cachedAccount == nil || !cachedAccount.Schedulable {
+		return 0, errors.New("Redis scheduler did not receive the active account")
+	}
+	freshAccount, err := p.repo.GetByID(ctx, account.ID)
+	if err != nil {
+		return 0, errors.New("could not load the saved account")
+	}
+	cacheKey := service.OpenAITokenCacheKey(freshAccount)
+	if stage == "rotated" {
+		token, err := p.tokenCache.GetAccessToken(ctx, cacheKey)
+		if !errors.Is(err, redis.Nil) || token != "" {
+			return 0, errors.New("committed rotation did not invalidate the prewarmed Redis token")
+		}
+	}
+	selection, err := p.selectAccount(ctx)
+	if err != nil || selection == nil || selection.Account == nil || selection.Account.ID != account.ID {
+		return 0, errors.New("actual scheduler did not select the account")
+	}
+	selectedToken, tokenType, err := p.gateway.GetAccessToken(ctx, selection.Account)
+	if err != nil || tokenType != "oauth" || selectedToken != wantToken {
+		return 0, errors.New("outbound OAuth token provider did not choose the current token")
+	}
+	cachedToken, err := p.tokenCache.GetAccessToken(ctx, cacheKey)
+	if err != nil || cachedToken != wantToken {
+		return 0, errors.New("OAuth token provider did not populate real Redis")
+	}
+	stickyID, err := p.stickyCache.GetSessionAccountID(ctx, p.groupID, "openai:"+p.sessionHash)
+	if err != nil || stickyID != account.ID {
+		return 0, errors.New("actual scheduler did not preserve the Redis session binding")
+	}
+	p.phase = stage
+	return account.ID, nil
+}
+
+func (p *liveSyncProbe) selectAccount(ctx context.Context) (*service.AccountSelectionResult, error) {
+	result, _, err := p.gateway.SelectAccountWithSchedulerForCapability(
+		ctx, &p.groupID, "", p.sessionHash, liveSyncModel, nil,
+		service.OpenAIUpstreamTransportAny, service.OpenAIEndpointCapabilityChatCompletions,
+		false, false, false,
+	)
+	if result != nil && result.ReleaseFunc != nil {
+		result.ReleaseFunc()
+	}
+	return result, err
+}
+
+func (p *liveSyncProbe) handle(c *gin.Context) {
+	if c.GetHeader("X-Sync-Probe") != liveControlKey {
+		c.Status(http.StatusForbidden)
+		return
+	}
+	var item struct {
+		Stage string `json:"stage"`
+		AccessToken string `json:"access_token"`
+	}
+	if err := c.ShouldBindJSON(&item); err != nil {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+	id, err := p.inspect(c.Request.Context(), item.Stage, item.AccessToken)
+	if err != nil {
+		p.logf("EVALUATION_TARGET_CHECK: %s", err.Error())
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"code": 0, "data": gin.H{"account_id": id, "stage": item.Stage}})
+	if item.Stage == "done" {
+		close(p.done)
+	}
+}
+
+func TestEvaluationLiveCodexSyncTarget(t *testing.T) {
+	ctx := t.Context()
+	dsn := os.Getenv("EVAL_LIVE_SYNC_POSTGRES")
+	redisAddr := os.Getenv("EVAL_LIVE_SYNC_REDIS")
+	ready := os.Getenv("EVAL_LIVE_SYNC_READY")
+	require.NotEmpty(t, ready)
+	require.Contains(t, dsn, "host=127.0.0.1")
+	require.Contains(t, dsn, "dbname=codex_sync_fixture")
+	require.Contains(t, redisAddr, "127.0.0.1:")
+
+	sqlDB, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.PingContext(ctx))
+	require.NoError(t, repository.ApplyMigrations(ctx, sqlDB))
+	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, sqlDB)))
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+
+	redisClient := redis.NewClient(&redis.Options{Addr: redisAddr})
+	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
+	require.NoError(t, redisClient.Ping(ctx).Err())
+	metadata := repository.NewSchedulerCache(redisClient)
+	tokens := repository.NewGeminiTokenCache(redisClient)
+	sticky := repository.NewGatewayCache(redisClient)
+	accountRepo := repository.NewAccountRepository(client, sqlDB, metadata)
+	adminAccountRepo := repository.NewAdminAccountRepository(client, sqlDB, metadata)
+	groupRepo := repository.NewGroupRepository(client, sqlDB)
+	adminGroupRepo := repository.NewAdminGroupRepository(client, sqlDB)
+	group := &service.Group{Name: "synthetic-codex-sync-group", Platform: service.PlatformOpenAI, Status: service.StatusActive, RateMultiplier: 1}
+	require.NoError(t, groupRepo.Create(ctx, group))
+
+	cfg := &config.Config{}
+	cfg.Gateway.Scheduling.DbFallbackEnabled = true
+	// No network clients or privacy factory are installed. The test only
+	// exercises original code through the Redis token-resolution boundary.
+	adminService := service.NewAdminService(
+		cfg, nil, adminGroupRepo, adminAccountRepo, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, client, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+	)
+	h := &AccountHandler{adminService: adminService, tokenCacheInvalidator: service.NewCompositeTokenCacheInvalidator(tokens)}
+	snapshot := service.NewSchedulerSnapshotService(metadata, nil, accountRepo, groupRepo, cfg)
+	gateway := service.NewOpenAIGatewayService(
+		accountRepo, nil, nil, nil, nil, nil, sticky, cfg, snapshot, nil,
+		nil, nil, nil, nil, nil, service.NewOpenAITokenProvider(accountRepo, tokens, nil),
+		nil, nil, nil, nil, nil, nil,
+	)
+	probe := &liveSyncProbe{
+		client: client, repo: accountRepo, gateway: gateway, tokenCache: tokens,
+		schedulerCache: metadata, stickyCache: sticky, groupID: group.ID,
+		sessionHash: service.DeriveSessionHashFromSeed("synthetic-live-sync-session"), done: make(chan struct{}), logf: t.Logf,
+	}
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.POST("/__fixture/codex-sync", probe.handle)
+	accounts := router.Group("/api/v1/admin/accounts")
+	accounts.Use(func(c *gin.Context) {
+		permissions := []string{"accounts.read"}
+		switch c.GetHeader("x-api-key") {
+		case liveReadOnlyKey:
+		case liveSyncKey:
+			permissions = append(permissions, "accounts.create", "accounts.credentials",
+				"accounts.models.write", "accounts.schedule", "accounts.status")
+		default:
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+		principal := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{
+			Permissions: permissions, GroupIDs: []int64{group.ID}, AccountTypes: []string{service.AccountTypeOAuth},
+		}}}}
+		c.Request = c.Request.WithContext(adminaccess.WithPrincipal(c.Request.Context(), principal))
+	})
+	accounts.Use(h.ScopedAdminKeyAccounts)
+	unexpected := func(c *gin.Context) { c.Status(http.StatusInternalServerError) }
+	accounts.GET("", unexpected)
+	accounts.POST("", unexpected)
+	accounts.GET("/:id", unexpected)
+	accounts.PUT("/:id", unexpected)
+	accounts.POST("/:id/schedulable", unexpected)
+	server := httptest.NewServer(router)
+	t.Cleanup(server.Close)
+
+	metadataJSON, err := json.Marshal(map[string]any{
+		"url": server.URL, "group_id": group.ID, "admin_key": liveSyncKey,
+		"readonly_key": liveReadOnlyKey, "probe_key": liveControlKey,
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(ready+".partial", metadataJSON, 0o600))
+	require.NoError(t, os.Rename(ready+".partial", ready))
+
+	select {
+	case <-probe.done:
+		t.Log("EVALUATION_EVIDENCE PostgreSQL unchanged ID; old Redis token invalidated; new OAuth token resolved and cached; warm-session selection stopped after source disable")
+	case <-ctx.Done():
+		t.Fatal("consumer fixture did not complete")
+	}
+}

@@ -18,13 +18,13 @@ def require(condition, description):
         raise RuntimeError(description)
 
 
-def synchronize(config, state, source_key, expected_status, expected_code=0):
+def synchronize(config, state, source_key, expected_status, expected_code=0, target_key=ADMIN_KEY):
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "--config", str(config), "--state", str(state)],
         env={
             **os.environ,
             "MYAPI_CODEX_SYNC_TOKEN": source_key,
-            "SUB2API_CODEX_SYNC_ADMIN_KEY": ADMIN_KEY,
+            "SUB2API_CODEX_SYNC_ADMIN_KEY": target_key,
         },
         text=True, capture_output=True, check=False, timeout=25,
     )

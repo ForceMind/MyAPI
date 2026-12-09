@@ -209,3 +209,118 @@ jobs:
           name: myapi-codex-export-pairing-evidence
           path: pairing-evidence/
           retention-days: 7
+
+  pair-codex-export-postgres-redis:
+    name: Pair MyAPI Codex export with sub2api PostgreSQL and Redis
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GOWORK: 'off'
+      GOMAXPROCS: '2'
+      EXPORTER_SHA: ded92f26eac683d6364feb609f034073e9639e91
+      TARGET_SHA: aa5d53fe81509314f371d53e3b3aa6495ac88b00
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: sync_test
+          POSTGRES_PASSWORD: synthetic-ci-password
+          POSTGRES_DB: codex_sync_fixture
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -U sync_test -d codex_sync_fixture"
+          --health-interval 5s --health-timeout 5s --health-retries 8
+      redis:
+        image: redis:7-alpine
+        ports: ['6379/tcp']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 8
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: Wei-Shaw/sub2api
+          ref: ${{ env.TARGET_SHA }}
+          path: target
+          persist-credentials: false
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ env.EXPORTER_SHA }}
+          path: exporter
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: target/backend/go.mod
+          cache-dependency-path: target/backend/go.sum
+      - name: Compile the unmodified sub2api target with an isolated test entry point
+        working-directory: target/backend
+        run: |
+          set -euo pipefail
+          [[ "$(git -c core.fileMode=false rev-parse HEAD)" == "$TARGET_SHA" ]]
+          test_file=internal/handler/admin/zzz_myapi_sync_redis_test.go
+          test ! -e "$test_file"
+          cp ../../harness/tools/sub2api-evaluation/sub2api_sync_redis.go.txt "$test_file"
+          gofmt -w "$test_file"
+          git -c core.fileMode=false diff --exit-code
+          go test -tags unit -c -o "$RUNNER_TEMP/codex-sync-target.test" ./internal/handler/admin
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: exporter/go.mod
+          cache-dependency-path: exporter/go.sum
+      - name: Exercise the actual exporter, scoped writes, Redis and warm session
+        working-directory: exporter
+        env:
+          MYAPI_CODEX_SYNC_PROBE: ${{ github.workspace }}/harness/tools/sub2api-evaluation/probe_codex_sync_redis.py
+          EVAL_LIVE_SYNC_READY: ${{ github.workspace }}/harness/tools/sub2api-evaluation/redis-sync-target.ci.json
+          EVAL_LIVE_SYNC_POSTGRES: host=127.0.0.1 port=${{ job.services.postgres.ports[5432] }} user=sync_test password=synthetic-ci-password dbname=codex_sync_fixture sslmode=disable
+          EVAL_LIVE_SYNC_REDIS: 127.0.0.1:${{ job.services.redis.ports[6379] }}
+        run: |
+          set -euo pipefail
+          [[ "$(git -c core.fileMode=false rev-parse HEAD)" == "$EXPORTER_SHA" ]]
+          [[ "$(git -c core.fileMode=false -C ../harness rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          mkdir -p ../redis-sync-evidence web/dist
+          touch web/dist/index.html
+          printf 'exporter=%s\nsub2api=%s\nharness=%s\n' "$EXPORTER_SHA" "$TARGET_SHA" "$GITHUB_SHA" \
+            | tee ../redis-sync-evidence/sources.txt
+          test ! -e "$EVAL_LIVE_SYNC_READY"
+          target_pid=
+          cleanup() {
+            if [[ -n "$target_pid" ]]; then
+              kill "$target_pid" 2>/dev/null || true
+              wait "$target_pid" 2>/dev/null || true
+            fi
+            cat ../redis-sync-evidence/sub2api.log
+          }
+          trap cleanup EXIT
+          "$RUNNER_TEMP/codex-sync-target.test" -test.run '^TestEvaluationLiveCodexSyncTarget$' -test.v -test.timeout=8m \
+            > ../redis-sync-evidence/sub2api.log 2>&1 &
+          target_pid=$!
+          for try in {1..90}; do
+            if [[ -s "$EVAL_LIVE_SYNC_READY" ]]; then break; fi
+            kill -0 "$target_pid"
+            sleep 1
+          done
+          test -s "$EVAL_LIVE_SYNC_READY"
+          go test -json -p 2 -count=1 -timeout=4m ./service -run '^TestCodexSyncSocketConsumerProbe$' \
+            | tee ../redis-sync-evidence/myapi.jsonl
+          wait "$target_pid"
+          target_pid=
+          grep -F -- '--- PASS: TestEvaluationLiveCodexSyncTarget' ../redis-sync-evidence/sub2api.log
+          python3 - <<'PY'
+          import json
+
+          with open("../redis-sync-evidence/myapi.jsonl", encoding="utf-8") as results:
+              assert any(event.get("Action") == "pass" and event.get("Test") == "TestCodexSyncSocketConsumerProbe"
+                         for line in results if (event := json.loads(line)))
+          PY
+      - name: Preserve the synthetic PostgreSQL and Redis evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: myapi-codex-export-redis-evidence
+          path: redis-sync-evidence/
+          retention-days: 7
