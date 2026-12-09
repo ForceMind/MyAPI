@@ -152,7 +152,7 @@ jobs:
     env:
       GOWORK: 'off'
       GOMAXPROCS: '2'
-      EXPORTER_SHA: 58c6a613cd3c6a9a900207981c6ae6f8e7fcd875
+      EXPORTER_SHA: ded92f26eac683d6364feb609f034073e9639e91
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
