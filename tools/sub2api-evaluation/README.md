@@ -126,3 +126,13 @@ SSE 与缓冲 JSON 共 20 例。缺失继续省略，显式 null、0 和正整�
 此前的 `503`、两类 `429`、响应头前后断连、正常工具 SSE 及三个未知结果告警一并通过。补丁在 runner 的官方源码临时检出中应用，原 `dev` 指针和索引摘要已复核。真实 DSH、供应商、数据迁移与现网沿用此前授权边界。
 
 [逐项差分](https://github.com/ForceMind/MyAPI/actions/runs/48043986432/job/147401439958) · [双补丁日志](https://github.com/ForceMind/MyAPI/actions/runs/48043986432/job/147400258395) · [候选合成报告](https://github.com/ForceMind/MyAPI/actions/runs/48043986432/artifacts/16158329518)
+
+## 亲和隔离候选
+
+已批准在 `sub2api-evaluation` 推送仅供 GitHub Actions 应用的候选补丁，沿用上面的两个固定源码 SHA 和两个假 Codex OAuth 账号。现网、真实模型请求和迁移暂缓。
+
+| 步骤 | 验收条件及状态 |
+| --- | --- |
+| 核对源码 | 已确认 Chat 选号同时消费当前亲和哈希和上下文中的旧版哈希。出站身份由单独路径处理。 |
+| 最小候选和合成探针 | 已准备第三份候选补丁。候选作业显式启用测试专组，并在双账号夹具中记录首次查询、重访、旧记录、Responses 回退和出站身份。 |
+| Actions 与交接 | 两个固定 SHA 的对照和回归全部完成后回填实际提交、日志、派发轨迹和已知限制。 |

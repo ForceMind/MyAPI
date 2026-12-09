@@ -26,6 +26,7 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+const evalGroupID int64 = 902
 const evalModel = "gpt-6.1-sol"
 const evalFirst = `[{"role":"system","content":"synthetic instructions"},{"role":"user","content":"synthetic first question"}]`
 const evalNext = `[{"role":"system","content":"synthetic instructions"},{"role":"user","content":"synthetic first question"},{"role":"assistant","content":"synthetic answer"},{"role":"user","content":"synthetic follow-up"}]`
@@ -36,30 +37,51 @@ type evalBinding struct {
 	key string
 }
 
+type evalStickyLookup struct {
+	binding evalBinding
+	account int64
+}
+
 type evalStickyCache struct {
 	service.GatewayCache
-	bindings map[evalBinding]int64
+	bindings  map[evalBinding]int64
+	ttls      map[evalBinding]time.Duration
+	lookups   []evalStickyLookup
+	mutations []evalBinding
 }
 
 func (c *evalStickyCache) GetSessionAccountID(_ context.Context, group int64, key string) (int64, error) {
-	account := c.bindings[evalBinding{group, key}]
+	binding := evalBinding{group, key}
+	account := c.bindings[binding]
+	c.lookups = append(c.lookups, evalStickyLookup{binding: binding, account: account})
 	if account == 0 {
 		return 0, service.ErrStickySessionNotFound
 	}
 	return account, nil
 }
 
-func (c *evalStickyCache) SetSessionAccountID(_ context.Context, group int64, key string, account int64, _ time.Duration) error {
-	c.bindings[evalBinding{group, key}] = account
+func (c *evalStickyCache) SetSessionAccountID(_ context.Context, group int64, key string, account int64, ttl time.Duration) error {
+	binding := evalBinding{group, key}
+	c.bindings[binding] = account
+	c.ttls[binding] = ttl
+	c.mutations = append(c.mutations, binding)
 	return nil
 }
 
-func (c *evalStickyCache) RefreshSessionTTL(context.Context, int64, string, time.Duration) error {
+func (c *evalStickyCache) RefreshSessionTTL(_ context.Context, group int64, key string, ttl time.Duration) error {
+	binding := evalBinding{group, key}
+	if _, exists := c.bindings[binding]; exists {
+		c.ttls[binding] = ttl
+	}
+	c.mutations = append(c.mutations, binding)
 	return nil
 }
 
 func (c *evalStickyCache) DeleteSessionAccountID(_ context.Context, group int64, key string) error {
-	delete(c.bindings, evalBinding{group, key})
+	binding := evalBinding{group, key}
+	delete(c.bindings, binding)
+	delete(c.ttls, binding)
+	c.mutations = append(c.mutations, binding)
 	return nil
 }
 
@@ -174,8 +196,24 @@ func newMyAPIEvaluationHandler(t *testing.T) (*gin.Engine, *grokCredentialHandle
 
 func newEvaluationHandlerWithBilling(t *testing.T, repository service.UsageBillingRepository) (*gin.Engine, *grokCredentialHandlerRepo, *evalUpstream, *compositePoolUsageLogRepo) {
 	t.Helper()
+	return newEvaluationHandler(t, evalGatewayOptions{billingRepository: repository})
+}
+
+// The patched job installs its opt-in here so the existing regression probes
+// exercise Chat with isolation enabled as well as the unchanged baseline.
+var configureEvaluationGateway = func(*config.Config) {}
+
+type evalGatewayOptions struct {
+	billingRepository service.UsageBillingRepository
+	configure         func(*config.Config)
+	sticky            *evalStickyCache
+}
+
+func newEvaluationHandler(t *testing.T, options evalGatewayOptions) (*gin.Engine, *grokCredentialHandlerRepo, *evalUpstream, *compositePoolUsageLogRepo) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
-	group := &service.Group{ID: 902, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true}
+	repository := options.billingRepository
+	group := &service.Group{ID: evalGroupID, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true}
 	accounts := make([]service.Account, 0, 2)
 	for i, label := range []string{"A", "B"} {
 		id := int64(i + 1)
@@ -192,6 +230,11 @@ func newEvaluationHandlerWithBilling(t *testing.T, repository service.UsageBilli
 	usage := &compositePoolUsageLogRepo{}
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Gateway.MaxAccountSwitches = 1
+	if options.configure != nil {
+		options.configure(cfg)
+	} else {
+		configureEvaluationGateway(cfg)
+	}
 	gate := cfg
 	if repository != nil {
 		cfg.Default.RateMultiplier = 1
@@ -203,7 +246,12 @@ func newEvaluationHandlerWithBilling(t *testing.T, repository service.UsageBilli
 	}
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, gate, nil)
 	t.Cleanup(billing.Stop)
-	sticky := &evalStickyCache{bindings: make(map[evalBinding]int64)}
+	sticky := options.sticky
+	if sticky == nil {
+		sticky = &evalStickyCache{}
+	}
+	sticky.bindings = make(map[evalBinding]int64)
+	sticky.ttls = make(map[evalBinding]time.Duration)
 	gateway := service.NewOpenAIGatewayService(repo, usage, repository, nil, nil, nil, sticky, cfg, nil, nil,
 		service.NewBillingService(cfg, nil), nil, billing, upstream, service.NewDeferredService(nil, nil, 0),
 		nil, nil, nil, nil, nil, nil, nil)
@@ -216,8 +264,11 @@ func newEvaluationHandlerWithBilling(t *testing.T, repository service.UsageBilli
 	router := gin.New()
 	router.Use(middleware.RequestLogger(), func(c *gin.Context) {
 		keyID := int64(7)
-		if c.GetHeader("X-Eval-Key") == "second" {
+		switch c.GetHeader("X-Eval-Key") {
+		case "second":
 			keyID = 8
+		case "reissued":
+			keyID = 9
 		}
 		user := &service.User{ID: 903, Status: service.StatusActive, Concurrency: 2, Balance: 100}
 		key := &service.APIKey{ID: keyID, GroupID: &group.ID, Status: service.StatusActive, UserID: user.ID, User: user, Group: group}
@@ -229,6 +280,7 @@ func newEvaluationHandlerWithBilling(t *testing.T, repository service.UsageBilli
 		c.Next()
 	})
 	router.POST("/v1/chat/completions", handler.ChatCompletions)
+	router.POST("/v1/responses", handler.Responses)
 	return router, repo, upstream, usage
 }
 
@@ -331,6 +383,11 @@ func TestMyAPIEvaluationChatAffinity(t *testing.T) {
 	evalChatUsage(t, evalChat(router, evalFirst, "synthetic-fresh", "second"), false)
 	require.Len(t, u.sends, 4)
 	require.Equal(t, u.sends[0], u.sends[1])
+	secondAccount := "A"
+	if os.Getenv("EVAL_GATEWAY_VARIANT") == "sub2api-patched" {
+		secondAccount = "B"
+	}
+	require.Equal(t, secondAccount, u.sends[2].account, "same-group second Key")
 	require.Equal(t, "B", u.sends[3].account, "fresh session selects changed priority")
 	for _, send := range u.sends {
 		require.NotEmpty(t, send.session)

@@ -67,20 +67,31 @@ jobs:
             target=pinned/backend/internal/handler/zzz_sub2api_cache_wire_test.go
             test ! -e "$target"
             cp harness/tools/sub2api-evaluation/sub2api_cache_wire.go.txt "$target"
+            if [[ "$GATEWAY" == sub2api-patched ]]; then
+              target=pinned/backend/internal/handler/zzz_sub2api_affinity_scope_test.go
+              test ! -e "$target"
+              cp harness/tools/sub2api-evaluation/sub2api_affinity_scope.go.txt "$target"
+            fi
           fi
           git -c core.fileMode=false -C pinned diff --exit-code
       - name: Apply the candidate only in this runner checkout
         if: matrix.gateway == 'sub2api-patched'
         run: |
           set -euo pipefail
-          for name in codex-chat-no-replay codex-chat-cache-four-states; do
+          for name in codex-chat-no-replay codex-chat-cache-four-states codex-chat-affinity-isolation; do
             candidate="$GITHUB_WORKSPACE/harness/tools/sub2api-evaluation/$name.patch"
             sha256sum "$candidate" | tee -a evidence/sources.txt
             git -c core.fileMode=false -C pinned apply --check "$candidate"
             git -c core.fileMode=false -C pinned apply "$candidate"
           done
           git -c core.fileMode=false -C pinned diff --check
-          expected="$(printf '%s\n' backend/internal/pkg/apicompat/responses_to_chatcompletions.go backend/internal/pkg/apicompat/types.go backend/internal/service/openai_gateway_chat_completions.go)"
+          expected="$(printf '%s\n' \
+            backend/internal/config/config.go \
+            backend/internal/handler/openai_chat_completions.go \
+            backend/internal/pkg/apicompat/responses_to_chatcompletions.go \
+            backend/internal/pkg/apicompat/types.go \
+            backend/internal/service/openai_gateway_chat_completions.go \
+            backend/internal/service/openai_sticky_compat.go)"
           [[ "$(git -c core.fileMode=false -C pinned diff --name-only)" == "$expected" ]]
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
