@@ -385,3 +385,42 @@ func TestChannelQuotaIdentityRetryableDatabaseErrors(t *testing.T) {
 	assert.False(t, channelQuotaIdentityRetryable(db, &pgconn.PgError{Code: "23505"}))
 	assert.True(t, channelQuotaIdentityRetryable(db, fmt.Errorf("database table is locked")))
 }
+
+func TestLookupChannelQuotaIdentitiesBatchesAndPreservesFailClosedValidation(t *testing.T) {
+	db := openQuotaIdentityDB(t)
+	v1 := quotaIdentityKeyring(t, "v1", 'a')
+	v2 := quotaIdentityKeyring(t, "v2", 'b', v1.Active)
+
+	acc1, err := ResolveChannelQuotaIdentity(context.Background(), db, v1, "channel_type_57", common.ChannelQuotaIdentityKindProviderAccount, []byte("acct-1"))
+	require.NoError(t, err)
+	acc2, err := ResolveChannelQuotaIdentity(context.Background(), db, v2, "channel_type_57", common.ChannelQuotaIdentityKindProviderAccount, []byte("acct-2"))
+	require.NoError(t, err)
+
+	resolved, err := LookupChannelQuotaIdentities(
+		context.Background(),
+		db,
+		v2,
+		"channel_type_57",
+		common.ChannelQuotaIdentityKindProviderAccount,
+		[][]byte{[]byte("acct-1"), []byte("acct-2"), []byte("acct-1"), []byte("acct-missing")},
+	)
+	require.NoError(t, err)
+	require.Len(t, resolved, 2)
+	assert.Equal(t, acc1.SubjectRef, resolved["acct-1"].SubjectRef)
+	assert.Equal(t, ChannelQuotaIdentityQualityProviderConfirmed, resolved["acct-1"].Quality)
+	assert.Equal(t, acc2.SubjectRef, resolved["acct-2"].SubjectRef)
+	_, missingFound := resolved["acct-missing"]
+	assert.False(t, missingFound)
+
+	// Corrupt one alias row and confirm batch lookup fails closed.
+	require.NoError(t, db.Exec("UPDATE channel_quota_identity_aliases SET subject_ref = ? WHERE subject_ref = ?", "bad-subject", acc2.SubjectRef).Error)
+	_, err = LookupChannelQuotaIdentities(
+		context.Background(),
+		db,
+		v2,
+		"channel_type_57",
+		common.ChannelQuotaIdentityKindProviderAccount,
+		[][]byte{[]byte("acct-1"), []byte("acct-2")},
+	)
+	assert.ErrorIs(t, err, ErrChannelQuotaIdentityRegistryCorrupt)
+}

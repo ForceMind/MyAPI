@@ -183,53 +183,98 @@ func ResolveChannelQuotaIdentity(ctx context.Context, db *gorm.DB, keyring commo
 	return resolved, nil
 }
 
+const channelQuotaIdentityLookupChunkSize = 200
+
 // LookupChannelQuotaIdentity reads an already registered subject without
 // creating an alias. Routing uses it to bind an account's current credential
 // to persisted quota observations without mutating identity state per request.
 func LookupChannelQuotaIdentity(ctx context.Context, db *gorm.DB, keyring common.ChannelQuotaIdentityKeyring, provider, identityKind string, material []byte) (ChannelQuotaResolvedIdentity, bool, error) {
+	resolved, err := LookupChannelQuotaIdentities(ctx, db, keyring, provider, identityKind, [][]byte{material})
+	if err != nil {
+		return ChannelQuotaResolvedIdentity{}, false, err
+	}
+	identity, found := resolved[string(material)]
+	return identity, found, nil
+}
+
+// LookupChannelQuotaIdentities batch-reads already registered subjects in
+// chunked IN queries while enforcing the exact same fail-closed registry
+// validation as LookupChannelQuotaIdentity.
+func LookupChannelQuotaIdentities(ctx context.Context, db *gorm.DB, keyring common.ChannelQuotaIdentityKeyring, provider, identityKind string, materials [][]byte) (map[string]ChannelQuotaResolvedIdentity, error) {
 	if db == nil || db.Dialector == nil {
-		return ChannelQuotaResolvedIdentity{}, false, gorm.ErrInvalidDB
+		return nil, gorm.ErrInvalidDB
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
-		return ChannelQuotaResolvedIdentity{}, false, err
+		return nil, err
 	}
 	if err := common.ValidateChannelQuotaIdentityKeyring(keyring); err != nil {
-		return ChannelQuotaResolvedIdentity{}, false, err
+		return nil, err
 	}
+	if len(materials) == 0 {
+		return map[string]ChannelQuotaResolvedIdentity{}, nil
+	}
+
 	keys := append([]common.ChannelQuotaIdentityKey{keyring.Active}, keyring.Retired...)
-	lookupByVersion := make(map[string]string, len(keys))
-	digests := make([]string, 0, len(keys))
-	for _, key := range keys {
-		digest, err := common.ChannelQuotaIdentityLookupHMAC(key, provider, identityKind, material)
-		if err != nil {
-			return ChannelQuotaResolvedIdentity{}, false, err
+	type digestOwner struct {
+		materialKey string
+		keyVersion  string
+	}
+	seenMaterials := make(map[string]struct{}, len(materials))
+	digestOwners := make(map[string]digestOwner, len(materials)*len(keys))
+	digests := make([]string, 0, len(materials)*len(keys))
+	for _, material := range materials {
+		matKey := string(material)
+		if _, dup := seenMaterials[matKey]; dup {
+			continue
 		}
-		lookupByVersion[key.Version] = digest
-		digests = append(digests, digest)
-	}
-	var aliases []ChannelQuotaIdentityAlias
-	if err := db.WithContext(ctx).Where("lookup_hmac IN ?", digests).Find(&aliases).Error; err != nil {
-		return ChannelQuotaResolvedIdentity{}, false, err
-	}
-	if len(aliases) == 0 {
-		return ChannelQuotaResolvedIdentity{}, false, nil
-	}
-	subject := ""
-	for _, alias := range aliases {
-		if lookupByVersion[alias.KeyVersion] != alias.LookupHMAC || !canonicalChannelQuotaIdentitySubject(alias.SubjectRef) ||
-			subject != "" && subject != alias.SubjectRef {
-			return ChannelQuotaResolvedIdentity{}, false, ErrChannelQuotaIdentityRegistryCorrupt
+		seenMaterials[matKey] = struct{}{}
+		for _, key := range keys {
+			digest, err := common.ChannelQuotaIdentityLookupHMAC(key, provider, identityKind, material)
+			if err != nil {
+				return nil, err
+			}
+			if prev, exists := digestOwners[digest]; exists && (prev.materialKey != matKey || prev.keyVersion != key.Version) {
+				return nil, ErrChannelQuotaIdentityRegistryCorrupt
+			}
+			digestOwners[digest] = digestOwner{materialKey: matKey, keyVersion: key.Version}
+			digests = append(digests, digest)
 		}
-		subject = alias.SubjectRef
 	}
+
+	subjectsByMaterial := make(map[string]string, len(seenMaterials))
+	for start := 0; start < len(digests); start += channelQuotaIdentityLookupChunkSize {
+		end := start + channelQuotaIdentityLookupChunkSize
+		if end > len(digests) {
+			end = len(digests)
+		}
+		var aliases []ChannelQuotaIdentityAlias
+		if err := db.WithContext(ctx).Where("lookup_hmac IN ?", digests[start:end]).Find(&aliases).Error; err != nil {
+			return nil, err
+		}
+		for _, alias := range aliases {
+			owner, ok := digestOwners[alias.LookupHMAC]
+			if !ok || owner.keyVersion != alias.KeyVersion || !canonicalChannelQuotaIdentitySubject(alias.SubjectRef) {
+				return nil, ErrChannelQuotaIdentityRegistryCorrupt
+			}
+			if prev, exists := subjectsByMaterial[owner.materialKey]; exists && prev != alias.SubjectRef {
+				return nil, ErrChannelQuotaIdentityRegistryCorrupt
+			}
+			subjectsByMaterial[owner.materialKey] = alias.SubjectRef
+		}
+	}
+
 	quality := ChannelQuotaIdentityQualityCredentialScoped
 	if identityKind == common.ChannelQuotaIdentityKindProviderAccount {
 		quality = ChannelQuotaIdentityQualityProviderConfirmed
 	}
-	return ChannelQuotaResolvedIdentity{SubjectRef: subject, Quality: quality}, true, nil
+	resolved := make(map[string]ChannelQuotaResolvedIdentity, len(subjectsByMaterial))
+	for matKey, subject := range subjectsByMaterial {
+		resolved[matKey] = ChannelQuotaResolvedIdentity{SubjectRef: subject, Quality: quality}
+	}
+	return resolved, nil
 }
 
 func registerChannelQuotaIdentityKeyring(tx *gorm.DB, lookups []channelQuotaIdentityLookup, activeVersion string) error {

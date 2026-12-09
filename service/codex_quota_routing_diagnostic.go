@@ -97,15 +97,23 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 		diagnostic.Keys = make([]CodexQuotaKeyDiagnostic, 0, len(keys))
 	}
 	threshold, thresholdActive := common.AccountQuotaThresholdFromContext(ctx)
-	accountStates := make(map[string]model.CodexQuotaRouteState, len(keys))
+	type parsedCodexKey struct {
+		index     int
+		rawKey    string
+		accountID string
+		disabled  bool
+		invalid   bool
+	}
+	parsedKeys := make([]parsedCodexKey, len(keys))
+	uniqueAccountMaterials := make([][]byte, 0, len(keys))
+	seenAccounts := make(map[string]struct{}, len(keys))
+	credentialMaterials := make([][]byte, 0, len(keys))
 	for index, key := range keys {
-		item := CodexQuotaKeyDiagnostic{Index: index}
+		pk := parsedCodexKey{index: index, rawKey: key}
 		if channel.ChannelInfo.IsMultiKey {
 			if status, exists := channel.ChannelInfo.MultiKeyStatusList[index]; exists && status != common.ChannelStatusEnabled {
-				item.ReasonCode = CodexRouteKeyCredentialDisabled
-				if includeDetails {
-					diagnostic.Keys = append(diagnostic.Keys, item)
-				}
+				pk.disabled = true
+				parsedKeys[index] = pk
 				continue
 			}
 		}
@@ -115,6 +123,51 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 		}
 		if err := common.UnmarshalJsonStr(strings.TrimSpace(key), &credential); err != nil ||
 			strings.TrimSpace(credential.AccessToken) == "" || strings.TrimSpace(credential.AccountID) == "" {
+			pk.invalid = true
+			parsedKeys[index] = pk
+			continue
+		}
+		pk.accountID = strings.TrimSpace(credential.AccountID)
+		parsedKeys[index] = pk
+		if _, seen := seenAccounts[pk.accountID]; !seen {
+			seenAccounts[pk.accountID] = struct{}{}
+			uniqueAccountMaterials = append(uniqueAccountMaterials, []byte(pk.accountID))
+		}
+		if thresholdActive {
+			credentialMaterials = append(credentialMaterials, []byte(key))
+		}
+	}
+
+	providerKey := "channel_type_" + strconv.Itoa(channel.Type)
+	var accountIdentities map[string]model.ChannelQuotaResolvedIdentity
+	var credentialIdentities map[string]model.ChannelQuotaResolvedIdentity
+	if keyring != nil && len(uniqueAccountMaterials) > 0 {
+		accountIdentities, err = model.LookupChannelQuotaIdentities(ctx, readDB, *keyring,
+			providerKey, common.ChannelQuotaIdentityKindProviderAccount, uniqueAccountMaterials)
+		if err != nil {
+			return nil, err
+		}
+		if thresholdActive && len(credentialMaterials) > 0 {
+			credentialIdentities, err = model.LookupChannelQuotaIdentities(ctx, readDB, *keyring,
+				providerKey, common.ChannelQuotaIdentityKindCredential, credentialMaterials)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	accountStates := make(map[string]model.CodexQuotaRouteState, len(seenAccounts))
+	for _, pk := range parsedKeys {
+		index := pk.index
+		item := CodexQuotaKeyDiagnostic{Index: index}
+		if pk.disabled {
+			item.ReasonCode = CodexRouteKeyCredentialDisabled
+			if includeDetails {
+				diagnostic.Keys = append(diagnostic.Keys, item)
+			}
+			continue
+		}
+		if pk.invalid {
 			item.ReasonCode = CodexRouteKeyCredentialInvalid
 			diagnostic.excluded[index] = true
 			if includeDetails {
@@ -122,19 +175,12 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 			}
 			continue
 		}
-		accountID := strings.TrimSpace(credential.AccountID)
+		accountID := pk.accountID
 		state, known := accountStates[accountID]
 		if !known {
 			subjectRef := ""
-			if keyring != nil {
-				identity, found, err := model.LookupChannelQuotaIdentity(ctx, readDB, *keyring,
-					"channel_type_"+strconv.Itoa(channel.Type), common.ChannelQuotaIdentityKindProviderAccount, []byte(accountID))
-				if err != nil {
-					return nil, err
-				}
-				if found {
-					subjectRef = identity.SubjectRef
-				}
+			if identity, found := accountIdentities[accountID]; found {
+				subjectRef = identity.SubjectRef
 			}
 			legacyRef := model.ChannelQuotaAccountRef("codex", accountID)
 			state, err = model.ReadCodexQuotaRouteState(ctx, readDB, subjectRef, legacyRef, routingNow)
@@ -172,11 +218,7 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 			accountStates[accountID] = state
 		}
 		if thresholdActive && !state.Blocked && keyring != nil {
-			credentialIdentity, found, err := model.LookupChannelQuotaIdentity(ctx, readDB, *keyring, "channel_type_"+strconv.Itoa(channel.Type), common.ChannelQuotaIdentityKindCredential, []byte(key))
-			if err != nil {
-				return nil, err
-			}
-			if found {
+			if credentialIdentity, found := credentialIdentities[pk.rawKey]; found {
 				failed, err := model.CodexThresholdCredentialFailedAfter(ctx, readDB, credentialIdentity.SubjectRef, state.ObservedAt)
 				if err != nil {
 					return nil, err
