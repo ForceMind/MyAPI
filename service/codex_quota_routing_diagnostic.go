@@ -203,7 +203,8 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 				if subjectRef == "" {
 					err = model.ErrSubscriptionShareUnavailable
 				} else {
-					eligible, err = model.CheckSubscriptionShareEligibility(ctx, readDB, share.TokenID, subjectRef, routingNow)
+					// The eligibility transaction can write the account gate and refresh the projection.
+					eligible, err = model.CheckSubscriptionShareEligibility(ctx, model.DB, share.TokenID, subjectRef, routingNow)
 				}
 				if err != nil && !errors.Is(err, model.ErrSubscriptionShareDenied) && !errors.Is(err, model.ErrSubscriptionShareExceeded) && !errors.Is(err, model.ErrSubscriptionShareAwaitingSample) && !errors.Is(err, model.ErrSubscriptionShareUnavailable) {
 					return nil, err

@@ -231,9 +231,14 @@ type codexSessionHeadersFixture struct {
 
 func newCodexSessionHeadersFixture(t *testing.T, modelName string, channelPass, globalPass bool, headerConfig string, configure ...func(*codexSessionHeadersFixture)) *codexSessionHeadersFixture {
 	t.Helper()
+	return newCodexSessionHeadersFixtureWithDB(t, setupRelayRouterTestDB, modelName, channelPass, globalPass, headerConfig, configure...)
+}
+
+func newCodexSessionHeadersFixtureWithDB(t *testing.T, setupDB func(*testing.T), modelName string, channelPass, globalPass bool, headerConfig string, configure ...func(*codexSessionHeadersFixture)) *codexSessionHeadersFixture {
+	t.Helper()
 	t.Setenv("MYAPI_UPSTREAM_ACCEPTANCE_ENABLED", "false")
 	t.Setenv(common.ChannelQuotaIdentityKeysEnv, "")
-	setupRelayRouterTestDB(t)
+	setupDB(t)
 	require.NoError(t, i18n.Init())
 	db := model.DB
 	require.NoError(t, db.AutoMigrate(
