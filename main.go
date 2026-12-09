@@ -266,10 +266,17 @@ func main() {
 		defer codexSync.Close()
 	}
 
+	readHeaderTimeoutSeconds := common.GetEnvOrDefault("HTTP_READ_HEADER_TIMEOUT_SECONDS", 30)
+	var readHeaderTimeout time.Duration
+	if readHeaderTimeoutSeconds > 0 {
+		readHeaderTimeout = time.Duration(readHeaderTimeoutSeconds) * time.Second
+	}
+
 	srv := &http.Server{
-		Addr:      listenAddress,
-		Handler:   server,
-		ConnState: service.TrackLiveMonitorHTTPConnection,
+		Addr:              listenAddress,
+		Handler:           server,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ConnState:         service.TrackLiveMonitorHTTPConnection,
 	}
 
 	go func() {
