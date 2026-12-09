@@ -1,4 +1,4 @@
-"""Rehearse the Codex sync candidate against the Full image in service."""
+"""Rehearse the Codex routing fix against the Full image in service."""
 
 from contextlib import ExitStack
 import json
@@ -7,14 +7,13 @@ from pathlib import Path
 import secrets
 import subprocess
 
-from rehearse_admission_full_cutover import CANDIDATE as IN_SERVICE
 from rehearse_beta69_sqlite_cutover import Bundle, SQLITE_ENV, cutover, verify_image
 from rehearse_beta79_full_cutover import download_bundle
 from rehearse_chat_timing_full_cutover import VERSION, rehearse, rehearse_active_stream
 
 
-IN_SERVICE_OCI = "sha256:05aaea420faf6fed0d3f8b73bfb3a08881797b9dc578a494d52b82f1edac7af3"
-CANDIDATE = Bundle(
+IN_SERVICE_OCI = "sha256:57a78d30efc033f6d9bfb71dbb1bb7b31c1405a75acbe5d2b18035379215a98e"
+IN_SERVICE = Bundle(
     version="codex-sync",
     artifact=16255207667,
     build_record=16255043105,
@@ -26,6 +25,20 @@ CANDIDATE = Bundle(
     bundle_manifest_hash="1958faa97eb3f746b69f809066b3e98d4778c88d8d0a9200007f92e756926aa1",
     buildx_manifest="sha256:3b32a15dc46e35f90cdda76e032f37e4f08904d7c735e8ce2f0b34b3c3280d61",
     config="sha256:912d581bbed92e830cdeca5232022d44180dbad87f189813bcaf79fc5f7a87b9",
+)
+
+CANDIDATE = Bundle(
+    version="codex-routing-fix",
+    artifact=16276156204,
+    build_record=16276071281,
+    run="48288895748",
+    source="8b7db61d2aa7016eacad018597587abc52230adf",
+    tree="c78bd0fc83cc1f9b8192330824ab95b1ddb9313e",
+    zip_hash="0cdfc0f29ee5eaa54cea6db20c73ea2a6381bd1043e0b37f17c57a2fc15fdfb5",
+    record_hash="36fd20f87046e4b665428879fa09b107169aace0190948f7513795aebc81ac08",
+    bundle_manifest_hash="c18a37a3a7946b508757cfeb86c4d70ad00dc120a6b958a713f244381d3c6eff",
+    buildx_manifest="sha256:ec9ef9edad312ad54063fafdf711e68250ac60d0719cee5d4e0d695c41f1964d",
+    config="sha256:5fedc0a990b52df5e11fa06ca981e595e677c5b09119cd62bf2ce31f170b17ba",
 )
 
 
