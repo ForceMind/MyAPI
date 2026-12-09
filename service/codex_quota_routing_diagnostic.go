@@ -70,12 +70,13 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 		}
 		keyring = &loaded
 	}
-	routingNow, err := model.ReadDatabaseUnixTime(ctx, model.DB)
+	readDB := model.ReadDB()
+	routingNow, err := model.ReadDatabaseUnixTime(ctx, readDB)
 	if err != nil {
 		return nil, err
 	}
 	if keyring == nil {
-		required, err := model.HasVersionedCodexQuotaEvidence(ctx, model.DB)
+		required, err := model.HasVersionedCodexQuotaEvidence(ctx, readDB)
 		if err != nil {
 			return nil, err
 		}
@@ -126,7 +127,7 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 		if !known {
 			subjectRef := ""
 			if keyring != nil {
-				identity, found, err := model.LookupChannelQuotaIdentity(ctx, model.DB, *keyring,
+				identity, found, err := model.LookupChannelQuotaIdentity(ctx, readDB, *keyring,
 					"channel_type_"+strconv.Itoa(channel.Type), common.ChannelQuotaIdentityKindProviderAccount, []byte(accountID))
 				if err != nil {
 					return nil, err
@@ -136,12 +137,12 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 				}
 			}
 			legacyRef := model.ChannelQuotaAccountRef("codex", accountID)
-			state, err = model.ReadCodexQuotaRouteState(ctx, model.DB, subjectRef, legacyRef, routingNow)
+			state, err = model.ReadCodexQuotaRouteState(ctx, readDB, subjectRef, legacyRef, routingNow)
 			if err != nil {
 				return nil, err
 			}
 			if thresholdActive && !state.Blocked {
-				checked, err := model.ReadCodexAccountThresholdState(ctx, model.DB, subjectRef, legacyRef, routingNow, threshold)
+				checked, err := model.ReadCodexAccountThresholdState(ctx, readDB, subjectRef, legacyRef, routingNow, threshold)
 				if err != nil {
 					return nil, err
 				}
@@ -156,7 +157,7 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 				if subjectRef == "" {
 					err = model.ErrSubscriptionShareUnavailable
 				} else {
-					eligible, err = model.CheckSubscriptionShareEligibility(ctx, model.DB, share.TokenID, subjectRef, routingNow)
+					eligible, err = model.CheckSubscriptionShareEligibility(ctx, readDB, share.TokenID, subjectRef, routingNow)
 				}
 				if err != nil && !errors.Is(err, model.ErrSubscriptionShareDenied) && !errors.Is(err, model.ErrSubscriptionShareExceeded) && !errors.Is(err, model.ErrSubscriptionShareAwaitingSample) && !errors.Is(err, model.ErrSubscriptionShareUnavailable) {
 					return nil, err
@@ -171,12 +172,12 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 			accountStates[accountID] = state
 		}
 		if thresholdActive && !state.Blocked && keyring != nil {
-			credentialIdentity, found, err := model.LookupChannelQuotaIdentity(ctx, model.DB, *keyring, "channel_type_"+strconv.Itoa(channel.Type), common.ChannelQuotaIdentityKindCredential, []byte(key))
+			credentialIdentity, found, err := model.LookupChannelQuotaIdentity(ctx, readDB, *keyring, "channel_type_"+strconv.Itoa(channel.Type), common.ChannelQuotaIdentityKindCredential, []byte(key))
 			if err != nil {
 				return nil, err
 			}
 			if found {
-				failed, err := model.CodexThresholdCredentialFailedAfter(ctx, model.DB, credentialIdentity.SubjectRef, state.ObservedAt)
+				failed, err := model.CodexThresholdCredentialFailedAfter(ctx, readDB, credentialIdentity.SubjectRef, state.ObservedAt)
 				if err != nil {
 					return nil, err
 				}

@@ -338,7 +338,7 @@ func GetTokenByIds(id int, userId int) (*Token, error) {
 	}
 	token := Token{Id: id, UserId: userId}
 	var err error = nil
-	err = DB.First(&token, "id = ? and user_id = ?", id, userId).Error
+	err = ReadDB().First(&token, "id = ? and user_id = ?", id, userId).Error
 	return &token, err
 }
 
@@ -348,7 +348,7 @@ func GetTokenById(id int) (*Token, error) {
 	}
 	token := Token{Id: id}
 	var err error = nil
-	err = DB.First(&token, "id = ?", id).Error
+	err = ReadDB().First(&token, "id = ?", id).Error
 	return &token, err
 }
 
@@ -360,11 +360,12 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 			cached = nil
 		}
 	}
-	if DB == nil {
+	db := ReadDB()
+	if db == nil {
 		return nil, gorm.ErrInvalidDB
 	}
 	token = &Token{}
-	if err = DB.Where(commonKeyCol+" = ?", key).First(token).Error; err != nil {
+	if err = db.Where(commonKeyCol+" = ?", key).First(token).Error; err != nil {
 		return nil, err
 	}
 	if cached != nil {

@@ -642,10 +642,11 @@ func SearchChannels(keyword string, group string, model string, idSort bool, sor
 func GetChannelById(id int, selectAll bool) (*Channel, error) {
 	channel := &Channel{Id: id}
 	var err error = nil
+	db := ReadDB()
 	if selectAll {
-		err = DB.First(channel, "id = ?", id).Error
+		err = db.First(channel, "id = ?", id).Error
 	} else {
-		err = DB.Omit("key").First(channel, "id = ?", id).Error
+		err = db.Omit("key").First(channel, "id = ?", id).Error
 	}
 	if err != nil {
 		return nil, err

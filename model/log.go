@@ -952,7 +952,8 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 }
 
 func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string, result string, identity ...LogIdentityFilter) (logs []*Log, total int64, err error) {
-	tx := deduplicatedLogs(LOG_DB)
+	logDB := LogReadDB()
+	tx := deduplicatedLogs(logDB)
 	tx, err = applyLogIdentityFilter(tx, identity)
 	if err != nil {
 		return nil, 0, err
@@ -1031,7 +1032,7 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 			}
 		} else {
 			// Bulk query channels from DB
-			if err = DB.Table("channels").Select("id, name").Where("id IN ?", channelIds.Items()).Find(&channels).Error; err != nil {
+			if err = ReadDB().Table("channels").Select("id, name").Where("id IN ?", channelIds.Items()).Find(&channels).Error; err != nil {
 				return logs, total, err
 			}
 		}
@@ -1050,7 +1051,7 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 const logSearchCountLimit = 10000
 
 func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, group string, requestId string, upstreamRequestId string, result string, identity ...LogIdentityFilter) (logs []*Log, total int64, err error) {
-	tx := deduplicatedLogs(LOG_DB).Where("logs.user_id = ?", userId)
+	tx := deduplicatedLogs(LogReadDB()).Where("logs.user_id = ?", userId)
 	tx, err = applyLogIdentityFilter(tx, identity)
 	if err != nil {
 		return nil, 0, err
@@ -1110,10 +1111,11 @@ func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelNa
 }
 
 func SumUsedQuotaContext(ctx context.Context, logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, identity ...LogIdentityFilter) (stat Stat, err error) {
-	tx := deduplicatedLogs(LOG_DB.WithContext(ctx)).Select("COALESCE(sum(quota), 0) quota")
+	logDB := LogReadDB().WithContext(ctx)
+	tx := deduplicatedLogs(logDB).Select("COALESCE(sum(quota), 0) quota")
 
 	// 为rpm和tpm创建单独的查询
-	rpmTpmQuery := deduplicatedLogs(LOG_DB.WithContext(ctx)).Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
+	rpmTpmQuery := deduplicatedLogs(logDB).Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
 
 	tx, err = applyLogIdentityFilter(tx, identity)
 	if err != nil {

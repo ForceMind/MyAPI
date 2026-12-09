@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,6 +65,42 @@ func InitColumnNamesForTest() {
 var DB *gorm.DB
 
 var LOG_DB *gorm.DB
+
+var (
+	readDBMu       sync.RWMutex
+	readDB         *gorm.DB
+	readDBOwner    *gorm.DB
+	logReadDB      *gorm.DB
+	logReadDBOwner *gorm.DB
+)
+
+// ReadDB returns the concurrent read-only SQLite pool when initialized for the
+// current primary DB, and falls back transparently to DB for MySQL, PostgreSQL,
+// in-memory SQLite, or test fixtures that swap model.DB directly.
+func ReadDB() *gorm.DB {
+	readDBMu.RLock()
+	r, owner := readDB, readDBOwner
+	readDBMu.RUnlock()
+	if r != nil && owner == DB {
+		return r
+	}
+	return DB
+}
+
+// LogReadDB returns the concurrent read-only pool for LOG_DB when available,
+// delegating to ReadDB when LOG_DB shares DB.
+func LogReadDB() *gorm.DB {
+	if LOG_DB == DB {
+		return ReadDB()
+	}
+	readDBMu.RLock()
+	r, owner := logReadDB, logReadDBOwner
+	readDBMu.RUnlock()
+	if r != nil && owner == LOG_DB {
+		return r
+	}
+	return LOG_DB
+}
 
 func CheckSetup() {
 	setup := GetSetup()
@@ -199,6 +236,149 @@ func normalizeSQLiteDriverDSN(dsn string) string {
 	return base + "?" + query.Encode()
 }
 
+// normalizeSQLiteReadOnlyDriverDSN builds a query_only(ON) SQLite DSN for the
+// concurrent WAL read pool. In-memory and already-read-only URIs return false
+// so callers keep using the primary connection.
+func normalizeSQLiteReadOnlyDriverDSN(dsn string) (string, bool) {
+	trimmed := strings.TrimSpace(dsn)
+	if trimmed == "" || trimmed == ":memory:" {
+		return "", false
+	}
+	base, rawQuery, hasQuery := strings.Cut(trimmed, "?")
+	query := url.Values{}
+	if hasQuery {
+		parsed, err := url.ParseQuery(rawQuery)
+		if err != nil {
+			return "", false
+		}
+		query = parsed
+	}
+	isMemory := strings.EqualFold(base, "file::memory:") || strings.EqualFold(strings.TrimSpace(query.Get("mode")), "memory")
+	isReadOnly := strings.EqualFold(strings.TrimSpace(query.Get("mode")), "ro") || strings.TrimSpace(query.Get("immutable")) == "1"
+	if isMemory || isReadOnly {
+		return "", false
+	}
+
+	busyTimeout := defaultSQLiteBusyTimeoutMS
+	if rawTimeout := strings.TrimSpace(query.Get("_busy_timeout")); rawTimeout != "" {
+		if parsedTimeout, err := strconv.Atoi(rawTimeout); err == nil && parsedTimeout > 0 {
+			busyTimeout = parsedTimeout
+		}
+		query.Del("_busy_timeout")
+	}
+
+	filteredPragmas := make([]string, 0, len(query["_pragma"])+2)
+	hasBusyTimeout := false
+	hasQueryOnly := false
+	for _, entry := range query["_pragma"] {
+		lower := strings.ToLower(strings.TrimSpace(entry))
+		if strings.HasPrefix(lower, "journal_mode(") || strings.HasPrefix(lower, "journal_mode=") {
+			continue
+		}
+		if strings.HasPrefix(lower, "busy_timeout(") || strings.HasPrefix(lower, "busy_timeout=") {
+			hasBusyTimeout = true
+		}
+		if strings.HasPrefix(lower, "query_only(") || strings.HasPrefix(lower, "query_only=") {
+			hasQueryOnly = true
+		}
+		filteredPragmas = append(filteredPragmas, entry)
+	}
+	if !hasBusyTimeout {
+		filteredPragmas = append(filteredPragmas, fmt.Sprintf("busy_timeout(%d)", busyTimeout))
+	}
+	if !hasQueryOnly {
+		filteredPragmas = append(filteredPragmas, "query_only(ON)")
+	}
+	query["_pragma"] = filteredPragmas
+	return base + "?" + query.Encode(), true
+}
+
+func sqliteReadMaxOpenConns() int {
+	defaultOpen := runtime.NumCPU() * 2
+	if defaultOpen < 4 {
+		defaultOpen = 4
+	}
+	if defaultOpen > 16 {
+		defaultOpen = 16
+	}
+	return common.GetEnvOrDefault("SQLITE_READ_MAX_OPEN_CONNS", defaultOpen)
+}
+
+func configureSQLiteReadPool(sqlDB *sql.DB, maxOpenConns int) {
+	defaultIdle := 4
+	if defaultIdle > maxOpenConns {
+		defaultIdle = maxOpenConns
+	}
+	maxIdleConns := common.GetEnvOrDefault("SQLITE_READ_MAX_IDLE_CONNS", defaultIdle)
+	if maxIdleConns > maxOpenConns {
+		maxIdleConns = maxOpenConns
+	}
+	if maxIdleConns < 0 {
+		maxIdleConns = 0
+	}
+	sqlDB.SetMaxIdleConns(maxIdleConns)
+	sqlDB.SetMaxOpenConns(maxOpenConns)
+	sqlDB.SetConnMaxLifetime(time.Second * time.Duration(common.GetEnvOrDefault("SQL_MAX_LIFETIME", 60)))
+}
+
+func setSQLiteReadPool(isLog bool, r *gorm.DB, owner *gorm.DB) {
+	readDBMu.Lock()
+	var prev *gorm.DB
+	if isLog {
+		prev = logReadDB
+		logReadDB = r
+		logReadDBOwner = owner
+	} else {
+		prev = readDB
+		readDB = r
+		readDBOwner = owner
+	}
+	readDBMu.Unlock()
+	if prev != nil && prev != r && prev != DB && prev != LOG_DB {
+		_ = closeDB(prev)
+	}
+}
+
+func initSQLiteReadPool(envName string, isLog bool, owner *gorm.DB) error {
+	target, err := resolveDatabaseTarget(envName, isLog)
+	if err != nil {
+		return err
+	}
+	if target.databaseType != common.DatabaseTypeSQLite {
+		setSQLiteReadPool(isLog, nil, nil)
+		return nil
+	}
+	maxOpen := sqliteReadMaxOpenConns()
+	if maxOpen <= 0 {
+		setSQLiteReadPool(isLog, nil, nil)
+		return nil
+	}
+	roDSN, ok := normalizeSQLiteReadOnlyDriverDSN(target.dsn)
+	if !ok {
+		setSQLiteReadPool(isLog, nil, nil)
+		return nil
+	}
+	r, err := gorm.Open(sqlite.Open(roDSN), newGormConfig(true))
+	if err != nil {
+		return err
+	}
+	if common.DebugEnabled {
+		r = r.Debug()
+	}
+	sqlDB, err := r.DB()
+	if err != nil {
+		return err
+	}
+	configureSQLiteReadPool(sqlDB, maxOpen)
+	var ping int
+	if err := r.Raw("SELECT 1").Scan(&ping).Error; err != nil {
+		_ = sqlDB.Close()
+		return err
+	}
+	setSQLiteReadPool(isLog, r, owner)
+	return nil
+}
+
 func configureDatabasePool(sqlDB *sql.DB, dbType common.DatabaseType) {
 	defaultIdleConns := 100
 	defaultOpenConns := 1000
@@ -326,7 +506,7 @@ func InitDB() (err error) {
 			if err := ensureConfiguredChannelQuotaIdentityKeyring(); err != nil {
 				return err
 			}
-			return nil
+			return initSQLiteReadPool("SQL_DSN", false, DB)
 		}
 		if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
 			//_, _ = sqlDB.Exec("ALTER TABLE channels MODIFY model_mapping TEXT;") // TODO: delete this line when most users have upgraded
@@ -344,7 +524,7 @@ func InitDB() (err error) {
 		if err := ensureConfiguredChannelQuotaIdentityKeyring(); err != nil {
 			return err
 		}
-		return nil
+		return initSQLiteReadPool("SQL_DSN", false, DB)
 	} else {
 		common.FatalLog(err)
 	}
@@ -382,11 +562,17 @@ func InitLogDB() (err error) {
 		configureDatabasePool(sqlDB, dbType)
 
 		if !common.IsMasterNode {
-			return ValidateLogProjectionSchemaWithDB(LOG_DB)
+			if err := ValidateLogProjectionSchemaWithDB(LOG_DB); err != nil {
+				return err
+			}
+			return initSQLiteReadPool("LOG_SQL_DSN", true, LOG_DB)
 		}
 		common.SysLog("database migration started")
 		err = migrateLOGDB()
-		return err
+		if err != nil {
+			return err
+		}
+		return initSQLiteReadPool("LOG_SQL_DSN", true, LOG_DB)
 	} else {
 		common.FatalLog(err)
 	}
@@ -1464,6 +1650,8 @@ func closeDB(db *gorm.DB) error {
 }
 
 func CloseDB() error {
+	setSQLiteReadPool(true, nil, nil)
+	setSQLiteReadPool(false, nil, nil)
 	if LOG_DB != DB {
 		err := closeDB(LOG_DB)
 		if err != nil {
