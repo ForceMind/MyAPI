@@ -287,6 +287,7 @@ func main() {
 	if shutdownErr != nil {
 		common.SysError(fmt.Sprintf("server forced to shutdown: %v", shutdownErr))
 	}
+	middleware.FlushFullContentLogs()
 	// 内存中的看板数据保存入库，避免重启丢失未落库数据 (issue #5679)
 	if common.DataExportEnabled || desktopOwned {
 		if err := model.SaveQuotaDataCache(); err != nil {

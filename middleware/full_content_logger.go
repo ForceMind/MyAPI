@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"bufio"
 	"encoding/base64"
 	"fmt"
 	"os"
@@ -19,11 +20,15 @@ import (
 )
 
 const (
-	fullContentLogEnabledEnv  = "FULL_CONTENT_LOG_ENABLED"
-	fullContentLogDirEnv      = "FULL_CONTENT_LOG_DIR"
-	fullContentLogMaxMBEnv    = "FULL_CONTENT_LOG_MAX_MB"
-	fullContentLogMaxFilesEnv = "FULL_CONTENT_LOG_MAX_FILES"
-	defaultFullContentLogMB   = 100
+	fullContentLogEnabledEnv        = "FULL_CONTENT_LOG_ENABLED"
+	fullContentLogDirEnv            = "FULL_CONTENT_LOG_DIR"
+	fullContentLogMaxMBEnv          = "FULL_CONTENT_LOG_MAX_MB"
+	fullContentLogMaxFilesEnv       = "FULL_CONTENT_LOG_MAX_FILES"
+	defaultFullContentLogMB         = 100
+	defaultFullContentLogQueueSize  = 2048
+	defaultFullContentLogBufferSize = 64 << 10
+	defaultFullContentLogMaxQueued  = 64 << 20
+	fullContentLogDropLogInterval   = 5 * time.Second
 )
 
 type fullContentLogEntry struct {
@@ -51,13 +56,38 @@ type fullContentLogEntry struct {
 	Capture     string              `json:"capture_state,omitempty"`
 }
 
+type fullContentWriteJob struct {
+	entry       fullContentLogEntry
+	rawBody     []byte
+	hasRawBody  bool
+	redactJSON  bool
+	queuedBytes int64
+	onError     func()
+	errorFlag   *atomic.Bool
+	flushDone   chan error
+	flushOnly   bool
+	closeOnly   bool
+	closeFile   string
+}
+
 type fullContentFileWriter struct {
-	mu       sync.Mutex
-	dir      string
-	maxBytes int64
-	maxFiles int
-	file     *os.File
-	size     int64
+	dir            string
+	maxBytes       int64
+	maxFiles       int
+	queueSize      int
+	maxQueuedBytes int64
+
+	// Owned exclusively by the single background worker goroutine.
+	file *os.File
+	buf  *bufio.Writer
+	size int64
+
+	workerOnce    sync.Once
+	workerStarted atomic.Bool
+	queue         chan fullContentWriteJob
+	queuedBytes   atomic.Int64
+	lastDropLogNs atomic.Int64
+	beforeWrite   func(phase string) // test hook; nil in production
 }
 
 type fullContentFileWriterConfig struct {
@@ -122,6 +152,10 @@ func FullContentLogger() gin.HandlerFunc {
 		requestEntry.ContentType = c.GetHeader("Content-Type")
 		requestEntry.Headers = redactFullContentLogValues(c.Request.Header)
 		requestEntry.Query = redactFullContentLogValues(c.Request.URL.Query())
+		var (
+			requestRawBody []byte
+			hasRequestBody bool
+		)
 		if c.Request.Body != nil {
 			storage, err := common.GetBodyStorage(c)
 			if err != nil {
@@ -133,7 +167,8 @@ func FullContentLogger() gin.HandlerFunc {
 				if responseWriter.omitBody {
 					requestEntry.Encoding = "omitted_playground_content"
 				} else {
-					requestEntry.Body, requestEntry.Encoding = encodeFullContentLogBody(requestEntry.ContentType, body, true)
+					requestRawBody = append([]byte(nil), body...)
+					hasRequestBody = true
 				}
 
 				// GetBodyStorage consumes and closes the original request body. Restore a
@@ -149,7 +184,12 @@ func FullContentLogger() gin.HandlerFunc {
 				}
 			}
 		}
-		writeFullContentLogEntry(writer, requestEntry)
+		writer.enqueueAsync(fullContentWriteJob{
+			entry:      requestEntry,
+			rawBody:    requestRawBody,
+			hasRawBody: hasRequestBody,
+			redactJSON: true,
+		})
 
 		c.Next()
 
@@ -159,10 +199,12 @@ func FullContentLogger() gin.HandlerFunc {
 		endEntry.Sequence = atomic.LoadInt64(&responseWriter.sequence)
 		endEntry.BodyBytes = atomic.LoadInt64(&responseWriter.bodyBytes)
 		endEntry.DurationMS = time.Since(startedAt).Milliseconds()
-		if responseWriter.writeError.Load() {
-			endEntry.Error = "one or more response chunks could not be written to the content log"
+		if err := writer.enqueueSync(fullContentWriteJob{
+			entry:     endEntry,
+			errorFlag: &responseWriter.writeError,
+		}); err != nil {
+			common.SysError(fmt.Sprintf("failed to write full content log: %v", err))
 		}
-		writeFullContentLogEntry(writer, endEntry)
 	}
 }
 
@@ -177,9 +219,11 @@ func getFullContentLogWriter() *fullContentFileWriter {
 		maxFiles: fullContentLogEnvInt(fullContentLogMaxFilesEnv, 0),
 	}
 	candidate := &fullContentFileWriter{
-		dir:      config.dir,
-		maxBytes: config.maxBytes,
-		maxFiles: config.maxFiles,
+		dir:            config.dir,
+		maxBytes:       config.maxBytes,
+		maxFiles:       config.maxFiles,
+		queueSize:      defaultFullContentLogQueueSize,
+		maxQueuedBytes: defaultFullContentLogMaxQueued,
 	}
 	actual, _ := fullContentLogWriterPool.LoadOrStore(config, candidate)
 	writer := actual.(*fullContentFileWriter)
@@ -209,16 +253,26 @@ func (w *fullContentResponseWriter) logResponseChunk(body []byte) {
 	entry.Status = w.ResponseWriter.Status()
 	entry.ContentType = w.ResponseWriter.Header().Get("Content-Type")
 	entry.BodyBytes = int64(len(body))
+	var (
+		rawBody    []byte
+		hasRawBody bool
+	)
 	if w.omitBody {
 		entry.Encoding = "omitted_playground_content"
 	} else {
-		entry.Body, entry.Encoding = encodeFullContentLogBody(entry.ContentType, body, false)
+		rawBody = append([]byte(nil), body...)
+		hasRawBody = true
 	}
 	atomic.AddInt64(&w.bodyBytes, int64(len(body)))
-	if err := w.logWriter.write(entry); err != nil {
-		w.writeError.Store(true)
-		common.SysError(fmt.Sprintf("failed to write full content response log: %v", err))
-	}
+	w.logWriter.enqueueAsync(fullContentWriteJob{
+		entry:      entry,
+		rawBody:    rawBody,
+		hasRawBody: hasRawBody,
+		redactJSON: false,
+		onError: func() {
+			w.writeError.Store(true)
+		},
+	})
 }
 
 func captureFullContentRequestIdentity(c *gin.Context) fullContentRequestIdentity {
@@ -257,25 +311,201 @@ func writeFullContentLogEntry(writer *fullContentFileWriter, entry fullContentLo
 	}
 }
 
+func (w *fullContentFileWriter) ensureWorker() {
+	w.workerOnce.Do(func() {
+		size := w.queueSize
+		if size <= 0 {
+			size = defaultFullContentLogQueueSize
+		}
+		w.queue = make(chan fullContentWriteJob, size)
+		w.workerStarted.Store(true)
+		go w.runWorker()
+	})
+}
+
+func (w *fullContentFileWriter) maxQueuedLimit() int64 {
+	if w.maxQueuedBytes > 0 {
+		return w.maxQueuedBytes
+	}
+	return defaultFullContentLogMaxQueued
+}
+
+func (w *fullContentFileWriter) logDroppedEntry(reason string) {
+	now := time.Now().UnixNano()
+	last := w.lastDropLogNs.Load()
+	if last == 0 || now-last >= int64(fullContentLogDropLogInterval) {
+		if w.lastDropLogNs.CompareAndSwap(last, now) {
+			common.SysError(fmt.Sprintf("full content log dropped entry (%s)", reason))
+		}
+	}
+}
+
+func (w *fullContentFileWriter) enqueueAsync(job fullContentWriteJob) bool {
+	w.ensureWorker()
+	payloadBytes := int64(len(job.rawBody))
+	if payloadBytes > 0 {
+		next := w.queuedBytes.Add(payloadBytes)
+		if next > w.maxQueuedLimit() {
+			w.queuedBytes.Add(-payloadBytes)
+			if job.onError != nil {
+				job.onError()
+			}
+			w.logDroppedEntry("memory budget exceeded")
+			return false
+		}
+		job.queuedBytes = payloadBytes
+	}
+
+	fullContentLogLifecycleMu.RLock()
+	select {
+	case w.queue <- job:
+		fullContentLogLifecycleMu.RUnlock()
+		return true
+	default:
+		fullContentLogLifecycleMu.RUnlock()
+		if job.queuedBytes > 0 {
+			w.queuedBytes.Add(-job.queuedBytes)
+		}
+		if job.onError != nil {
+			job.onError()
+		}
+		w.logDroppedEntry("queue full")
+		return false
+	}
+}
+
+func (w *fullContentFileWriter) enqueueSync(job fullContentWriteJob) error {
+	w.ensureWorker()
+	done := make(chan error, 1)
+	job.flushDone = done
+
+	fullContentLogLifecycleMu.RLock()
+	w.queue <- job
+	fullContentLogLifecycleMu.RUnlock()
+
+	return <-done
+}
+
 func (w *fullContentFileWriter) write(entry fullContentLogEntry) error {
+	return w.enqueueSync(fullContentWriteJob{entry: entry})
+}
+
+func (w *fullContentFileWriter) flush() error {
+	if !w.workerStarted.Load() {
+		return nil
+	}
+	return w.enqueueSync(fullContentWriteJob{flushOnly: true})
+}
+
+func (w *fullContentFileWriter) closeMatchingFileLocked(filename string) {
+	if !w.workerStarted.Load() {
+		return
+	}
+	done := make(chan error, 1)
+	w.queue <- fullContentWriteJob{
+		closeOnly: true,
+		closeFile: filename,
+		flushDone: done,
+	}
+	<-done
+}
+
+func (w *fullContentFileWriter) runWorker() {
+	for job := range w.queue {
+		if job.queuedBytes > 0 {
+			w.queuedBytes.Add(-job.queuedBytes)
+		}
+		if job.closeOnly {
+			err := w.closeFileInWorker(job.closeFile)
+			if job.flushDone != nil {
+				job.flushDone <- err
+			}
+			continue
+		}
+		if job.flushOnly {
+			err := w.flushBufferInWorker()
+			if job.flushDone != nil {
+				job.flushDone <- err
+			}
+			continue
+		}
+
+		err := w.writeJobInWorker(job)
+		if err != nil {
+			if job.onError != nil {
+				job.onError()
+			}
+			if job.flushDone == nil {
+				common.SysError(fmt.Sprintf("failed to write full content log: %v", err))
+			}
+		}
+
+		if job.flushDone != nil {
+			flushErr := w.flushBufferInWorker()
+			if err == nil {
+				err = flushErr
+			}
+			job.flushDone <- err
+		} else if len(w.queue) == 0 {
+			if flushErr := w.flushBufferInWorker(); flushErr != nil {
+				if job.onError != nil {
+					job.onError()
+				}
+				common.SysError(fmt.Sprintf("failed to flush full content log: %v", flushErr))
+			}
+		}
+	}
+}
+
+func (w *fullContentFileWriter) writeJobInWorker(job fullContentWriteJob) error {
+	if w.beforeWrite != nil {
+		w.beforeWrite(job.entry.Phase)
+	}
+	entry := job.entry
+	if job.hasRawBody {
+		entry.Body, entry.Encoding = encodeFullContentLogBody(entry.ContentType, job.rawBody, job.redactJSON)
+	}
+	if job.errorFlag != nil && job.errorFlag.Load() && entry.Error == "" {
+		entry.Error = "one or more response chunks could not be written to the content log"
+	}
+
 	encoded, err := common.Marshal(entry)
 	if err != nil {
 		return err
 	}
 	encoded = append(encoded, '\n')
 
-	fullContentLogLifecycleMu.RLock()
-	defer fullContentLogLifecycleMu.RUnlock()
-
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
 	if err := w.ensureFile(int64(len(encoded))); err != nil {
 		return err
 	}
-	n, err := w.file.Write(encoded)
+	n, err := w.buf.Write(encoded)
 	w.size += int64(n)
 	return err
+}
+
+func (w *fullContentFileWriter) flushBufferInWorker() error {
+	if w.buf == nil {
+		return nil
+	}
+	return w.buf.Flush()
+}
+
+func (w *fullContentFileWriter) closeFileInWorker(filename string) error {
+	if w.file == nil {
+		return nil
+	}
+	if filename != "" && filepath.Base(w.file.Name()) != filename {
+		return nil
+	}
+	flushErr := w.flushBufferInWorker()
+	closeErr := w.file.Close()
+	w.file = nil
+	w.buf = nil
+	w.size = 0
+	if flushErr != nil {
+		return flushErr
+	}
+	return closeErr
 }
 
 func (w *fullContentFileWriter) ensureFile(nextBytes int64) error {
@@ -288,10 +518,9 @@ func (w *fullContentFileWriter) ensureFile(nextBytes int64) error {
 	}
 
 	if w.file != nil {
-		if err := w.file.Close(); err != nil {
+		if err := w.closeFileInWorker(""); err != nil {
 			return err
 		}
-		w.file = nil
 	}
 
 	if err := os.MkdirAll(w.dir, 0700); err != nil {
@@ -312,6 +541,7 @@ func (w *fullContentFileWriter) ensureFile(nextBytes int64) error {
 		return err
 	}
 	w.file = file
+	w.buf = bufio.NewWriterSize(file, defaultFullContentLogBufferSize)
 	w.size = 0
 
 	if w.maxFiles > 0 {
@@ -433,23 +663,28 @@ func DeleteAllFullContentLogFiles() (int, int64, error) {
 	return deleted, freedBytes, nil
 }
 
+// FlushFullContentLogs flushes all active async full-content log writers.
+// Call during graceful shutdown after HTTP draining finishes.
+func FlushFullContentLogs() {
+	fullContentLogWriters.Range(func(key, _ any) bool {
+		writer, ok := key.(*fullContentFileWriter)
+		if !ok {
+			return true
+		}
+		if err := writer.flush(); err != nil {
+			common.SysError(fmt.Sprintf("failed to flush full content log: %v", err))
+		}
+		return true
+	})
+}
+
 func closeFullContentLogWriters(filename string) {
 	fullContentLogWriters.Range(func(key, _ any) bool {
 		writer, ok := key.(*fullContentFileWriter)
 		if !ok {
 			return true
 		}
-		writer.mu.Lock()
-		defer writer.mu.Unlock()
-		if writer.file == nil {
-			return true
-		}
-		if filename != "" && filepath.Base(writer.file.Name()) != filename {
-			return true
-		}
-		_ = writer.file.Close()
-		writer.file = nil
-		writer.size = 0
+		writer.closeMatchingFileLocked(filename)
 		return true
 	})
 }

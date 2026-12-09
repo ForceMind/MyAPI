@@ -360,3 +360,116 @@ func TestFullContentLogFilePathRejectsTraversal(t *testing.T) {
 	_, err = FullContentLogFilePath("oneapi.log")
 	assert.Error(t, err)
 }
+
+func TestFullContentLoggerDecouplesRequestAndChunkWritesFromHotPath(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	logDir := t.TempDir()
+	t.Setenv(fullContentLogEnabledEnv, "true")
+	t.Setenv(fullContentLogDirEnv, logDir)
+	t.Setenv(fullContentLogMaxMBEnv, "1")
+	t.Setenv(fullContentLogMaxFilesEnv, "0")
+
+	writer := getFullContentLogWriter()
+	requestWriteStarted := make(chan struct{})
+	releaseDiskWrite := make(chan struct{})
+	writer.beforeWrite = func(phase string) {
+		if phase == "request" {
+			close(requestWriteStarted)
+			<-releaseDiskWrite
+		}
+	}
+
+	engine := gin.New()
+	engine.Use(BodyStorageCleanup())
+	group := engine.Group("/v1")
+	group.Use(func(c *gin.Context) {
+		c.Set(common.RequestIdKey, "async-req-1")
+		c.Next()
+	})
+	group.Use(FullContentLogger())
+
+	chunksWrittenBeforeDiskUnblock := false
+	group.POST("/chat/completions", func(c *gin.Context) {
+		select {
+		case <-requestWriteStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("background writer did not start request entry")
+		}
+		c.Header("Content-Type", "text/event-stream")
+		_, err := c.Writer.WriteString("data: chunk-1\n\n")
+		require.NoError(t, err)
+		c.Writer.Flush()
+		_, err = c.Writer.Write([]byte("data: chunk-2\n\n"))
+		require.NoError(t, err)
+		chunksWrittenBeforeDiskUnblock = true
+		// Unblock the disk writer after all SSE chunks have already been written
+		// to the HTTP response without waiting on file I/O.
+		close(releaseDiskWrite)
+	})
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"gpt-test","api_key":"secret-async-val"}`))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, request)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.True(t, chunksWrittenBeforeDiskUnblock)
+	assert.Equal(t, "data: chunk-1\n\ndata: chunk-2\n\n", recorder.Body.String())
+
+	FlushFullContentLogs()
+	files, err := filepath.Glob(filepath.Join(logDir, "full-content-*.jsonl"))
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	logBytes, err := os.ReadFile(files[0])
+	require.NoError(t, err)
+	logText := string(logBytes)
+	assert.NotContains(t, logText, "secret-async-val")
+
+	lines := strings.Split(strings.TrimSpace(logText), "\n")
+	require.Len(t, lines, 4)
+	phases := make([]string, 0, len(lines))
+	for _, line := range lines {
+		var entry fullContentLogEntry
+		require.NoError(t, common.Unmarshal([]byte(line), &entry))
+		phases = append(phases, entry.Phase)
+	}
+	assert.Equal(t, []string{"request", "response_chunk", "response_chunk", "response_end"}, phases)
+}
+
+func TestFullContentLoggerBackpressureDropsWithoutBlockingHTTP(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	logDir := t.TempDir()
+	t.Setenv(fullContentLogEnabledEnv, "true")
+	t.Setenv(fullContentLogDirEnv, logDir)
+	t.Setenv(fullContentLogMaxMBEnv, "1")
+	t.Setenv(fullContentLogMaxFilesEnv, "0")
+
+	writer := getFullContentLogWriter()
+	writer.maxQueuedBytes = 16
+
+	engine := gin.New()
+	engine.Use(BodyStorageCleanup(), FullContentLogger())
+	engine.POST("/v1/chat/completions", func(c *gin.Context) {
+		c.String(http.StatusOK, "response-payload-exceeds-sixteen-bytes")
+	})
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"tiny"}`))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, request)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.Equal(t, "response-payload-exceeds-sixteen-bytes", recorder.Body.String())
+
+	files, err := filepath.Glob(filepath.Join(logDir, "full-content-*.jsonl"))
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	logBytes, err := os.ReadFile(files[0])
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(string(logBytes)), "\n")
+	require.NotEmpty(t, lines)
+	var endEntry fullContentLogEntry
+	require.NoError(t, common.Unmarshal([]byte(lines[len(lines)-1]), &endEntry))
+	assert.Equal(t, "response_end", endEntry.Phase)
+	assert.Equal(t, "one or more response chunks could not be written to the content log", endEntry.Error)
+}
