@@ -254,6 +254,33 @@ class SyncTest(unittest.TestCase):
         self.assertIn("updated", self.sync())
         self.assertEqual(self.fake.rows[501]["credentials"]["access_token"], "fake-access-v2")
 
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX") and os.name != "nt", "Unix socket test")
+    def test_export_pairing_probe_drives_all_three_stages(self):
+        path = self.config.with_name("pairing.socket")
+        source = self.enterContext(serve(self.fake, source=True, socket_path=path))
+        driver = SCRIPT.with_name("probe_codex_sync_export.py")
+        command = [
+            sys.executable, "-B", str(driver),
+            "--source-socket", source, "--channel-id", str(CHANNEL),
+        ]
+        with subprocess.Popen(
+            command, env=self.env, text=True, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ) as process:
+            try:
+                self.assertEqual(process.stdout.readline(), "created\n")
+                self.fake.token("v2", SECOND_EXPIRY)
+                process.stdin.write("rotate\n")
+                process.stdin.flush()
+                self.assertEqual(process.stdout.readline(), "rotated\n")
+                self.fake.export = {"channel_id": CHANNEL, "enabled": False}
+                stdout, stderr = process.communicate("disable\n", timeout=30)
+                self.assertEqual(process.returncode, 0, stderr)
+                self.assertEqual(stdout, "disabled\n")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
     def test_refuses_redirect_and_global_admin_key(self):
         self.fake.redirect_export = self.target
         self.assertIn("HTTP 302", self.sync(expected=1))
