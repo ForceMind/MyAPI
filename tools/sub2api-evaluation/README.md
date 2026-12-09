@@ -114,8 +114,8 @@ MyAPI 的拟议内网接口为 `GET /api/internal/codex-sync/channels/{channel_i
 
 | 步骤 | 验收条件及状态 |
 | --- | --- |
-| MyAPI 导出实现 | 已由负责 MyAPI 的聊天接手。等待可检出的提交、生产导出路由测试入口和 Actions 证据。 |
-| 消费者联调驱动 | 已准备 `probe_codex_sync_export.py`。启动实际导出监听后，脚本检查无效管理凭据被拒绝，再对同一渠道做创建、轮换和停用三轮验证。 |
+| MyAPI 导出实现 | MyAPI 导出端已推送为 58c6a613cd3c6a9a900207981c6ae6f8e7fcd875，提供 TestCodexSyncSocketConsumerProbe 测试入口。 |
+| 消费者联调驱动 | `probe_codex_sync_export.py` 的进程握手已通过 [Actions 48229094466](https://github.com/ForceMind/MyAPI/actions/runs/48229094466)，提交 `2be94076b3fa0c156f2f187d1ade69cbdf5b7b39`。该运行以假的源接口预演创建、轮换和停用。 |
 | 合成验收 | 将回填确切提交、运行、账号 ID 持续性及验收范围。 |
 
 驱动由 MyAPI 的 Go 夹具在 Actions 中启动，参数为 `--source-socket` 与 `--channel-id`。父夹具通过环境变量 `MYAPI_CODEX_SYNC_TOKEN` 传入合成管理 Key。首次同步返回 `created` 后，Go 夹具更新同一渠道的合成令牌并发送一行 `rotate`。驱动返回 `rotated` 后，Go 夹具禁用同一渠道并发送 `disable`。驱动输出 `disabled` 且退出码为零才通过。夹具应沿用生产监听、鉴权和序列化，并通过其合成数据库更新渠道以便每次读请求走实际导出路径。

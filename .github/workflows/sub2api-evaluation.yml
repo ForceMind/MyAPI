@@ -144,3 +144,68 @@ jobs:
           name: ${{ matrix.gateway }}-synthetic-evidence
           path: evidence/
           retention-days: 7
+
+  pair-myapi-codex-export:
+    name: Pair actual MyAPI Codex export with sync script
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOWORK: 'off'
+      GOMAXPROCS: '2'
+      EXPORTER_SHA: 58c6a613cd3c6a9a900207981c6ae6f8e7fcd875
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ env.EXPORTER_SHA }}
+          path: exporter
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: exporter/go.mod
+          cache-dependency-path: exporter/go.sum
+      - name: Run the socket export and Python consumer against synthetic services
+        env:
+          MYAPI_CODEX_SYNC_PROBE: ${{ github.workspace }}/harness/tools/sub2api-evaluation/probe_codex_sync_export.py
+        working-directory: exporter
+        run: |
+          set -euo pipefail
+          [[ "$(git -c core.fileMode=false rev-parse HEAD)" == "$EXPORTER_SHA" ]]
+          [[ "$(git -c core.fileMode=false -C ../harness rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          mkdir -p ../pairing-evidence web/dist
+          touch web/dist/index.html
+          printf 'exporter=%s\nharness=%s\n' "$EXPORTER_SHA" "$GITHUB_SHA" | tee ../pairing-evidence/sources.txt
+          go test -json -p 2 -count=1 -timeout=4m ./service ./router \
+            -run '^TestCodexSync(DisabledByDefault|SocketAuthorizationAndRefresh|SocketConsumerProbe|ScopeCannotUsePublicAPIRoutes)$' \
+            | tee ../pairing-evidence/tests.jsonl
+      - name: Require the real export and consumer tests to pass
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json
+
+          expected = {
+              "TestCodexSyncDisabledByDefault",
+              "TestCodexSyncSocketAuthorizationAndRefresh",
+              "TestCodexSyncSocketConsumerProbe",
+              "TestCodexSyncScopeCannotUsePublicAPIRoutes",
+          }
+          with open("pairing-evidence/tests.jsonl", encoding="utf-8") as results:
+              passed = {row.get("Test") for line in results
+                        if (row := json.loads(line)).get("Action") == "pass"}
+          missing = expected - passed
+          if missing:
+              raise SystemExit("Tests did not pass: " + ", ".join(sorted(missing)))
+          for test in sorted(expected):
+              print(f"- Passed {test}")
+          PY
+      - name: Preserve synthetic pairing evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: myapi-codex-export-pairing-evidence
+          path: pairing-evidence/
+          retention-days: 7
