@@ -21,6 +21,17 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Prepare the existing ingress rehearsal fixture
+        run: |
+          set -euo pipefail
+          umask 077
+          if ! command -v nginx >/dev/null; then
+            sudo -n apt-get update -qq
+            sudo -n apt-get install -y --no-install-recommends nginx
+          fi
+          fixture_dir="$RUNNER_TEMP/chat-timing-cutover"
+          mkdir -m 700 "$fixture_dir"
+          GO111MODULE=off GOWORK=off GOTOOLCHAIN=local go build -trimpath -o "$fixture_dir/myapi-ingress-gate" ./deploy/ingress-gate
       - name: Verify original Full bundles, drain, and SQLite cutover
         env:
           GH_TOKEN: ${{ github.token }}
