@@ -106,7 +106,7 @@ MyAPI 的拟议内网接口为 `GET /api/internal/codex-sync/channels/{channel_i
 
 [脚本测试日志](https://github.com/ForceMind/MyAPI/actions/runs/48227183027/job/148041705062) · [原版受限账号测试](https://github.com/ForceMind/MyAPI/actions/runs/48227183027/job/148041705431)
 
-接手从脚本的 `--config` 和 `--state` 参数开始。MyAPI 聊天已提出内网 Unix socket 的导出方案，接口仍待其授权实现。当前通过合成接口和原版单测，实际 MyAPI 导出、部署中的 Redis 与真实上游尚无联调证据。原 `dev` 和索引已核对。
+接手从脚本的 `--config` 和 `--state` 参数开始。MyAPI 已实现内网 Unix socket 导出，实际导出的合成联调见下一节。部署中的 Redis 与真实上游尚无联调证据。原 `dev` 和索引已核对。
 
 ## MyAPI 导出联调
 
@@ -116,6 +116,16 @@ MyAPI 的拟议内网接口为 `GET /api/internal/codex-sync/channels/{channel_i
 | --- | --- |
 | MyAPI 导出实现 | MyAPI 导出端已推送为 58c6a613cd3c6a9a900207981c6ae6f8e7fcd875，提供 TestCodexSyncSocketConsumerProbe 测试入口。 |
 | 消费者联调驱动 | `probe_codex_sync_export.py` 的进程握手已通过 [Actions 48229094466](https://github.com/ForceMind/MyAPI/actions/runs/48229094466)，提交 `2be94076b3fa0c156f2f187d1ade69cbdf5b7b39`。该运行以假的源接口预演创建、轮换和停用。 |
-| 合成验收 | 首轮 [Actions 48230794995](https://github.com/ForceMind/MyAPI/actions/runs/48230794995) 在测试 socket 目录权限检查失败，消费者尚未启动。MyAPI 夹具改用私有测试目录，已固定修正提交 ded92f26eac683d6364feb609f034073e9639e91 复跑。 |
+| 合成验收 | 首轮 [Actions 48230794995](https://github.com/ForceMind/MyAPI/actions/runs/48230794995) 在测试 socket 目录权限检查失败，消费者尚未启动。MyAPI 夹具改用私有测试目录，固定修正提交 ded92f26eac683d6364feb609f034073e9639e91 的复验已通过。 |
 
 驱动由 MyAPI 的 Go 夹具在 Actions 中启动，参数为 `--source-socket` 与 `--channel-id`。父夹具通过环境变量 `MYAPI_CODEX_SYNC_TOKEN` 传入合成管理 Key。首次同步返回 `created` 后，Go 夹具更新同一渠道的合成令牌并发送一行 `rotate`。驱动返回 `rotated` 后，Go 夹具禁用同一渠道并发送 `disable`。驱动输出 `disabled` 且退出码为零才通过。夹具应沿用生产监听、鉴权和序列化，并通过其合成数据库更新渠道以便每次读请求走实际导出路径。
+
+### 实际 Unix socket 配对结果
+
+[Actions 48231377935](https://github.com/ForceMind/MyAPI/actions/runs/48231377935) 的三个作业全部成功。MyAPI 导出端锁定 `ded92f26eac683d6364feb609f034073e9639e91`，评估工作流与 Python 消费者锁定 `d901dc5289e012f57c30af9ec57033a6dfa5c97e`。配对作业实际启动 MyAPI 的私有 Unix socket，使用产品的管理 Key 鉴权、合成 SQLite 渠道数据和假 OAuth 刷新传输。目标 sub2api API 由测试夹具模拟。
+
+生产导出默认关闭，环境变量 `MYAPI_CODEX_SYNC_SOCKET` 指定独立的 Linux Unix socket。管理 Key 需要 `codex.sync.export` 权限和渠道白名单。四项 MyAPI 用例全部执行并通过，覆盖默认关闭、白名单与刷新、公开路由隔离，以及运行实际 Python 消费者。消费者先验证无效 Key 被拒且目标零写入，再验证首次创建、轮换后只更新同一账号 ID、源渠道禁用后暂停该账号。测试检查日志和状态中的令牌脱敏，Refresh Token 字段从未发送到目标。原版 MyAPI/sub2api 两个对照作业继续通过。
+
+[配对日志](https://github.com/ForceMind/MyAPI/actions/runs/48231377935/job/148055803980) · [MyAPI 导出修正提交](https://github.com/ForceMind/MyAPI/commit/ded92f26eac683d6364feb609f034073e9639e91)
+
+首轮失败来自测试目录权限。复验用私有测试目录，产品的父目录校验沿用原实现。本轮没有运行真实账户或真实供应商，也没有部署。实际目标服务的 Redis、调度和隧道仍需独立验收。
