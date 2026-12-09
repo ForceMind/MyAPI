@@ -135,4 +135,21 @@ SSE 与缓冲 JSON 共 20 例。缺失继续省略，显式 null、0 和正整�
 | --- | --- |
 | 核对源码 | 已确认 Chat 选号同时消费当前亲和哈希和上下文中的旧版哈希。出站身份由单独路径处理。 |
 | 最小候选和合成探针 | 已准备第三份候选补丁。候选作业显式启用测试专组，并在双账号夹具中记录首次查询、重访、旧记录、Responses 回退和出站身份。 |
-| Actions 与交接 | 两个固定 SHA 的对照和回归全部完成后回填实际提交、日志、派发轨迹和已知限制。 |
+| Actions 与交接 | 已回读四个成功作业、派发轨迹和跨作业回包差分，证据见下。 |
+
+### 亲和隔离验收结果
+
+[Actions 48216049886](https://github.com/ForceMind/MyAPI/actions/runs/48216049886) 的 MyAPI、原版 sub2api、三补丁 sub2api 和 Chat 回包及计费命令差分四个作业均通过。工作流提交为 `c7d2658d7ab256a16c54c44e4f1f2b0c4166c9e6`。两份源码回读分别为 MyAPI `e7ccbb7a1231c7430900a113313e6472a17e9432`、sub2api `aa5d53fe81509314f371d53e3b3aa6495ac88b00`。runner 回报第三份补丁的 SHA-256 为 `1c3f9880bed74c041eb965b6313d4cb2b8684e958535b468fdddeb3d7d9beb16`。
+
+| 探针 | 实测结果 |
+| --- | --- |
+| 原版同组同会话 | Key 1 首访和重访选 A，Key 2 首访也选 A。调低 A 的优先级后，独立冷会话选 B。 |
+| 启用隔离 | 分别走会话请求头、请求体 `prompt_cache_key` 和内容派生。每组中 Key 1 首访选 A，调优先级后独立冷会话和 Key 2 首访选 B，两枚 Key 重访分别命中 A 和 B。请求头用不同请求体提示重访，仍命中原绑定。 |
+| 模型和新 Key ID | 同一显式会话更换请求模型，或用新 Key ID 访问，首次亲和查询均未命中。原 Key 和原模型重访仍命中 A。 |
+| 旧记录和出站身份 | 启用组的 Chat 既未查询也未改写预置的无作用域当前记录和旧版记录，值和 TTL 一致。不在配置名单的 Chat 组和启用组的 `/v1/responses` 仍可读旧版记录。同一输入、Key 和上游账号的 `session_id` 与 `prompt_cache_key` 在开关两侧完全一致。 |
+| 四态和故障回归 | SSE 与 JSON 共 20 例通过，原版与候选结算命令一致。上游 503、响应头前后及流中断连均只派发 A。瞬时 429 派发 A/A，额度耗尽 429 派发 A/B，明确未建连可派发 A/B。三种未知结果各记录一次告警。 |
+| 渠道权重 | MyAPI 的 80:20 抽样边界通过。sub2api 的 32 个固定冷会话在优先级评分权重为 0 和 3 时分别选 A/B 11/21 和 24/8，沿用评分调度。 |
+
+[MyAPI 日志](https://github.com/ForceMind/MyAPI/actions/runs/48216049886/job/148004033907) · [原版 sub2api 日志](https://github.com/ForceMind/MyAPI/actions/runs/48216049886/job/148004033753) · [候选日志](https://github.com/ForceMind/MyAPI/actions/runs/48216049886/job/148004033452) · [缓存差分](https://github.com/ForceMind/MyAPI/actions/runs/48216049886/job/148005035852) · [候选证据包](https://github.com/ForceMind/MyAPI/actions/runs/48216049886/artifacts/16243671436)
+
+本候选由测试夹具显式配置一个纯 Codex OAuth 的合成组，默认配置值为 0。停用该候选路径时，将配置值恢复为 0 即沿用原有亲和查询，独立命名空间中的记录随 TTL 到期。夹具验证实际 handler 的缓存读写行为。两款产品的绑定时机仍不同。混合组启用条件、真实 Key 鉴权与 Redis、真实 DSH、供应商请求和 SQLite 迁移仍未验收。原 `dev` 指针与索引摘要已回读一致。
