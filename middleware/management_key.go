@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -227,7 +228,8 @@ func classifyManagementCredential(c *gin.Context, raw string) (*model.UserBase, 
 		return nil, service.AuthIdentity{}, service.ErrAuthTokenInvalid
 	}
 	metadata, err := key.Metadata()
-	if err != nil || user.Status != common.UserStatusEnabled || user.Role < common.RoleAdminUser {
+	if err != nil || user.Status != common.UserStatusEnabled || user.Role < common.RoleAdminUser ||
+		slices.Contains(metadata.Scopes, service.CodexSyncScope) {
 		return nil, service.AuthIdentity{}, service.ErrAuthTokenInvalid
 	}
 	c.Set(managementKeyContext, metadata)

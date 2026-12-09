@@ -2,6 +2,14 @@
 
 ## 当前执行方案
 
+### 本机 Codex 渠道同步导出 · 2026-12-08
+
+首版在 Linux Full 中通过独立 Unix socket 提供 `GET /api/internal/codex-sync/channels/{channel_id}`。仅在设置 `MYAPI_CODEX_SYNC_SOCKET` 时监听。为同机消费者指定一个受信组，socket 的父目录只允许服务账号和该组进入，确保消费者有权访问 socket。运行时使用已有 `CHANNEL_QUOTA_IDENTITY_KEYS` 核验持久化的账号绑定，并用单独的 HMAC 域派生非秘密的导出版本。消费者只比较版本是否相同。
+
+由 root 使用现有管理 Key 签发接口创建仅含 `codex.sync.export` 权限和非空 Codex 渠道白名单的 Key。专用 Key 只能访问 socket 导出；普通管理 Key 和控制台会话不能读取该接口。导出只读当前已保存的单 Key 渠道。禁用时省略 Access Token，过期、多 Key 或账号未经核实时返回冲突。即使撤销导出权限，消费者此前已获取的 Access Token 仍受供应商的有效期和撤销机制约束。MyAPI 继续独立负责 OAuth 刷新。
+
+GitHub Actions 的 Go 测试覆盖签发范围、socket 实际请求、假上游刷新、权限撤销、公开路由隔离和日志检查。若需在评估分支验证 Python 消费者，可将 `MYAPI_CODEX_SYNC_PROBE` 指向固定提交的 `probe_codex_sync_export.py`，再运行 `go test -count=1 -timeout=120s ./service -run '^TestCodexSyncSocketConsumerProbe$'`。该夹具启动实际 Unix socket，仅给子进程传入合成的机器 Key，并在创建完成后驱动假凭据刷新和渠道禁用。真实凭据接入与部署仍需另行确认。
+
 ### MyAPI 应用内升级排空 · 2026-12-08
 
 应用内暂停提交 `26db5586` 的[完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48031904443)通过。[Full + SQLite API-only 原包验收](https://github.com/ForceMind/MyAPI/actions/runs/48032199403)通过。下一步用[已验证源绑定的 Full 原包](https://github.com/ForceMind/MyAPI/actions/runs/48032199403/artifacts/16153738720)，在 Actions 重演旧版正常退出和长流超时的首次切换门槛。

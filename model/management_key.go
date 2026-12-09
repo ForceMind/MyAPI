@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -116,12 +117,17 @@ func RevokeManagementKey(ownerID, keyID int, now int64) error {
 
 // FindLiveManagementKey deliberately bypasses every identity/key cache.
 func FindLiveManagementKey(secret string, now int64) (*ManagementKey, *UserBase, error) {
+	return FindLiveManagementKeyContext(context.Background(), secret, now)
+}
+
+func FindLiveManagementKeyContext(ctx context.Context, secret string, now int64) (*ManagementKey, *UserBase, error) {
+	db := DB.WithContext(ctx)
 	var key ManagementKey
-	if err := DB.Where("secret_hash = ? AND revoked_at = ? AND expires_at > ?", ManagementKeyDigest(secret), 0, now).First(&key).Error; err != nil {
+	if err := db.Where("secret_hash = ? AND revoked_at = ? AND expires_at > ?", ManagementKeyDigest(secret), 0, now).First(&key).Error; err != nil {
 		return nil, nil, err
 	}
 	var owner User
-	if err := DB.Omit("password", "access_token").First(&owner, key.OwnerID).Error; err != nil {
+	if err := db.Omit("password", "access_token").First(&owner, key.OwnerID).Error; err != nil {
 		return nil, nil, err
 	}
 	return &key, owner.ToBaseUser(), nil

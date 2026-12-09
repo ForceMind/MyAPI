@@ -4,18 +4,22 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/ForceMind/MyAPI/common"
+	"github.com/ForceMind/MyAPI/constant"
 	"github.com/ForceMind/MyAPI/model"
 	"github.com/ForceMind/MyAPI/service/authz"
 )
 
 var ErrManagementKeyInput = errors.New("invalid management key input")
 
+// Codex sync is a separate credential audience and cannot be bundled with
+// the general management scopes.
 var ManagementKeyScopes = []string{"channels.read", "channels.operate", "tokens.read", "logs.read", "system.read", "operations.read", "operations.prepare", "operations.execute"}
 
 type CreateManagementKeyInput struct {
@@ -33,7 +37,7 @@ func ManagementScopeAvailable(user *model.UserBase, scope string) bool {
 		return false
 	}
 	switch scope {
-	case "operations.read", "operations.prepare", "operations.execute":
+	case "operations.read", "operations.prepare", "operations.execute", CodexSyncScope:
 		return user.Role == common.RoleRootUser
 	case "tokens.read", "logs.read", "system.read":
 		return true
@@ -86,6 +90,10 @@ func CreateManagementKey(owner *model.UserBase, input CreateManagementKeyInput) 
 	if input.ExpiresAt <= now || input.ExpiresAt > now+90*86400 {
 		return empty, "", ErrManagementKeyInput
 	}
+	codexSync := slices.Contains(input.Scopes, CodexSyncScope)
+	if codexSync && (len(input.Scopes) != 1 || len(input.ChannelIDs) == 0 || len(input.TokenIDs) != 0) {
+		return empty, "", ErrManagementKeyInput
+	}
 	seen := map[string]bool{}
 	for _, scope := range input.Scopes {
 		if strings.HasPrefix(scope, "operations.") && (len(input.ChannelIDs) != 0 || len(input.TokenIDs) != 0) {
@@ -125,7 +133,11 @@ func CreateManagementKey(owner *model.UserBase, input CreateManagementKeyInput) 
 	}
 	if len(input.ChannelIDs) > 0 {
 		var count int64
-		if err := model.DB.Model(&model.Channel{}).Where("id IN ?", input.ChannelIDs).Count(&count).Error; err != nil {
+		query := model.DB.Model(&model.Channel{}).Where("id IN ?", input.ChannelIDs)
+		if codexSync {
+			query = query.Where("type = ?", constant.ChannelTypeCodex)
+		}
+		if err := query.Count(&count).Error; err != nil {
 			return empty, "", err
 		}
 		if count != int64(len(input.ChannelIDs)) {

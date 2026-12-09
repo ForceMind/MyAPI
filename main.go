@@ -253,6 +253,19 @@ func main() {
 		listenAddress = net.JoinHostPort(bindAddress, port)
 	}
 
+	if os.Getenv(service.CodexSyncSocketEnv) != "" && middleware.CurrentEdition() != middleware.EditionFull {
+		common.FatalLog("Codex sync is only available in Full")
+		return
+	}
+	codexSync, err := service.StartCodexSync()
+	if err != nil {
+		common.FatalLog("failed to start Codex sync: " + err.Error())
+		return
+	}
+	if codexSync != nil {
+		defer codexSync.Close()
+	}
+
 	srv := &http.Server{
 		Addr:      listenAddress,
 		Handler:   server,
