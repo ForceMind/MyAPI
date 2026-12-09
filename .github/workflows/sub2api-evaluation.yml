@@ -66,6 +66,10 @@ jobs:
         with:
           go-version-file: ${{ matrix.module }}/go.mod
           cache-dependency-path: ${{ matrix.module }}/go.sum
+      - name: Verify Codex channel sync with fake loopback APIs
+        if: matrix.gateway == 'myapi'
+        working-directory: harness
+        run: python3 -B -m unittest discover -v -s tools/sub2api-evaluation -p 'test_sync_codex_channels.py'
       - name: Run MyAPI Chat, affinity, replay and routing contracts
         if: matrix.gateway == 'myapi'
         working-directory: pinned
@@ -79,8 +83,8 @@ jobs:
         working-directory: pinned/backend
         run: |
           set -euo pipefail
-          go test -tags unit -json -p 2 -count=1 -timeout=4m ./internal/handler ./internal/service \
-            -run '^(TestMyAPIEvaluation.*|TestOpenAIGatewayService_SelectAccountWithScheduler_(SessionStickyRateLimitedAccountFallsBackToFreshCandidate|UsesAccountPriorityWithinGroupPool|LoadBalanceDistributesAcrossSessions)|TestBuildOpenAIWeightedSelectionOrder_DeterministicBySessionSeed)$' \
+          go test -tags unit -json -p 2 -count=1 -timeout=4m ./internal/handler ./internal/service ./internal/handler/admin \
+            -run '^(TestMyAPIEvaluation.*|TestOpenAIGatewayService_SelectAccountWithScheduler_(SessionStickyRateLimitedAccountFallsBackToFreshCandidate|UsesAccountPriorityWithinGroupPool|LoadBalanceDistributesAcrossSessions)|TestBuildOpenAIWeightedSelectionOrder_DeterministicBySessionSeed|TestScopedAdminCredentialWritesInvalidateAfterCommit|TestScopedAdminWriteModelMappingEnforcesScopeAndPreservesCredentials|TestScopedAdminWriteEnforcesScopeAndAtomicCreate)$' \
             | tee ../../evidence/tests.jsonl
       - name: Write probe evidence to the job summary
         if: ${{ !cancelled() }}

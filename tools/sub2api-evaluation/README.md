@@ -56,3 +56,46 @@ sub2api 轻量模式每例各一条用量日志，日志行数无法确认上游
 配置核对中，`max_account_switches: 0` 会回落到 handler 默认上限，正数只限制换号次数。关闭 transport cooldown 只改变账号冷却，传输错误仍返回 failover 错误。候选补丁宜限定在 Codex OAuth 的 Chat→Responses，遇到普通 503 或无法确认请求未发送的响应头前传输错误时，阻止同账号和跨账号再次派发，保留真实失败及结果未知的证据。补丁需另获批准。验收用同一组假上游回归明确拒绝与瞬时 429、响应头后断连和正常 SSE。没有上线或迁移演练。
 
 [MyAPI 补测日志](https://github.com/ForceMind/MyAPI/actions/runs/48015608549/job/147303817165) · [sub2api 补测日志](https://github.com/ForceMind/MyAPI/actions/runs/48015608549/job/147303817786)
+
+## Codex 渠道 Access Token 同步
+
+批准范围是评估分支中的同步脚本和 GitHub Actions 合成验证。MyAPI 产品代码、官方 sub2api 和服务器配置均沿用原样。MyAPI 受限导出接口的草案已发给原 MyAPI 聊天。此处先用假接口验收消费者。
+
+| 步骤 | 验收条件及状态 |
+| --- | --- |
+| 核对接口 | 已核对固定版 sub2api 的受限账号创建、按 ID 更新、凭证字段合并及更新后令牌缓存失效。 |
+| 实现脚本 | 已实现按渠道白名单轮询，仅写指定 sub2api 组。首次创建账号，以后按本地记录的账号 ID 更新。 |
+| 合成验证 | 使用假 MyAPI 导出和假 sub2api 管理接口验证创建、轮换、重试、拒绝非法导出及目标边界。待回读 GitHub Actions。 |
+
+### 配置
+
+`sync_codex_channels.py` 使用 Python 3.11+ 标准库。下面是本机回环示例。实际使用内网 HTTPS，或在同机通过回环 HTTP 接入。
+
+```json
+{
+  "source_url": "http://127.0.0.1:3100",
+  "target_url": "http://127.0.0.1:3200",
+  "source_name": "myapi-test",
+  "target_group_id": 7,
+  "channel_ids": [42]
+}
+```
+
+通过受保护的进程环境注入 `MYAPI_CODEX_SYNC_TOKEN` 和 `SUB2API_CODEX_SYNC_ADMIN_KEY`。后者使用 `adm_sc_` 类型的受限管理 Key，仅授权指定组的 OpenAI OAuth 账号。首次创建使用 `accounts.create`。日常获取账号状态、写入令牌和模型映射、更新到期时间以及响应源端禁用所需权限为 `accounts.read`、`accounts.credentials`、`accounts.models.write`、`accounts.schedule`、`accounts.status`。保留创建权限可自动加入白名单中的新渠道。
+
+```sh
+python3 sync_codex_channels.py --config sync.json --state /private/codex-sync/state.json --interval 60
+```
+
+省略 `--interval` 时仅运行一轮，并在任一渠道失败时返回非零退出码。状态文件使用单写进程锁和原子替换。它保存来源标识、目标账号 ID、版本、到期时间和令牌摘要。运行目录由同步进程独占。配置和状态不保存明文令牌。
+
+### 导出契约
+
+MyAPI 的拟议内网接口为 `GET /api/internal/codex-sync/channels/{channel_id}`。响应形状为 `{"success":true,"data":{...}}`。启用渠道返回 `channel_id`、`enabled`、`account_id`、`access_token`、RFC3339 格式的 `expires_at`、非秘密 `version` 和非空 `model_mapping`。禁用渠道只需返回 `channel_id` 和 `enabled:false`。权限由 MyAPI 校验渠道白名单，并对响应设为不可缓存。源端在令牌或导出配置变化后更新版本。凭据仅包括当前 Access Token，Refresh Token 留在负责刷新的 MyAPI。
+
+### 更新及恢复
+
+- 创建账号的响应丢失时，下一轮按来源标识在目标组查找唯一账号。无法确认时保留待确认记录。查清原创建没有提交且同步进程停止后，才能人工清理该待确认记录。
+- 令牌更新按固定 ID 执行。模型映射与到期时间同步写入。较早到期的令牌以及同一到期时间换成不同令牌都拒绝覆盖。本轮 Hash 用于区分令牌，读取日志只显示渠道 ID 和同步状态。
+- 目标设置到期自动暂停。源端明确禁用时，脚本暂停目标账号。后续更新凭据时保留 sub2api 当前的调度状态，管理员确认后可恢复已暂停的账号。源服务暂时不可达期间，目标沿用最后确认、尚未到期的凭据。
+- 合成 HTTP 测试验证脚本的接口交互。原版 sub2api 在真实部署中的权限配置、调度状态及 Redis 缓存更新还需独立验收。
