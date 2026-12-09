@@ -3,9 +3,11 @@
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
 import time
@@ -50,9 +52,26 @@ def base_url(value):
     return value.rstrip("/")
 
 
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("localhost", timeout=15)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+
 class API:
-    def __init__(self, origin, headers, source=False):
-        self.origin = base_url(origin)
+    def __init__(self, origin, headers, source=False, socket_path=None):
+        if socket_path is not None and (
+            not isinstance(socket_path, str) or not Path(socket_path).is_absolute()
+            or "\0" in socket_path or not hasattr(socket, "AF_UNIX")
+        ):
+            raise SyncError("source_socket must be an absolute Unix socket path")
+        self.socket_path = socket_path
+        self.origin = f"unix:{socket_path}" if socket_path is not None else base_url(origin)
         self.headers = {"Accept": "application/json", **headers}
         self.source = source
         self.opener = build_opener(ProxyHandler({}), NoRedirect())
@@ -63,18 +82,29 @@ class API:
         if payload is not None:
             headers["Content-Type"] = "application/json"
             body = json.dumps(payload).encode()
-        req = Request(self.origin + path, data=body, headers=headers, method=method)
         service = "MyAPI export" if self.source else "sub2api admin"
         try:
-            with self.opener.open(req, timeout=15) as reply:
-                raw = reply.read(1024 * 1024 + 1)
+            if self.socket_path is not None:
+                connection = UnixHTTPConnection(self.socket_path)
+                try:
+                    connection.request(method, path, body=body, headers=headers)
+                    with connection.getresponse() as reply:
+                        if not 200 <= reply.status < 300:
+                            raise SyncError(f"{service} returned HTTP {reply.status}")
+                        raw = reply.read(1024 * 1024 + 1)
+                finally:
+                    connection.close()
+            else:
+                req = Request(self.origin + path, data=body, headers=headers, method=method)
+                with self.opener.open(req, timeout=15) as reply:
+                    raw = reply.read(1024 * 1024 + 1)
             if len(raw) > 1024 * 1024:
                 raise SyncError(f"{service} response too large")
             result = json.loads(raw)
         except HTTPError as err:
             err.close()
             raise SyncError(f"{service} returned HTTP {err.code}") from None
-        except (URLError, OSError, ValueError):
+        except (URLError, OSError, ValueError, http.client.HTTPException):
             raise SyncError(f"{service} request failed or returned invalid JSON") from None
         success = isinstance(result, dict) and (
             result.get("success") is True if self.source
@@ -267,7 +297,12 @@ def run(config_path, state_path, interval):
     target_token = os.environ.get("SUB2API_CODEX_SYNC_ADMIN_KEY", "")
     if not source_token or not target_token.startswith("adm_sc_"):
         raise SyncError("set the MyAPI export token and a scoped sub2api admin Key")
-    source = API(config.get("source_url"), {"Authorization": f"Bearer {source_token}"}, source=True)
+    if ("source_url" in config) == ("source_socket" in config):
+        raise SyncError("set either source_socket or source_url")
+    source = API(
+        config.get("source_url"), {"Authorization": f"Bearer {source_token}"},
+        source=True, socket_path=config.get("source_socket"),
+    )
     target = API(config.get("target_url"), {"x-api-key": target_token})
     identity = {
         "source_name": name, "source_url": source.origin, "target_url": target.origin,

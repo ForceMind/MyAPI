@@ -1,5 +1,7 @@
 import json
 import os
+import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -40,7 +42,7 @@ class FakeGateways:
 
 
 @contextmanager
-def serve(gateways, source):
+def serve(gateways, source, socket_path=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             pass
@@ -122,11 +124,16 @@ def serve(gateways, source):
             row.update(data)
             return self.ok({"id": account_id})
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    if socket_path is None:
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        origin = f"http://127.0.0.1:{server.server_port}"
+    else:
+        server = socketserver.ThreadingUnixStreamServer(str(socket_path), Handler)
+        origin = str(socket_path)
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
     try:
-        yield f"http://127.0.0.1:{server.server_port}"
+        yield origin
     finally:
         server.shutdown()
         server.server_close()
@@ -232,6 +239,20 @@ class SyncTest(unittest.TestCase):
         self.fake.token("v2", SECOND_EXPIRY)
         self.assertIn("identity or group changed", self.sync(expected=1))
         self.assertEqual(len(self.fake.writes), 1)
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX") and os.name != "nt", "Unix socket test")
+    def test_myapi_export_over_unix_socket(self):
+        path = self.config.with_name("export.socket")
+        source = self.enterContext(serve(self.fake, source=True, socket_path=path))
+        config = json.loads(self.config.read_text(encoding="utf-8"))
+        del config["source_url"]
+        config["source_socket"] = source
+        self.config.write_text(json.dumps(config), encoding="utf-8")
+
+        self.assertIn("created", self.sync())
+        self.fake.token("v2", SECOND_EXPIRY)
+        self.assertIn("updated", self.sync())
+        self.assertEqual(self.fake.rows[501]["credentials"]["access_token"], "fake-access-v2")
 
     def test_refuses_redirect_and_global_admin_key(self):
         self.fake.redirect_export = self.target

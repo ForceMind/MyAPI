@@ -59,7 +59,7 @@ sub2api 轻量模式每例各一条用量日志，日志行数无法确认上游
 
 ## Codex 渠道 Access Token 同步
 
-批准范围是评估分支中的同步脚本和 GitHub Actions 合成验证。MyAPI 产品代码、官方 sub2api 和服务器配置均沿用原样。MyAPI 受限导出接口的草案已发给原 MyAPI 聊天。此处先用假接口验收消费者。
+批准范围是评估分支中的同步脚本和 GitHub Actions 合成验证。MyAPI 产品代码、官方 sub2api 和服务器配置均沿用原样。MyAPI 受限导出接口的草案已发给原 MyAPI 聊天。MyAPI 聊天提出同机 Unix socket 导出并已确认响应字段。此处用假接口验收消费者。
 
 | 步骤 | 验收条件及状态 |
 | --- | --- |
@@ -69,11 +69,11 @@ sub2api 轻量模式每例各一条用量日志，日志行数无法确认上游
 
 ### 配置
 
-`sync_codex_channels.py` 使用 Python 3.11+ 标准库。下面是本机回环示例。实际使用内网 HTTPS，或在同机通过回环 HTTP 接入。
+`sync_codex_channels.py` 使用 Python 3.11+ 标准库。同机部署通过 MyAPI 的 Unix socket 读取导出。合成验证也支持用 source_url 指向 HTTP 回环，source_socket 和 source_url 只设置一个。目标管理 API 使用内网 HTTPS 或同机回环。
 
 ```json
 {
-  "source_url": "http://127.0.0.1:3100",
+  "source_socket": "/run/myapi/codex-sync.sock",
   "target_url": "http://127.0.0.1:3200",
   "source_name": "myapi-test",
   "target_group_id": 7,
