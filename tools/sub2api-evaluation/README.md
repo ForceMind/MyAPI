@@ -128,7 +128,7 @@ MyAPI 的拟议内网接口为 `GET /api/internal/codex-sync/channels/{channel_i
 
 [配对日志](https://github.com/ForceMind/MyAPI/actions/runs/48231377935/job/148055803980) · [MyAPI 导出修正提交](https://github.com/ForceMind/MyAPI/commit/ded92f26eac683d6364feb609f034073e9639e91)
 
-首轮失败来自测试目录权限。复验用私有测试目录，产品的父目录校验沿用原实现。本轮没有运行真实账户或真实供应商，也没有部署。实际目标服务的 Redis、调度和隧道仍需独立验收。
+首轮失败来自测试目录权限。复验用私有测试目录，产品的父目录校验沿用原实现。本轮没有运行真实账户或真实供应商，也没有部署。实际目标服务的 Redis 与调度合成验收见下节。隧道部署仍需独立验收。
 
 同一导出提交的 [MyAPI 全量 CI 48231124535](https://github.com/ForceMind/MyAPI/actions/runs/48231124535) 已结束。后端作业到达 35 分钟时限，在原有竞态检查步骤被取消。全量 CI 尚无完整通过证据，导出和消费者的定向联调结果见上。
 
@@ -141,3 +141,13 @@ MyAPI 的拟议内网接口为 `GET /api/internal/codex-sync/channels/{channel_i
 | 目标端测试入口 | 复用原版受限账号路由、实际账号仓储、Redis 调度和令牌缓存。目标端由夹具注入合成受限 principal。 |
 | 三阶段联调 | 固定 SHA 的实际 MyAPI socket 经 Python 脚本接目标端。预热旧令牌及会话，验证轮换清缓存并取到新令牌，禁用后用同一会话无法选中。首轮 [Actions 48237907015](https://github.com/ForceMind/MyAPI/actions/runs/48237907015) 在注入夹具缺少 testing 导入处停止，原版代码和 Redis 尚未进入联调。 |
 | 全量 CI | 已确认获准把 MyAPI 后端作业的总上限由 35 分钟调整为 50 分钟。等待 MyAPI 聊天的提交及运行结果。 |
+
+### Redis 联调验收
+
+[Actions 48238357203](https://github.com/ForceMind/MyAPI/actions/runs/48238357203) 四个作业全部通过。锁定 MyAPI `ded92f26eac683d6364feb609f034073e9639e91`、未改的 sub2api `aa5d53fe81509314f371d53e3b3aa6495ac88b00`、评估夹具 `e7ed7836d30be8eb654aea1ae995c20ec61caeb7`。MyAPI 的真实 Unix socket 和 Python 脚本通过目标的原版受限账号路由、仓储及 PostgreSQL 提交创建和更新同一个账号。真实 Redis记录了旧凭据预热、提交后旧值失效、原版 OAuth 令牌提供者重新读取并缓存新值。渠道禁用后，用相同分组、模型和已预热的会话调用原版调度器，账号被排除。
+
+权限定向验证覆盖 MyAPI 管理 Key 鉴权与 sub2api 在合成受限身份下的只读权限拒绝。目标的真实管理 Key 签发与验证未接入这份夹具。测试覆盖令牌解析、缓存和账号选择，未向模型端点发起 HTTP 请求。目标 PostgreSQL 未收到 Refresh Token，消费者日志与本地状态文件未记录明文凭据。
+
+[真实 Redis 联调日志](https://github.com/ForceMind/MyAPI/actions/runs/48238357203/job/148078967397) · [合成证据包](https://github.com/ForceMind/MyAPI/actions/runs/48238357203/artifacts/16254235015)
+
+MyAPI 全量 CI 的复验运行是 [48236978947](https://github.com/ForceMind/MyAPI/actions/runs/48236978947)。`dev` 提交 `d14371a30b95fcac14688e240e134e13dee38ce2` 相对合成验证所用 MyAPI 提交只将后端作业总时限从 35 分钟改为 50 分钟。
