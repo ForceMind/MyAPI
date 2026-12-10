@@ -9,7 +9,7 @@ permissions:
   contents: read
 env:
   GOWORK: 'off'
-  MYAPI_SHA: e79329708b0179c8d198ea9547959a32d773589b
+  MYAPI_SHA: c55dd56c8a50729a1b4b58c510d09e033512d080
   SUB2API_SHA: aa5d53fe81509314f371d53e3b3aa6495ac88b00
 
 jobs:
