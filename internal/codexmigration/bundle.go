@@ -39,6 +39,10 @@ type Receiver struct {
 	recipient   *age.X25519Recipient
 }
 
+func (r Receiver) RequestID() string { return r.requestID }
+
+func (r Receiver) ExpiresAt() time.Time { return r.expiresAt }
+
 type receiverFile struct {
 	Version     int    `json:"version"`
 	RequestID   string `json:"request_id"`

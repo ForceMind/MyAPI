@@ -1,0 +1,212 @@
+package model
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"filippo.io/age"
+	"github.com/ForceMind/MyAPI/common"
+	"github.com/ForceMind/MyAPI/internal/codexmigration"
+	"github.com/glebarez/sqlite"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
+)
+
+func TestCodexMigrationGateConfiguredDatabases(t *testing.T) {
+	for _, cfg := range []struct{ name, dsn string }{
+		{"sqlite", ""}, {"mysql", "MYAPI_B2_MYSQL_DSN"}, {"postgres", "MYAPI_B2_POSTGRES_DSN"},
+	} {
+		t.Run(cfg.name, func(t *testing.T) {
+			var dialect gorm.Dialector
+			if cfg.dsn == "" {
+				dialect = sqlite.Open(filepath.Join(t.TempDir(), "migration.db"))
+			} else {
+				if os.Getenv("MYAPI_B2_DATABASE_TESTS") != "1" {
+					t.Skip("requires explicitly configured disposable B2 database")
+				}
+				var err error
+				dialect, err = b2SubmissionDatabaseDialector(cfg.name, strings.TrimSpace(os.Getenv(cfg.dsn)))
+				require.NoError(t, err)
+			}
+			id, err := uuid.NewRandom()
+			require.NoError(t, err)
+			prefix := "cm_" + id.String()[:8] + "_"
+			dbConfig := &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: prefix}}
+			db, err := gorm.Open(dialect, dbConfig)
+			require.NoError(t, err)
+			openedDB, err := db.DB()
+			require.NoError(t, err)
+			if cfg.dsn == "" {
+				openedDB.SetMaxOpenConns(1)
+			}
+			t.Cleanup(func() {
+				require.NoError(t, db.Migrator().DropTable(&CodexMigrationOperation{}, &CodexMigrationAccount{}, &CodexMigrationBatch{}))
+				require.NoError(t, openedDB.Close())
+			})
+			require.NoError(t, db.AutoMigrate(&CodexMigrationBatch{}, &CodexMigrationAccount{}, &CodexMigrationOperation{}))
+			ctx := context.Background()
+			one, two, three := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+			members := []CodexMigrationMember{{ChannelID: 2, Identity: two}, {ChannelID: 1, Identity: one}}
+			pkg := "fd908069-72f1-46bc-95d5-29fa26ee64b3"
+			conflictingPkg := "d139f16b-9a40-489f-a2ed-02b742732186"
+
+			// Existing requests keep their slots while the pause prevents more.
+			relay, err := StartCodexMigrationOperation(ctx, db, one, CodexMigrationRelay)
+			require.NoError(t, err)
+			refresh, err := StartCodexMigrationOperation(ctx, db, two, CodexMigrationRefresh)
+			require.NoError(t, err)
+			_, err = StartCodexMigrationOperation(ctx, db, two, CodexMigrationRefresh)
+			require.ErrorIs(t, err, ErrCodexMigrationRefreshBusy)
+			require.NoError(t, PauseCodexMigrationAccounts(ctx, db, pkg, members))
+			require.NoError(t, PauseCodexMigrationAccounts(ctx, db, pkg, []CodexMigrationMember{members[1], members[0]}))
+			require.ErrorIs(t, PauseCodexMigrationAccounts(ctx, db, pkg, members[:1]), ErrCodexMigrationConflict)
+			// The independent account sorts before the colliding account.
+			require.ErrorIs(t, PauseCodexMigrationAccounts(ctx, db, conflictingPkg, []CodexMigrationMember{
+				{ChannelID: 3, Identity: strings.Repeat("1", 64)}, {ChannelID: 1, Identity: one},
+			}), ErrCodexMigrationConflict)
+			independent, err := StartCodexMigrationOperation(ctx, db, strings.Repeat("1", 64), CodexMigrationRelay)
+			require.NoError(t, err)
+			require.NoError(t, FinishCodexMigrationOperation(ctx, db, strings.Repeat("1", 64), independent, true))
+			_, err = ReadCodexMigrationStatus(ctx, db, conflictingPkg)
+			require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+
+			_, err = StartCodexMigrationOperation(ctx, db, one, CodexMigrationRelay)
+			require.ErrorIs(t, err, ErrCodexMigrationPaused)
+			_, err = StartCodexMigrationOperation(ctx, db, two, CodexMigrationRefresh)
+			require.ErrorIs(t, err, ErrCodexMigrationPaused)
+
+			status, err := ReadCodexMigrationStatus(ctx, db, pkg)
+			require.NoError(t, err)
+			assert.Equal(t, []CodexMigrationAccountStatus{{ChannelID: 1, ActiveRelays: 1}, {ChannelID: 2, ActiveRefresh: 1}}, status)
+			require.NoError(t, FinishCodexMigrationOperation(ctx, db, two, relay, true))
+			require.NoError(t, FinishCodexMigrationOperation(ctx, db, two, refresh, false))
+			require.NoError(t, FinishCodexMigrationOperation(ctx, db, two, refresh, true))
+			if cfg.dsn == "" {
+				require.NoError(t, openedDB.Close())
+				reopenedDB, err := gorm.Open(dialect, dbConfig)
+				require.NoError(t, err)
+				openedDB, err = reopenedDB.DB()
+				require.NoError(t, err)
+				openedDB.SetMaxOpenConns(1)
+				db = reopenedDB
+			}
+			status, err = ReadCodexMigrationStatus(ctx, db, pkg)
+			require.NoError(t, err)
+			assert.Equal(t, []CodexMigrationAccountStatus{{ChannelID: 1, ActiveRelays: 1}, {ChannelID: 2, UnknownEffects: 1}}, status)
+			_, err = StartCodexMigrationOperation(ctx, db, two, CodexMigrationRelay)
+			require.ErrorIs(t, err, ErrCodexMigrationPaused)
+			require.NoError(t, FinishCodexMigrationOperation(ctx, db, one, relay, true))
+			require.NoError(t, FinishCodexMigrationOperation(ctx, db, one, relay, true))
+			status, err = ReadCodexMigrationStatus(ctx, db, pkg)
+			require.NoError(t, err)
+			assert.Equal(t, []CodexMigrationAccountStatus{{ChannelID: 1}, {ChannelID: 2, UnknownEffects: 1}}, status)
+			unrelated, err := StartCodexMigrationOperation(ctx, db, three, CodexMigrationRefresh)
+			require.NoError(t, err)
+			require.NoError(t, FinishCodexMigrationOperation(ctx, db, three, unrelated, true))
+
+			start := make(chan struct{})
+			pauseResult := make(chan error, 1)
+			type admissionResult struct {
+				id  string
+				err error
+			}
+			admission := make(chan admissionResult, 1)
+			racePackage := "8fb999d0-316c-4ee2-a74a-bb0cce8f24f6"
+			go func() {
+				<-start
+				pauseResult <- PauseCodexMigrationAccounts(ctx, db, racePackage, []CodexMigrationMember{{ChannelID: 3, Identity: three}})
+			}()
+			go func() {
+				<-start
+				id, err := StartCodexMigrationOperation(ctx, db, three, CodexMigrationRelay)
+				admission <- admissionResult{id: id, err: err}
+			}()
+			close(start)
+			require.NoError(t, <-pauseResult)
+			started := <-admission
+			status, err = ReadCodexMigrationStatus(ctx, db, racePackage)
+			require.NoError(t, err)
+			if started.err == nil {
+				assert.Equal(t, []CodexMigrationAccountStatus{{ChannelID: 3, ActiveRelays: 1}}, status)
+				require.NoError(t, FinishCodexMigrationOperation(ctx, db, three, started.id, true))
+			} else {
+				require.ErrorIs(t, started.err, ErrCodexMigrationPaused)
+				assert.Equal(t, []CodexMigrationAccountStatus{{ChannelID: 3}}, status)
+			}
+
+			testCodexMigrationRetention(t, ctx, db)
+		})
+	}
+}
+
+func testCodexMigrationRetention(t *testing.T, ctx context.Context, db *gorm.DB) {
+	t.Helper()
+	now := time.Date(2026, 12, 9, 20, 0, 0, 0, time.UTC)
+	expires := now.Add(10 * time.Minute)
+	private, err := age.GenerateX25519Identity()
+	require.NoError(t, err)
+	recipient := private.Recipient().String()
+	fingerprint := fmt.Sprintf("%x", sha256.Sum256([]byte(recipient)))
+	requestID := "7a2a5753-18a5-4e3e-9c52-9ef45217616f"
+	file, err := common.Marshal(map[string]any{
+		"version": 1, "request_id": requestID, "recipient": recipient,
+		"recipient_sha256": fingerprint, "expires_at": expires.Format(time.RFC3339),
+	})
+	require.NoError(t, err)
+	request, err := codexmigration.ParseReceiver(file, fingerprint, now)
+	require.NoError(t, err)
+	input := CodexMigrationExportBinding{
+		ReceiverRequestID: requestID, SourceInstanceID: "synthetic-source", OwnerID: 10,
+		RecipientFingerprint: fingerprint, ReceiverFile: file, IssuedAt: now.Unix(), ExpiresAt: expires.Unix(),
+	}
+	identity := strings.Repeat("d", 64)
+	members := []CodexMigrationMember{{ChannelID: 1, Identity: identity}}
+	inFlight, err := StartCodexMigrationOperation(ctx, db, identity, CodexMigrationRelay)
+	require.NoError(t, err)
+	batch, err := ReserveCodexMigrationBatch(ctx, db, input, members)
+	require.NoError(t, err)
+	retry, err := ReserveCodexMigrationBatch(ctx, db, input, members)
+	require.NoError(t, err)
+	assert.Equal(t, batch.PackageID, retry.PackageID)
+	input.OwnerID = 11
+	_, err = ReserveCodexMigrationBatch(ctx, db, input, members)
+	require.ErrorIs(t, err, ErrCodexMigrationConflict)
+
+	snapshot := codexmigration.AccountSnapshot{
+		ChannelID: 1, ChannelName: "synthetic channel",
+		Credentials: codexmigration.Credentials{
+			AccessToken: "synthetic-access", RefreshToken: "synthetic-refresh",
+			ChatGPTAccountID: "synthetic-account", ClientID: "synthetic-client",
+			ExpiresAt: now.Add(time.Hour).Format(time.RFC3339),
+		},
+	}
+	first, err := codexmigration.EncryptBundle(request, input.SourceInstanceID, batch.PackageID, now, expires, []codexmigration.AccountSnapshot{snapshot})
+	require.NoError(t, err)
+	_, err = SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, first.Ciphertext, now.Unix())
+	require.ErrorIs(t, err, ErrCodexMigrationPaused)
+	require.NoError(t, FinishCodexMigrationOperation(ctx, db, identity, inFlight, true))
+	second, err := codexmigration.EncryptBundle(request, input.SourceInstanceID, batch.PackageID, now, expires, []codexmigration.AccountSnapshot{snapshot})
+	require.NoError(t, err)
+	saved, err := SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, second.Ciphertext, now.Unix())
+	require.NoError(t, err)
+	assert.Equal(t, second.SHA256, saved.CiphertextDigest)
+	reopened, err := SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, first.Ciphertext, now.Unix())
+	require.NoError(t, err)
+	assert.Equal(t, second.Ciphertext, reopened.Ciphertext)
+	assert.Equal(t, second.SHA256, reopened.CiphertextDigest)
+	_, err = SaveCodexMigrationCiphertext(ctx, db, 11, batch.PackageID, first.Ciphertext, now.Unix())
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	_, err = SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, first.Ciphertext, expires.Unix())
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	_, err = StartCodexMigrationOperation(ctx, db, identity, CodexMigrationRefresh)
+	require.ErrorIs(t, err, ErrCodexMigrationPaused)
+}
