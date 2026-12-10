@@ -65,10 +65,10 @@ type CodexMigrationOperation struct {
 }
 
 type CodexMigrationAccountStatus struct {
-	ChannelID      int
-	ActiveRelays   int
-	ActiveRefresh  int
-	UnknownEffects int
+	ChannelID      int `json:"channel_id"`
+	ActiveRelays   int `json:"active_relays"`
+	ActiveRefresh  int `json:"active_refresh"`
+	UnknownEffects int `json:"unknown_effects"`
 }
 
 type CodexMigrationMember struct {

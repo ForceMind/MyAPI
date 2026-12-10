@@ -186,7 +186,7 @@ func testCodexMigrationRetention(t *testing.T, ctx context.Context, db *gorm.DB)
 		Credentials: codexmigration.Credentials{
 			AccessToken: "synthetic-access", RefreshToken: "synthetic-refresh",
 			ChatGPTAccountID: "synthetic-account", ClientID: "synthetic-client",
-			ExpiresAt: now.Add(time.Hour).Format(time.RFC3339),
+			ExpiresAt: now.Add(time.Hour).Format(time.RFC3339), ModelMapping: map[string]string{"codex": "codex"},
 		},
 	}
 	first, err := codexmigration.EncryptBundle(request, input.SourceInstanceID, batch.PackageID, now, expires, []codexmigration.AccountSnapshot{snapshot})

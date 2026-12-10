@@ -152,16 +152,13 @@ func EncryptBundle(receiver Receiver, sourceInstanceID, packageID string, issued
 			!validText(snapshot.ChannelName, 512) || !validText(c.ChatGPTAccountID, 200) ||
 			!validText(c.AccessToken, 32<<10) || !validText(c.RefreshToken, 32<<10) ||
 			!validText(c.ClientID, 256) || !ok || tokenExpiry.Before(expiresAt) ||
-			len(c.ModelMapping) > 256 {
+			len(c.ModelMapping) == 0 || len(c.ModelMapping) > 256 {
 			return EncryptedBundle{}, ErrInvalidBundle
 		}
 		for source, target := range c.ModelMapping {
 			if !validText(source, 256) || !validText(target, 256) {
 				return EncryptedBundle{}, ErrInvalidBundle
 			}
-		}
-		if c.ModelMapping == nil {
-			c.ModelMapping = map[string]string{}
 		}
 		channels[snapshot.ChannelID] = true
 		identities[c.ChatGPTAccountID] = true

@@ -58,13 +58,13 @@ func TestCodexMigrationConsumerFixture(t *testing.T) {
 			ChatGPTAccountID: "fixture-codex-1",
 			AccessToken:      syntheticAccessToken(t, "fixture-codex-1"),
 			RefreshToken:     "fixture-refresh-1",
-			ExpiresAt: tokenExpiry, ClientID: clientID,
+			ExpiresAt: tokenExpiry, ClientID: clientID, ModelMapping: map[string]string{"codex": "codex"},
 		}},
 		{ChannelID: 2, ChannelName: "Synthetic connection 2", Credentials: codexmigration.Credentials{
 			ChatGPTAccountID: "fixture-codex-2",
 			AccessToken:      syntheticAccessToken(t, "fixture-codex-2"),
 			RefreshToken:     "fixture-refresh-2",
-			ExpiresAt: tokenExpiry, ClientID: clientID,
+			ExpiresAt: tokenExpiry, ClientID: clientID, ModelMapping: map[string]string{"codex": "codex"},
 		}},
 	}
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "source.db")), &gorm.Config{

@@ -66,9 +66,12 @@
 
 本次增加 `internal/codexmigration` 中的 v1 文件校验与加密和合成回归覆盖。它无监听入口、无生产数据读写、无供应商访问。当前仓库既有私有 socket 仍负责原有的短期导出。文件层提交 `1a243bc4` 的 [完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48483429457) 为 12 个作业通过、10 个按条件跳过。后端日志确认 `internal/codexmigration` 测试通过。
 
-第二批增加账号暂停与出包的持久化基础。开始迁移在同一提交里固定接收请求、所有人、批次和账号范围，保留在途的 Relay 和刷新状态；效果未确认的操作阻止出包，过期不解除暂停。首个提交的密文是同批重试的唯一下载内容。三库回归使用既有的 SQLite、MySQL 5.7 和 PostgreSQL 9.6 测试作业。本批尚未接入生产选路、OAuth 刷新或页面。
+第二批增加账号暂停与出包的持久化基础。提交 `9ab38cc1` 的 [完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48487483280) 12 个作业通过、10 个按条件跳过，专项日志分别记录 SQLite、MySQL 和 PostgreSQL 通过。开始迁移在同一提交里固定接收请求、所有人、批次和账号范围，保留在途的 Relay 和刷新状态；效果未确认的操作阻止出包，过期不解除暂停。首个提交的密文是同批重试的唯一下载内容。三库回归使用既有的 SQLite、MySQL 5.7 和 PostgreSQL 9.6 测试作业。本批尚未接入生产选路、OAuth 刷新或页面。
 
 提供给配对 Actions 的 `TestCodexMigrationConsumerFixture` 只消费目标生成的合成公开接收文件。它实际通过临时文件型 SQLite 预留、模拟在途、验证未排空拒绝、持久化加密结果。GitHub Actions 运行 `GOWORK=off go test ./internal/codexmigration -run '^TestCodexMigrationConsumerFixture
  -count=1`，传入 `CODEX_MIGRATION_REQUEST_FILE` 和 `CODEX_MIGRATION_RECIPIENT_SHA256_FILE`，指定尚未创建的 `CODEX_MIGRATION_PACKAGE_FILE` 与 `CODEX_MIGRATION_SHA256_FILE`。这项夹具验证实际文件与持久化路径，Root 管理会话、真实源端 HTTP 和刷新接管回执另行验证。
 
-下一步把持久暂停接到选路、刷新与账务结束信号，以后端可独立核验的目标回执作为恢复门禁，再接 Root 导出入口和已确认的网页交互。
+第三批的合成入口用 Dashboard Root 会话、同源检查和绑定所选渠道及接收批次的 Passkey 或 2FA 证明，验证预检、暂停、查询、生成与下载。配对 Actions 从目标后台生成合成接收文件后，运行 `GOWORK=off go test ./router -run '^TestCodexMigrationHTTPConsumerFixture
+ -count=1`，沿用上方四个环境变量。夹具以 MyAPI 批次 API 返回的 SHA-256 为单独的校验来源，确认与下载的原文件字节完全一致。模型映射与目标一致，要求至少一个有效映射。
+
+当前 Root 导出路由只由合成夹具装载。网页入口与常规业务选路、OAuth 刷新、已确认的结算信号还要完成接线和验证。需要恢复渠道时，必须采用后端能独立核验的目标回执；未经验证的文件或口头状态只保留暂停。

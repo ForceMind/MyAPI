@@ -135,6 +135,11 @@ func TestEncryptedBundleV1HasExactTargetContract(t *testing.T) {
 	_, err = EncryptBundle(receiver, "synthetic-source", testPackageID, now, now.Add(2*time.Hour), []AccountSnapshot{snapshot})
 	require.ErrorIs(t, err, ErrInvalidBundle)
 
+	missingMapping := snapshot
+	missingMapping.Credentials.ModelMapping = nil
+	_, err = EncryptBundle(receiver, "synthetic-source", testPackageID, now, expiresAt, []AccountSnapshot{missingMapping})
+	require.ErrorIs(t, err, ErrInvalidBundle)
+
 	snapshot.Credentials.ExpiresAt = now.Format(time.RFC3339)
 	_, err = EncryptBundle(receiver, "synthetic-source", testPackageID, now, expiresAt, []AccountSnapshot{snapshot})
 	require.ErrorIs(t, err, ErrInvalidBundle)
