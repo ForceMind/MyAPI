@@ -273,7 +273,7 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
             <DialogTitle>{t('Export migration package')}</DialogTitle>
             <DialogDescription>{t('Move selected Codex channels to sub2api with one encrypted file.')}</DialogDescription>
           </DialogHeader>
-          {requestID ? (
+          {requestID && (
             <section className='space-y-3' aria-live='polite'>
               {starting || batch.isPending ? <p>{t('Checking batch status')}</p> : null}
               {state === 'draining' && <p>{t('Waiting for active requests, refreshes, and accounting to finish.')}</p>}
@@ -316,7 +316,8 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
                 }}>{t('Return to file selection')}</Button>
               )}
             </section>
-          ) : plan ? (
+          )}
+          {!requestID && plan && (
             <section className='space-y-3'>
               <h3 className='font-semibold'>{t('Pause and export selected channels')}</h3>
               <ul className='list-inside list-disc'>
@@ -325,7 +326,8 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
               <p>{t('The selected channels stop accepting requests and refreshing. The file is generated once active requests and accounting finish.')}</p>
               <p>{t('The channels remain paused while the target takeover is unconfirmed.')}</p>
             </section>
-          ) : (
+          )}
+          {!requestID && !plan && (
             <section className='space-y-4'>
               <label className='block space-y-1'>
                 <span>{t('Choose sub2api receiver file')}</span>
