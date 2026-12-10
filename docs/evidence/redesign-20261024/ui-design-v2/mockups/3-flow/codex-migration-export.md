@@ -91,3 +91,5 @@
 `POST /api/channel/codex-migration/exports/:package/receipt` 接受原样回执文件。沿用 Root 维护会话和同源校验，二次证明绑定本次上传文件的 SHA-256。拒绝签名、实例、批次、原密文摘要或账号绑定不符的回执。目标终态与源端暂停在同一事务内更新。已接管和未知项保持暂停，目标持久封止且未接管的项才释放。重复回执回读原结果，旧回执只对原批次有效。导出到期不替代回执，带终态的合法回执在包到期后仍可核对。
 
 源端 `TestCodexMigrationHTTPConsumerFixture` 沿用实际 Root 路由，目标可从既有文件接收密文，设置 `CODEX_MIGRATION_TARGET_INSTANCE_ID`、`CODEX_MIGRATION_RECEIPT_PUBLIC_KEY` 和 `CODEX_MIGRATION_SIGNED_RECEIPT_FILE` 让夹具保留同一个源端批次等待目标发布回执。回归覆盖未知、错误签名、重复、旧回执和跨账号结果。三库专项验证同一收件请求重试不会重开已解除的暂停。合成结果以固定提交的 Actions 运行记录为准。网页回执入口待确认交互，真实迁移仍需独立授权。
+
+`16bfa8dd` 的[签名回执双端联调](https://github.com/ForceMind/MyAPI/actions/runs/48515832910) 覆盖目标正式下载与源正式验签恢复。相同提交的[完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48515604042) 在 PostgreSQL 首次预留时返回范围冲突，SQLite 与 MySQL 的同一测试通过。PostgreSQL 固定宽度摘要字段的空格占位需按空值判断，已修正出包状态、回执受理和批次重试共同的判断，保留精确密文摘要和持久成员断言。修正提交待三库与双端复验。

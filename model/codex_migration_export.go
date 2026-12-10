@@ -53,7 +53,7 @@ func ReserveCodexMigrationBatch(ctx context.Context, db *gorm.DB, input CodexMig
 		}
 		// A replay of an issued package must not re-acquire a pause released
 		// by its terminal receipt.
-		if existing.CiphertextDigest != "" && existing.ReceiptPublicKey != "" {
+		if existing.HasCiphertext() && existing.ReceiptPublicKey != "" {
 			var issued []CodexMigrationReceiptChannel
 			if err := tx.Where("package_id = ?", existing.PackageID).Find(&issued).Error; err != nil {
 				return err

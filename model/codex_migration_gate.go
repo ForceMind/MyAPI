@@ -62,6 +62,12 @@ type CodexMigrationExportBinding struct {
 	ReceiptPublicKey     string
 }
 
+// HasCiphertext distinguishes the empty placeholder from a persisted digest.
+// PostgreSQL can read an empty CHAR(64) as a fixed-width string of spaces.
+func (batch CodexMigrationBatch) HasCiphertext() bool {
+	return strings.TrimRight(batch.CiphertextDigest, " ") != ""
+}
+
 type CodexMigrationOperation struct {
 	ID       string                      `json:"-" gorm:"type:char(36);primaryKey"`
 	Identity string                      `json:"-" gorm:"type:char(64);not null;index"`

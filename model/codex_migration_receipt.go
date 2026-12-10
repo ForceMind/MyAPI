@@ -38,7 +38,7 @@ func ApplyCodexMigrationReceipt(ctx context.Context, db *gorm.DB, ownerID int, p
 			Where("package_id = ? AND owner_id = ?", packageID, ownerID).Take(&batch).Error; err != nil {
 			return err
 		}
-		if batch.ReceiverRequestID == nil || batch.CiphertextDigest == "" || batch.ReceiptPublicKey == "" {
+		if batch.ReceiverRequestID == nil || !batch.HasCiphertext() || batch.ReceiptPublicKey == "" {
 			return codexmigration.ErrInvalidReceipt
 		}
 		key, err := base64.RawURLEncoding.Strict().DecodeString(batch.ReceiptPublicKey)

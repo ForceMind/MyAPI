@@ -158,7 +158,7 @@ func ReadCodexMigrationProgress(ctx context.Context, ownerID int, packageID, req
 
 func readCodexMigrationProgress(ctx context.Context, batch model.CodexMigrationBatch, now time.Time) (CodexMigrationProgress, error) {
 	var channels []model.CodexMigrationAccountStatus
-	if batch.CiphertextDigest != "" && batch.ReceiptPublicKey != "" {
+	if batch.HasCiphertext() && batch.ReceiptPublicKey != "" {
 		// Issuance was recorded only after all work had drained. Use the
 		// immutable membership so released rows remain visible in this batch.
 		var receipts []model.CodexMigrationReceiptChannel
@@ -189,7 +189,7 @@ func readCodexMigrationProgress(ctx context.Context, batch model.CodexMigrationB
 	switch {
 	case batch.ExpiresAt <= now.Unix():
 		data.State = "expired"
-	case batch.CiphertextDigest != "":
+	case batch.HasCiphertext():
 		data.State, data.CiphertextSHA = "downloadable", batch.CiphertextDigest
 	default:
 		data.State = "ready_to_generate"
