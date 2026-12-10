@@ -10,7 +10,7 @@ The temporary sub2api endpoint defaults to disabled. Enabling it requires an exp
 - `SUB2API_CODEX_MIGRATION_KEY_DIR` must be an existing private directory (0700 is suitable).
 
 The source review and both UI confirmations have been completed. The initial Actions run covers the target with local synthetic data.
-The MyAPI source will be pinned separately when its authenticated HTTP fixture is ready. A test that uses only the MyAPI codec must not be reported as a full migration run.
+The workflow pins the MyAPI source independently. Codec-only, SQLite handoff, authenticated Root HTTP, and normal application-route results are recorded separately below.
 
 Completion requires both fixed source SHAs, the applied patch identity, a passing frontend and PostgreSQL check, a real MyAPI export test, and an actual sub2api import and fake OAuth refresh of the same target account.
 
@@ -31,3 +31,5 @@ The Root HTTP exchange pins MyAPI `71c5d8473f3020c3cf3882505b77a2f2976ec173`. Th
 [Initial Root HTTP exchange](https://github.com/ForceMind/MyAPI/actions/runs/48491134400) passed the frontend job and stopped during MyAPI test setup. Its fixture created the same Root session twice and hit the SQLite unique constraint. MyAPI `6a7ae82ebae8d33d9cbbc62000db0c3e9b6e0123` reuses the real fixture session and derives the security-proof identity from that same token. All route and import assertions are retained for the rerun.
 
 [Root HTTP rerun](https://github.com/ForceMind/MyAPI/actions/runs/48491793694) passed the frontend and progressed to MyAPI admission. The source passed a quota subject reference where the gate required a hexadecimal identity. MyAPI `2df8030d481880e7ece97f0ac17bf9d94a21bee8` derives the same admission digest from the verified account subject in the production eligibility check and the paired fixture.
+
+[Root HTTP exchange and takeover](https://github.com/ForceMind/MyAPI/actions/runs/48492530323) passed with evaluation commit `1b9a2fba162b4468e20b11948cb164fa51db8063`, MyAPI `2df8030d481880e7ece97f0ac17bf9d94a21bee8`, and the unchanged sub2api upstream base above. Patch SHA-256 is `bfe3ede8a0e958af0fbfa95d8ff1279b7fc0ac40924f0afef34e4bf04ce009c4`. The Root route fixture exported via authenticated HTTP after source drain. The target accepted the API-published checksum and downloaded bytes, then proved PostgreSQL takeover, terminal sealing, replay recovery and same-account fake OAuth rotation. The sub2api frontend component regression and build passed. The source fixture still mounts its routes inside the test; the normal MyAPI application routes and page entry are tracked separately.
