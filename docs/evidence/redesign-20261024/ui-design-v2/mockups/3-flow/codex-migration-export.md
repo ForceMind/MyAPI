@@ -68,11 +68,9 @@
 
 第二批增加账号暂停与出包的持久化基础。提交 `9ab38cc1` 的 [完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48487483280) 12 个作业通过、10 个按条件跳过，专项日志分别记录 SQLite、MySQL 和 PostgreSQL 通过。开始迁移在同一提交里固定接收请求、所有人、批次和账号范围，保留在途的 Relay 和刷新状态；效果未确认的操作阻止出包，过期不解除暂停。首个提交的密文是同批重试的唯一下载内容。三库回归使用既有的 SQLite、MySQL 5.7 和 PostgreSQL 9.6 测试作业。本批尚未接入生产选路、OAuth 刷新或页面。
 
-提供给配对 Actions 的 `TestCodexMigrationConsumerFixture` 只消费目标生成的合成公开接收文件。它实际通过临时文件型 SQLite 预留、模拟在途、验证未排空拒绝、持久化加密结果。GitHub Actions 运行 `GOWORK=off go test ./internal/codexmigration -run '^TestCodexMigrationConsumerFixture
- -count=1`，传入 `CODEX_MIGRATION_REQUEST_FILE` 和 `CODEX_MIGRATION_RECIPIENT_SHA256_FILE`，指定尚未创建的 `CODEX_MIGRATION_PACKAGE_FILE` 与 `CODEX_MIGRATION_SHA256_FILE`。这项夹具验证实际文件与持久化路径，Root 管理会话、真实源端 HTTP 和刷新接管回执另行验证。
+提供给配对 Actions 的 `TestCodexMigrationConsumerFixture` 只消费目标生成的合成公开接收文件。它实际通过临时文件型 SQLite 预留、模拟在途、验证未排空拒绝、持久化加密结果。GitHub Actions 运行 `GOWORK=off go test ./internal/codexmigration -run '^TestCodexMigrationConsumerFixture$' -count=1`，传入 `CODEX_MIGRATION_REQUEST_FILE` 和 `CODEX_MIGRATION_RECIPIENT_SHA256_FILE`，指定尚未创建的 `CODEX_MIGRATION_PACKAGE_FILE` 与 `CODEX_MIGRATION_SHA256_FILE`。这项夹具验证实际文件与持久化路径，Root 管理会话、真实源端 HTTP 和刷新接管回执另行验证。
 
-第三批的合成入口用 Dashboard Root 会话、同源检查和绑定所选渠道及接收批次的 Passkey 或 2FA 证明，验证预检、暂停、查询、生成与下载。配对 Actions 从目标后台生成合成接收文件后，运行 `GOWORK=off go test ./router -run '^TestCodexMigrationHTTPConsumerFixture
- -count=1`，沿用上方四个环境变量。夹具以 MyAPI 批次 API 返回的 SHA-256 为单独的校验来源，确认与下载的原文件字节完全一致。模型映射与目标一致，要求至少一个有效映射。
+第三批的合成入口用 Dashboard Root 会话、同源检查和绑定所选渠道及接收批次的 Passkey 或 2FA 证明，验证预检、暂停、查询、生成与下载。配对 Actions 从目标后台生成合成接收文件后，运行 `GOWORK=off go test ./router -run '^TestCodexMigrationHTTPConsumerFixture$' -count=1`，沿用上方四个环境变量。夹具以 MyAPI 批次 API 返回的 SHA-256 为单独的校验来源，确认与下载的原文件字节完全一致。模型映射与目标一致，要求至少一个有效映射。
 
 初次跨端 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/48491134400) 在生成密文前遇到合成 Root 会话 SID 重复。夹具改为从已存在的真实会话令牌解析身份来签发二次证明，保留原鉴权与回归断言。[第二次配对](https://github.com/ForceMind/MyAPI/actions/runs/48491793694) 已通过会话检查，发现正式资格查询返回的 Base64URL 账号引用不能直接作为门禁所需的 64 位十六进制键。现按已验证的项目账号引用计算专用摘要，供导出及后续选路和刷新共用，保留已有账号级事务门禁。`2df8030d` 的 [完整 MyAPI CI](https://github.com/ForceMind/MyAPI/actions/runs/48492412340) 有 12 个运行作业通过、10 个按条件跳过。固定 MyAPI `2df8030d`、sub2api 基线 `aa5d53fe`、评估补丁 `1b9a2fba` 的 [跨端合成联调](https://github.com/ForceMind/MyAPI/actions/runs/48492530323) 两个作业通过。日志确认目标用实际 MyAPI Root 路由生成的加密包及独立摘要完成接管，并用假 OAuth 刷新同一个 PostgreSQL 账号。
 
@@ -83,3 +81,13 @@
 正式接线的首次 [完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48503971557) 在前端 lint 拦住了嵌套的界面状态选择。[同批合成联调](https://github.com/ForceMind/MyAPI/actions/runs/48504147057) 在源端测试编译时发现导入了错误的公共错误类型包。已改为互斥的界面状态，保留原交互。夹具复用实际 Relay 错误类型，仍检查 HTTP 状态和禁止重试。复验使用修正提交。
 
 [正式路由第二次配对](https://github.com/ForceMind/MyAPI/actions/runs/48504699749) 已进入源端出站测试。夹具遗漏正数余额且未给未选账号的请求传合成 Key 上下文，被已有额度和分额门禁拦截。现补齐健康余额、合成 Key 和正常的本地空策略表。原回归仍要求暂停账号不可选路、无法出站或刷新，未选账号恰好一次到达假上游。
+
+正式源端 `857710a0` 的 [完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48505407461) 12 个作业通过、10 个按条件跳过。[双端联调](https://github.com/ForceMind/MyAPI/actions/runs/48505535659) 两个作业通过，实际管理路由生成的文件由 sub2api 接管，并用假 OAuth 刷新同一个目标账号。
+
+## 签名回执与恢复
+
+已确认开发和合成验收范围。目标从持久化终态签发 Ed25519 回执，源端启用时配置 `MYAPI_CODEX_MIGRATION_RECEIPT_TARGET_INSTANCE_ID` 和 `MYAPI_CODEX_MIGRATION_RECEIPT_PUBLIC_KEY`。公钥为原始 32 字节的无填充 Base64URL，并与目标实例标识一起固定到批次。源端在密文落库的同一事务记录每项渠道和账号绑定，保留原密文和独立摘要作为回执验证依据。既有无验签公钥的批次始终不能凭回执解除暂停。
+
+`POST /api/channel/codex-migration/exports/:package/receipt` 接受原样回执文件。沿用 Root 维护会话和同源校验，二次证明绑定本次上传文件的 SHA-256。拒绝签名、实例、批次、原密文摘要或账号绑定不符的回执。目标终态与源端暂停在同一事务内更新。已接管和未知项保持暂停，目标持久封止且未接管的项才释放。重复回执回读原结果，旧回执只对原批次有效。导出到期不替代回执，带终态的合法回执在包到期后仍可核对。
+
+源端 `TestCodexMigrationHTTPConsumerFixture` 沿用实际 Root 路由，目标可从既有文件接收密文，设置 `CODEX_MIGRATION_TARGET_INSTANCE_ID`、`CODEX_MIGRATION_RECEIPT_PUBLIC_KEY` 和 `CODEX_MIGRATION_SIGNED_RECEIPT_FILE` 让夹具保留同一个源端批次等待目标发布回执。回归覆盖未知、错误签名、重复、旧回执和跨账号结果。三库专项验证同一收件请求重试不会重开已解除的暂停。合成结果以固定提交的 Actions 运行记录为准。网页回执入口待确认交互，真实迁移仍需独立授权。

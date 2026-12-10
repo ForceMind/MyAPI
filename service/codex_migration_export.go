@@ -113,7 +113,7 @@ func BeginCodexMigrationExport(ctx context.Context, ownerID int, sourceID string
 	members := make([]model.CodexMigrationMember, 0, len(entries))
 	runtime := codexMigrationRuntime.Load()
 	for _, entry := range entries {
-		if runtime == nil || !runtime.enabled || !runtime.watched[entry.subject] {
+		if runtime == nil || !runtime.enabled || sourceID != runtime.sourceID || !runtime.watched[entry.subject] {
 			return CodexMigrationProgress{}, ErrCodexMigrationPreviewChanged
 		}
 		credentialExpiry, err := time.Parse(time.RFC3339, entry.snapshot.Credentials.ExpiresAt)
@@ -131,6 +131,7 @@ func BeginCodexMigrationExport(ctx context.Context, ownerID int, sourceID string
 	batch, err := model.ReserveCodexMigrationBatch(ctx, model.DB, model.CodexMigrationExportBinding{
 		ReceiverRequestID: receiver.RequestID(), SourceInstanceID: sourceID, RecipientFingerprint: fingerprint,
 		ReceiverFile: receiverFile, OwnerID: ownerID, IssuedAt: now.Unix(), ExpiresAt: expires.Unix(),
+		ReceiptTargetID: runtime.receiptTargetID, ReceiptPublicKey: runtime.receiptPublicKey,
 	}, members)
 	if err != nil {
 		return CodexMigrationProgress{}, err
@@ -156,9 +157,33 @@ func ReadCodexMigrationProgress(ctx context.Context, ownerID int, packageID, req
 }
 
 func readCodexMigrationProgress(ctx context.Context, batch model.CodexMigrationBatch, now time.Time) (CodexMigrationProgress, error) {
-	channels, err := model.ReadCodexMigrationStatus(ctx, model.DB, batch.PackageID)
-	if err != nil {
-		return CodexMigrationProgress{}, err
+	var channels []model.CodexMigrationAccountStatus
+	if batch.CiphertextDigest != "" && batch.ReceiptPublicKey != "" {
+		// Issuance was recorded only after all work had drained. Use the
+		// immutable membership so released rows remain visible in this batch.
+		var receipts []model.CodexMigrationReceiptChannel
+		if err := model.DB.WithContext(ctx).Where("package_id = ?", batch.PackageID).Order("channel_id").
+			Find(&receipts).Error; err != nil {
+			return CodexMigrationProgress{}, err
+		}
+		if len(receipts) == 0 {
+			return CodexMigrationProgress{}, model.ErrCodexMigrationInvalid
+		}
+		for _, member := range receipts {
+			state := member.State
+			if state == "" {
+				state = codexmigration.ReceiptUnknown
+			}
+			channels = append(channels, model.CodexMigrationAccountStatus{
+				ChannelID: member.ChannelID, ReceiptState: string(state), TargetAccountID: member.TargetAccountID,
+			})
+		}
+	} else {
+		var err error
+		channels, err = model.ReadCodexMigrationStatus(ctx, model.DB, batch.PackageID)
+		if err != nil {
+			return CodexMigrationProgress{}, err
+		}
 	}
 	data := CodexMigrationProgress{PackageID: batch.PackageID, ExpiresAt: batch.ExpiresAt, Channels: channels}
 	switch {
@@ -204,11 +229,15 @@ func GenerateCodexMigrationBundle(ctx context.Context, ownerID int, packageID st
 		return CodexMigrationProgress{}, err
 	}
 	snapshots := make([]codexmigration.AccountSnapshot, 0, len(entries))
+	bindings := make(map[int]string, len(entries))
 	for i, entry := range entries {
 		if entry.preview.Reason != "" || entry.subject != members[i].Identity {
 			return CodexMigrationProgress{}, ErrCodexMigrationPreviewChanged
 		}
 		snapshots = append(snapshots, entry.snapshot)
+		bindings[entry.snapshot.ChannelID] = codexmigration.AccountReceiptBinding(
+			packageID, entry.snapshot.ChannelID, entry.snapshot.Credentials.ChatGPTAccountID,
+		)
 	}
 	receiver, err := codexmigration.ParseReceiver(batch.ReceiverFile, batch.RecipientFingerprint, now)
 	if err != nil {
@@ -221,11 +250,18 @@ func GenerateCodexMigrationBundle(ctx context.Context, ownerID int, packageID st
 	if err != nil {
 		return CodexMigrationProgress{}, err
 	}
-	stored, err := model.SaveCodexMigrationCiphertext(ctx, model.DB, ownerID, batch.PackageID, file.Ciphertext, now.Unix())
+	stored, err := model.SaveCodexMigrationCiphertext(ctx, model.DB, ownerID, batch.PackageID, file.Ciphertext, bindings, now.Unix())
 	if err != nil {
 		return CodexMigrationProgress{}, err
 	}
 	return readCodexMigrationProgress(ctx, stored, now)
+}
+
+func ApplyCodexMigrationReceipt(ctx context.Context, ownerID int, packageID string, receipt []byte, now time.Time) (CodexMigrationProgress, error) {
+	if err := model.ApplyCodexMigrationReceipt(ctx, model.DB, ownerID, packageID, receipt); err != nil {
+		return CodexMigrationProgress{}, err
+	}
+	return ReadCodexMigrationProgress(ctx, ownerID, packageID, "", now)
 }
 
 func DownloadCodexMigrationBundle(ctx context.Context, ownerID int, packageID string, now time.Time) ([]byte, error) {

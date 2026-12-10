@@ -35,6 +35,7 @@ func ReserveCodexMigrationBatch(ctx context.Context, db *gorm.DB, input CodexMig
 		PackageID: id.String(), ReceiverRequestID: &input.ReceiverRequestID, SourceInstanceID: input.SourceInstanceID,
 		RecipientFingerprint: input.RecipientFingerprint, ReceiverFile: input.ReceiverFile, OwnerID: input.OwnerID,
 		IssuedAt: input.IssuedAt, ExpiresAt: input.ExpiresAt,
+		ReceiptTargetID: input.ReceiptTargetID, ReceiptPublicKey: input.ReceiptPublicKey,
 	}
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&batch)
@@ -50,6 +51,29 @@ func ReserveCodexMigrationBatch(ctx context.Context, db *gorm.DB, input CodexMig
 			existing.RecipientFingerprint != input.RecipientFingerprint || !bytes.Equal(existing.ReceiverFile, input.ReceiverFile) {
 			return ErrCodexMigrationConflict
 		}
+		// A replay of an issued package must not re-acquire a pause released
+		// by its terminal receipt.
+		if existing.CiphertextDigest != "" && existing.ReceiptPublicKey != "" {
+			var issued []CodexMigrationReceiptChannel
+			if err := tx.Where("package_id = ?", existing.PackageID).Find(&issued).Error; err != nil {
+				return err
+			}
+			if len(issued) != len(members) {
+				return ErrCodexMigrationConflict
+			}
+			identities := make(map[int]string, len(issued))
+			for _, member := range issued {
+				identities[member.ChannelID] = member.Identity
+			}
+			for _, member := range members {
+				if identities[member.ChannelID] != member.Identity || member.Identity == "" {
+					return ErrCodexMigrationConflict
+				}
+				delete(identities, member.ChannelID)
+			}
+			batch = existing
+			return nil
+		}
 		if err := PauseCodexMigrationAccounts(ctx, tx, existing.PackageID, members); err != nil {
 			return err
 		}
@@ -64,7 +88,7 @@ func ReserveCodexMigrationBatch(ctx context.Context, db *gorm.DB, input CodexMig
 
 // SaveCodexMigrationCiphertext stores exactly one file for a paused batch.
 // Retried or racing generation will return the first committed ciphertext.
-func SaveCodexMigrationCiphertext(ctx context.Context, db *gorm.DB, ownerID int, packageID string, ciphertext []byte, now int64) (CodexMigrationBatch, error) {
+func SaveCodexMigrationCiphertext(ctx context.Context, db *gorm.DB, ownerID int, packageID string, ciphertext []byte, bindings map[int]string, now int64) (CodexMigrationBatch, error) {
 	if db == nil {
 		return CodexMigrationBatch{}, gorm.ErrInvalidDB
 	}
@@ -78,13 +102,21 @@ func SaveCodexMigrationCiphertext(ctx context.Context, db *gorm.DB, ownerID int,
 	err := db.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
 		// Update takes the package lock before subsequent reads in SQLite.
 		// Any early exit rolls this update back in the same transaction.
-		if err := tx.Model(&CodexMigrationBatch{}).
+		update := tx.Model(&CodexMigrationBatch{}).
 			Where("package_id = ? AND owner_id = ? AND expires_at > ? AND ciphertext_digest = ?", packageID, ownerID, now, "").
-			Updates(map[string]any{"ciphertext": ciphertext, "ciphertext_digest": hex.EncodeToString(sum[:])}).Error; err != nil {
-			return err
+			Updates(map[string]any{"ciphertext": ciphertext, "ciphertext_digest": hex.EncodeToString(sum[:])})
+		if update.Error != nil {
+			return update.Error
 		}
 		if err := tx.Where("package_id = ? AND owner_id = ? AND expires_at > ?", packageID, ownerID, now).Take(&batch).Error; err != nil {
 			return err
+		}
+		stored := sha256.Sum256(batch.Ciphertext)
+		if len(batch.Ciphertext) == 0 || batch.CiphertextDigest != hex.EncodeToString(stored[:]) {
+			return ErrCodexMigrationInvalid
+		}
+		if update.RowsAffected == 0 && batch.ReceiptPublicKey != "" {
+			return nil
 		}
 		status, err := ReadCodexMigrationStatus(ctx, tx, packageID)
 		if err != nil {
@@ -95,9 +127,26 @@ func SaveCodexMigrationCiphertext(ctx context.Context, db *gorm.DB, ownerID int,
 				return ErrCodexMigrationPaused
 			}
 		}
-		stored := sha256.Sum256(batch.Ciphertext)
-		if len(batch.Ciphertext) == 0 || batch.CiphertextDigest != hex.EncodeToString(stored[:]) {
-			return ErrCodexMigrationInvalid
+		if batch.ReceiptPublicKey != "" {
+			var held []CodexMigrationAccount
+			if err := tx.Where("package_id = ?", packageID).Order("channel_id").Find(&held).Error; err != nil {
+				return err
+			}
+			if len(bindings) != len(held) {
+				return ErrCodexMigrationInvalid
+			}
+			for _, account := range held {
+				binding := bindings[account.ChannelID]
+				if !validCodexMigrationIdentity(binding) {
+					return ErrCodexMigrationInvalid
+				}
+				if err := tx.Create(&CodexMigrationReceiptChannel{
+					PackageID: packageID, ChannelID: account.ChannelID,
+					Identity: account.Identity, AccountBinding: binding,
+				}).Error; err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})

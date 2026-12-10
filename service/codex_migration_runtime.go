@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -18,15 +20,19 @@ import (
 )
 
 const codexMigrationSourceEnv = "MYAPI_CODEX_MIGRATION_SOURCE_INSTANCE_ID"
+const codexMigrationReceiptTargetEnv = "MYAPI_CODEX_MIGRATION_RECEIPT_TARGET_INSTANCE_ID"
+const codexMigrationReceiptKeyEnv = "MYAPI_CODEX_MIGRATION_RECEIPT_PUBLIC_KEY"
 const CodexMigrationDispatchErrorCode = "codex_migration_unavailable"
 
 var codexMigrationPilotChannels = []int{1, 2, 3}
 var codexMigrationRuntime atomic.Pointer[codexMigrationRuntimeState]
 
 type codexMigrationRuntimeState struct {
-	enabled  bool
-	sourceID string
-	watched  map[string]bool
+	enabled          bool
+	sourceID         string
+	receiptTargetID  string
+	receiptPublicKey string
+	watched          map[string]bool
 }
 
 type codexMigrationOperation struct {
@@ -41,6 +47,16 @@ func InitializeCodexMigration(ctx context.Context, fullEdition bool) (func(), er
 	enabled := common.GetEnvOrDefaultBool("MYAPI_CODEX_MIGRATION_ENABLED", false)
 	if enabled && (!fullEdition || len(sourceID) == 0 || len(sourceID) > 200 || strings.ContainsAny(sourceID, "\x00\r\n")) {
 		return nil, errors.New("Codex migration requires Full and a stable source identity")
+	}
+	var targetID, publicKey string
+	if enabled {
+		targetID = strings.TrimSpace(os.Getenv(codexMigrationReceiptTargetEnv))
+		publicKey = strings.TrimSpace(os.Getenv(codexMigrationReceiptKeyEnv))
+		key, err := base64.RawURLEncoding.Strict().DecodeString(publicKey)
+		if len(targetID) == 0 || len(targetID) > 200 || strings.ContainsAny(targetID, "\x00\r\n") ||
+			err != nil || len(key) != ed25519.PublicKeySize || base64.RawURLEncoding.EncodeToString(key) != publicKey {
+			return nil, errors.New("Codex migration requires a trusted target identity and an Ed25519 public key")
+		}
 	}
 	var held []model.CodexMigrationAccount
 	if err := model.DB.WithContext(ctx).Select("identity").Where("package_id <> ?", "").Find(&held).Error; err != nil {
@@ -65,7 +81,9 @@ func InitializeCodexMigration(ctx context.Context, fullEdition bool) (func(), er
 			}
 		}
 	}
-	state := &codexMigrationRuntimeState{enabled: enabled, sourceID: sourceID, watched: watched}
+	state := &codexMigrationRuntimeState{
+		enabled: enabled, sourceID: sourceID, receiptTargetID: targetID, receiptPublicKey: publicKey, watched: watched,
+	}
 	previous := codexMigrationRuntime.Swap(state)
 	return func() { codexMigrationRuntime.CompareAndSwap(state, previous) }, nil
 }

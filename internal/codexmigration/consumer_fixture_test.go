@@ -94,10 +94,10 @@ func TestCodexMigrationConsumerFixture(t *testing.T) {
 	require.NoError(t, err)
 	result, err := codexmigration.EncryptBundle(receiver, sourceID, batch.PackageID, now, expiresAt, snapshots)
 	require.NoError(t, err)
-	_, err = model.SaveCodexMigrationCiphertext(ctx, db, 1, batch.PackageID, result.Ciphertext, now.Unix())
+	_, err = model.SaveCodexMigrationCiphertext(ctx, db, 1, batch.PackageID, result.Ciphertext, nil, now.Unix())
 	require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
 	require.NoError(t, model.FinishCodexMigrationOperation(ctx, db, members[0].Identity, inFlight, true))
-	stored, err := model.SaveCodexMigrationCiphertext(ctx, db, 1, batch.PackageID, result.Ciphertext, now.Unix())
+	stored, err := model.SaveCodexMigrationCiphertext(ctx, db, 1, batch.PackageID, result.Ciphertext, nil, now.Unix())
 	require.NoError(t, err)
 	for _, output := range []struct {
 		path string

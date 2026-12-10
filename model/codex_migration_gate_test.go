@@ -2,7 +2,9 @@ package model
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,10 +51,10 @@ func TestCodexMigrationGateConfiguredDatabases(t *testing.T) {
 				openedDB.SetMaxOpenConns(1)
 			}
 			t.Cleanup(func() {
-				require.NoError(t, db.Migrator().DropTable(&CodexMigrationOperation{}, &CodexMigrationAccount{}, &CodexMigrationBatch{}))
+				require.NoError(t, db.Migrator().DropTable(&CodexMigrationOperation{}, &CodexMigrationAccount{}, &CodexMigrationReceiptChannel{}, &CodexMigrationBatch{}))
 				require.NoError(t, openedDB.Close())
 			})
-			require.NoError(t, db.AutoMigrate(&CodexMigrationBatch{}, &CodexMigrationAccount{}, &CodexMigrationOperation{}))
+			require.NoError(t, db.AutoMigrate(&CodexMigrationBatch{}, &CodexMigrationAccount{}, &CodexMigrationOperation{}, &CodexMigrationReceiptChannel{}))
 			ctx := context.Background()
 			one, two, three := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
 			members := []CodexMigrationMember{{ChannelID: 2, Identity: two}, {ChannelID: 1, Identity: one}}
@@ -164,9 +166,12 @@ func testCodexMigrationRetention(t *testing.T, ctx context.Context, db *gorm.DB)
 	require.NoError(t, err)
 	request, err := codexmigration.ParseReceiver(file, fingerprint, now)
 	require.NoError(t, err)
+	key, signer, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
 	input := CodexMigrationExportBinding{
 		ReceiverRequestID: requestID, SourceInstanceID: "synthetic-source", OwnerID: 10,
 		RecipientFingerprint: fingerprint, ReceiverFile: file, IssuedAt: now.Unix(), ExpiresAt: expires.Unix(),
+		ReceiptTargetID: "synthetic-target", ReceiptPublicKey: base64.RawURLEncoding.EncodeToString(key),
 	}
 	identity := strings.Repeat("d", 64)
 	members := []CodexMigrationMember{{ChannelID: 1, Identity: identity}}
@@ -191,22 +196,55 @@ func testCodexMigrationRetention(t *testing.T, ctx context.Context, db *gorm.DB)
 	}
 	first, err := codexmigration.EncryptBundle(request, input.SourceInstanceID, batch.PackageID, now, expires, []codexmigration.AccountSnapshot{snapshot})
 	require.NoError(t, err)
-	_, err = SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, first.Ciphertext, now.Unix())
+	accountBinding := codexmigration.AccountReceiptBinding(batch.PackageID, snapshot.ChannelID, snapshot.Credentials.ChatGPTAccountID)
+	bindings := map[int]string{snapshot.ChannelID: accountBinding}
+	_, err = SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, first.Ciphertext, bindings, now.Unix())
 	require.ErrorIs(t, err, ErrCodexMigrationPaused)
 	require.NoError(t, FinishCodexMigrationOperation(ctx, db, identity, inFlight, true))
 	second, err := codexmigration.EncryptBundle(request, input.SourceInstanceID, batch.PackageID, now, expires, []codexmigration.AccountSnapshot{snapshot})
 	require.NoError(t, err)
-	saved, err := SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, second.Ciphertext, now.Unix())
+	saved, err := SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, second.Ciphertext, bindings, now.Unix())
 	require.NoError(t, err)
 	assert.Equal(t, second.SHA256, saved.CiphertextDigest)
-	reopened, err := SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, first.Ciphertext, now.Unix())
+	reopened, err := SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, first.Ciphertext, bindings, now.Unix())
 	require.NoError(t, err)
 	assert.Equal(t, second.Ciphertext, reopened.Ciphertext)
 	assert.Equal(t, second.SHA256, reopened.CiphertextDigest)
-	_, err = SaveCodexMigrationCiphertext(ctx, db, 11, batch.PackageID, first.Ciphertext, now.Unix())
+	_, err = SaveCodexMigrationCiphertext(ctx, db, 11, batch.PackageID, first.Ciphertext, bindings, now.Unix())
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	_, err = SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, first.Ciphertext, expires.Unix())
+	_, err = SaveCodexMigrationCiphertext(ctx, db, 10, batch.PackageID, first.Ciphertext, bindings, expires.Unix())
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	_, err = StartCodexMigrationOperation(ctx, db, identity, CodexMigrationRefresh)
+	require.ErrorIs(t, err, ErrCodexMigrationPaused)
+
+	payload, err := common.Marshal(map[string]any{
+		"source_instance_id": input.SourceInstanceID, "target_instance_id": input.ReceiptTargetID,
+		"request_id": requestID, "package_id": batch.PackageID, "recipient_sha256": fingerprint,
+		"ciphertext_sha256": second.SHA256,
+		"channels": []map[string]any{{
+			"channel_id": snapshot.ChannelID, "state": "not_taken_over", "account_binding_sha256": accountBinding,
+			"committed_at": expires.Add(time.Minute).Format(time.RFC3339),
+		}},
+	})
+	require.NoError(t, err)
+	signature := ed25519.Sign(signer, append([]byte("myapi-codex-migration-receipt-v1\x00"), payload...))
+	receipt, err := common.Marshal(map[string]any{
+		"version": 1, "payload": base64.RawURLEncoding.EncodeToString(payload),
+		"signature": base64.RawURLEncoding.EncodeToString(signature),
+	})
+	require.NoError(t, err)
+	require.ErrorIs(t, ApplyCodexMigrationReceipt(ctx, db, 11, batch.PackageID, receipt), gorm.ErrRecordNotFound)
+	require.NoError(t, ApplyCodexMigrationReceipt(ctx, db, 10, batch.PackageID, receipt))
+	input.OwnerID = 10
+	retry, err = ReserveCodexMigrationBatch(ctx, db, input, members)
+	require.NoError(t, err)
+	assert.Equal(t, batch.PackageID, retry.PackageID)
+	operation, err := StartCodexMigrationOperation(ctx, db, identity, CodexMigrationRefresh)
+	require.NoError(t, err)
+	require.NoError(t, FinishCodexMigrationOperation(ctx, db, identity, operation, true))
+	next := uuid.NewString()
+	require.NoError(t, PauseCodexMigrationAccounts(ctx, db, next, members))
+	require.NoError(t, ApplyCodexMigrationReceipt(ctx, db, 10, batch.PackageID, receipt))
 	_, err = StartCodexMigrationOperation(ctx, db, identity, CodexMigrationRefresh)
 	require.ErrorIs(t, err, ErrCodexMigrationPaused)
 }

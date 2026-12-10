@@ -2,6 +2,7 @@ package router
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"filippo.io/age"
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/constant"
+	"github.com/ForceMind/MyAPI/internal/codexmigration"
 	"github.com/ForceMind/MyAPI/model"
 	codexrelay "github.com/ForceMind/MyAPI/relay/channel/codex"
 	relaycommon "github.com/ForceMind/MyAPI/relay/common"
@@ -39,6 +41,7 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	db := model.DB
 	require.NoError(t, db.AutoMigrate(
 		&model.CodexMigrationBatch{}, &model.CodexMigrationAccount{}, &model.CodexMigrationOperation{},
+		&model.CodexMigrationReceiptChannel{},
 		&model.ChannelQuotaIdentityKeyRegistry{}, &model.ChannelQuotaIdentityKeyVersion{}, &model.ChannelQuotaIdentityAlias{},
 		&model.ChannelQuotaSamplingTarget{}, &model.ChannelQuotaSnapshot{}, &model.SystemTaskLock{},
 		&model.AssignedAccessPolicy{}, &model.SubscriptionSharePool{}, &model.SubscriptionShareAllocation{},
@@ -53,6 +56,7 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	require.NoError(t, model.EnsureChannelQuotaIdentityKeyring(ctx, db, keyring))
 	now := time.Now().UTC().Truncate(time.Second)
 	keys := map[int]string{}
+	subjects := map[int]string{}
 	for _, id := range []int{1, 2, 3} {
 		suffix := strconv.Itoa(id)
 		accountID := "fixture-codex-" + suffix
@@ -79,6 +83,8 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 		require.NoError(t, err)
 		account, err := model.ResolveChannelQuotaIdentity(ctx, db, keyring, provider, common.ChannelQuotaIdentityKindProviderAccount, []byte(accountID))
 		require.NoError(t, err)
+		subjects[id], err = model.CodexMigrationSubjectDigest(account.SubjectRef)
+		require.NoError(t, err)
 		require.NoError(t, db.Create(&model.ChannelQuotaSamplingTarget{
 			ChannelID: id, SubjectRef: identity.SubjectRef, IdentityQuality: identity.Quality, ConfirmedSubjectRef: account.SubjectRef,
 			Active: true, LastResult: "sampled", CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
@@ -98,6 +104,18 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, fixture.request(http.MethodPost, path+"/preview", fixture.session, string(body), origin, "").Code)
 	t.Setenv("MYAPI_CODEX_MIGRATION_ENABLED", "true")
 	t.Setenv("MYAPI_CODEX_MIGRATION_SOURCE_INSTANCE_ID", sourceID)
+	publicKey, privateKey, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	receiptPath := os.Getenv("CODEX_MIGRATION_SIGNED_RECEIPT_FILE")
+	targetID := "sub2api-codex-migration-ci"
+	encodedPublicKey := base64.RawURLEncoding.EncodeToString(publicKey)
+	if receiptPath != "" {
+		require.Equal(t, targetID, os.Getenv("CODEX_MIGRATION_TARGET_INSTANCE_ID"))
+		encodedPublicKey = os.Getenv("CODEX_MIGRATION_RECEIPT_PUBLIC_KEY")
+		require.NotEmpty(t, encodedPublicKey)
+	}
+	t.Setenv("MYAPI_CODEX_MIGRATION_RECEIPT_TARGET_INSTANCE_ID", targetID)
+	t.Setenv("MYAPI_CODEX_MIGRATION_RECEIPT_PUBLIC_KEY", encodedPublicKey)
 	restore, err := service.InitializeCodexMigration(ctx, true)
 	require.NoError(t, err)
 	t.Cleanup(restore)
@@ -234,6 +252,85 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	} else {
 		writeCodexMigrationHTTPFixture(t, file.Body.Bytes(), generation.Data.CiphertextSHA)
 	}
+	if receiptPath != "" || localIdentity != nil {
+		receiptEndpoint := path + "/exports/" + batch.PackageID + "/receipt"
+		submit := func(receipt []byte, includeProof bool) *httptest.ResponseRecorder {
+			request := httptest.NewRequest(http.MethodPost, origin+receiptEndpoint, bytes.NewReader(receipt))
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Authorization", "Bearer "+token)
+			request.Header.Set("Origin", origin)
+			if includeProof {
+				digest := fmt.Sprintf("%x", sha256.Sum256(receipt))
+				proof, _, err := service.IssueSecurityProof(rootIdentity, "passkey", []string{service.CodexMigrationApprovalScope(digest)})
+				require.NoError(t, err)
+				request.Header.Set("X-Security-Proof", proof)
+			}
+			response := httptest.NewRecorder()
+			fixture.engine.ServeHTTP(response, request)
+			return response
+		}
+		var receipt []byte
+		if receiptPath != "" {
+			require.Eventually(t, func() bool {
+				receipt, err = os.ReadFile(receiptPath)
+				return err == nil
+			}, 2*time.Minute, 50*time.Millisecond, "target did not publish the signed synthetic receipt")
+		} else {
+			claims := map[string]any{
+				"source_instance_id": sourceID, "target_instance_id": targetID, "request_id": public.Data.RequestID,
+				"package_id": batch.PackageID, "recipient_sha256": fingerprint, "ciphertext_sha256": generation.Data.CiphertextSHA,
+			}
+			row := func(channelID int, state string) map[string]any {
+				return map[string]any{
+					"channel_id": channelID, "state": state, "account_binding_sha256": codexmigration.AccountReceiptBinding(
+						batch.PackageID, channelID, "fixture-codex-"+strconv.Itoa(channelID),
+					),
+				}
+			}
+			receiptTime := time.Now().UTC().Format(time.RFC3339)
+			first := row(1, "taken_over")
+			first["target_account_id"], first["committed_at"] = 95, receiptTime
+			claims["channels"] = []map[string]any{first, row(2, "unknown")}
+			partial := submit(signCodexMigrationHTTPReceipt(t, privateKey, claims), true)
+			require.Equal(t, http.StatusOK, partial.Code, partial.Body.String())
+			require.Contains(t, partial.Body.String(), `"receipt_state":"unknown"`)
+			_, err := model.StartCodexMigrationOperation(ctx, db, subjects[2], model.CodexMigrationRelay)
+			require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+			second := row(2, "not_taken_over")
+			second["committed_at"] = receiptTime
+			claims["channels"] = []map[string]any{first, second}
+			receipt = signCodexMigrationHTTPReceipt(t, privateKey, claims)
+			_, untrusted, err := ed25519.GenerateKey(nil)
+			require.NoError(t, err)
+			invalid := submit(signCodexMigrationHTTPReceipt(t, untrusted, claims), true)
+			require.Equal(t, http.StatusBadRequest, invalid.Code, invalid.Body.String())
+			_, err = model.StartCodexMigrationOperation(ctx, db, subjects[2], model.CodexMigrationRelay)
+			require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+		}
+		require.Equal(t, http.StatusForbidden, submit(receipt, false).Code)
+		for range 2 {
+			accepted := submit(receipt, true)
+			require.Equal(t, http.StatusOK, accepted.Code, accepted.Body.String())
+			var result struct{ Data service.CodexMigrationProgress }
+			require.NoError(t, common.Unmarshal(accepted.Body.Bytes(), &result))
+			require.Len(t, result.Data.Channels, 2)
+			assert.Equal(t, 1, result.Data.Channels[0].ChannelID)
+			assert.Equal(t, "taken_over", result.Data.Channels[0].ReceiptState)
+			require.Positive(t, result.Data.Channels[0].TargetAccountID)
+			assert.Equal(t, 2, result.Data.Channels[1].ChannelID)
+			assert.Equal(t, "not_taken_over", result.Data.Channels[1].ReceiptState)
+		}
+		operation, err := model.StartCodexMigrationOperation(ctx, db, subjects[2], model.CodexMigrationRelay)
+		require.NoError(t, err)
+		require.NoError(t, model.FinishCodexMigrationOperation(ctx, db, subjects[2], operation, true))
+		_, err = model.StartCodexMigrationOperation(ctx, db, subjects[1], model.CodexMigrationRefresh)
+		require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+		require.NoError(t, model.PauseCodexMigrationAccounts(ctx, db, uuid.NewString(),
+			[]model.CodexMigrationMember{{ChannelID: 2, Identity: subjects[2]}}))
+		require.Equal(t, http.StatusOK, submit(receipt, true).Code)
+		_, err = model.StartCodexMigrationOperation(ctx, db, subjects[2], model.CodexMigrationRelay)
+		require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+	}
 	t.Setenv("MYAPI_CODEX_MIGRATION_ENABLED", "false")
 	restorePaused, err := service.InitializeCodexMigration(ctx, true)
 	require.NoError(t, err)
@@ -241,6 +338,19 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	assertCodexMigrationAdapterDenied(t, relayCtx, relayInfo)
 	relayInfo.ApiKey = keys[3]
 	assertCodexMigrationAdapterDenied(t, relayCtx, relayInfo)
+}
+
+func signCodexMigrationHTTPReceipt(t *testing.T, signer ed25519.PrivateKey, claims map[string]any) []byte {
+	t.Helper()
+	payload, err := common.Marshal(claims)
+	require.NoError(t, err)
+	signature := ed25519.Sign(signer, append([]byte("myapi-codex-migration-receipt-v1\x00"), payload...))
+	receipt, err := common.Marshal(map[string]any{
+		"version": 1, "payload": base64.RawURLEncoding.EncodeToString(payload),
+		"signature": base64.RawURLEncoding.EncodeToString(signature),
+	})
+	require.NoError(t, err)
+	return receipt
 }
 
 func assertCodexMigrationAdapterDenied(t *testing.T, c *gin.Context, info *relaycommon.RelayInfo) {

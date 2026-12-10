@@ -2,6 +2,8 @@ package router
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -61,6 +63,20 @@ func registerCodexMigrationRoutes(api *gin.RouterGroup) {
 		result, err := service.GenerateCodexMigrationBundle(c.Request.Context(), c.GetInt("id"), c.Param("package"), time.Now())
 		writeCodexMigrationResponse(c, result, err)
 	})
+	routes.POST("/exports/:package/receipt", middleware.DashboardSessionOriginGuard(), middleware.CriticalRateLimit(), func(c *gin.Context) {
+		body := http.MaxBytesReader(c.Writer, c.Request.Body, codexmigration.MaxSignedReceiptBytes)
+		receipt, err := io.ReadAll(body)
+		if err != nil || len(receipt) == 0 {
+			writeCodexMigrationResponse(c, nil, codexmigration.ErrInvalidReceipt)
+			return
+		}
+		digest := sha256.Sum256(receipt)
+		if !middleware.RequireSecurityProof(c, service.CodexMigrationApprovalScope(hex.EncodeToString(digest[:])), []string{"2fa", "passkey"}) {
+			return
+		}
+		result, err := service.ApplyCodexMigrationReceipt(c.Request.Context(), c.GetInt("id"), c.Param("package"), receipt, time.Now())
+		writeCodexMigrationResponse(c, result, err)
+	})
 	routes.GET("/exports/:package/download", func(c *gin.Context) {
 		file, err := service.DownloadCodexMigrationBundle(c.Request.Context(), c.GetInt("id"), c.Param("package"), time.Now())
 		if err != nil {
@@ -101,6 +117,8 @@ func writeCodexMigrationResponse(c *gin.Context, data any, err error) {
 		status, code = http.StatusBadRequest, "CODEX_MIGRATION_FINGERPRINT_MISMATCH"
 	case errors.Is(err, codexmigration.ErrExpired):
 		status, code = http.StatusGone, "CODEX_MIGRATION_RECEIVER_EXPIRED"
+	case errors.Is(err, codexmigration.ErrInvalidReceipt):
+		status, code = http.StatusBadRequest, "CODEX_MIGRATION_RECEIPT_INVALID"
 	case errors.Is(err, service.ErrCodexMigrationNoEligibleChannel):
 		status, code = http.StatusConflict, "CODEX_MIGRATION_INELIGIBLE"
 	case errors.Is(err, service.ErrCodexMigrationPreviewChanged), errors.Is(err, model.ErrCodexMigrationConflict):

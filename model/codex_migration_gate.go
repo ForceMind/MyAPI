@@ -46,6 +46,8 @@ type CodexMigrationBatch struct {
 	ExpiresAt            int64   `json:"-" gorm:"not null"`
 	Ciphertext           []byte  `json:"-"`
 	CiphertextDigest     string  `json:"-" gorm:"type:char(64);not null"`
+	ReceiptTargetID      string  `json:"-" gorm:"type:varchar(200)"`
+	ReceiptPublicKey     string  `json:"-" gorm:"type:varchar(43)"`
 }
 
 type CodexMigrationExportBinding struct {
@@ -56,6 +58,8 @@ type CodexMigrationExportBinding struct {
 	OwnerID              int
 	IssuedAt             int64
 	ExpiresAt            int64
+	ReceiptTargetID      string
+	ReceiptPublicKey     string
 }
 
 type CodexMigrationOperation struct {
@@ -66,10 +70,12 @@ type CodexMigrationOperation struct {
 }
 
 type CodexMigrationAccountStatus struct {
-	ChannelID      int `json:"channel_id"`
-	ActiveRelays   int `json:"active_relays"`
-	ActiveRefresh  int `json:"active_refresh"`
-	UnknownEffects int `json:"unknown_effects"`
+	ChannelID       int    `json:"channel_id"`
+	ActiveRelays    int    `json:"active_relays"`
+	ActiveRefresh   int    `json:"active_refresh"`
+	UnknownEffects  int    `json:"unknown_effects"`
+	ReceiptState    string `json:"receipt_state,omitempty"`
+	TargetAccountID int64 `json:"target_account_id,omitempty"`
 }
 
 type CodexMigrationMember struct {
