@@ -17,3 +17,5 @@ Completion requires both fixed source SHAs, the applied patch identity, a passin
 [Initial Actions run](https://github.com/ForceMind/MyAPI/actions/runs/48485733775): the target API passed with real PostgreSQL and fake OAuth. The UI job exposed incorrectly nested locale keys; this follow-up moves them into the existing account namespace and adds a lost-response interaction regression.
 
 [Target acceptance](https://github.com/ForceMind/MyAPI/actions/runs/48486186641): the target UI regression and production build passed, as did PostgreSQL, offline preview, tamper rejection, concurrent retries and fake OAuth. The next run also injects a failure immediately before saving the PostgreSQL receipt to check that the newly created account rolls back.
+
+The next acceptance uses the actual age codec at MyAPI `1a243bc44e1ab5fd70c34fbea00f9ea03bd2ff47`, called by the source-provided synthetic adapter. The adapter includes a nonempty model mapping for both fixture accounts to exercise the target's configured-model requirement. Source administration HTTP, SQLite drain and pause are outside this codec run.
