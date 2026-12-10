@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"slices"
@@ -74,6 +75,16 @@ type CodexMigrationAccountStatus struct {
 type CodexMigrationMember struct {
 	ChannelID int
 	Identity  string
+}
+
+// CodexMigrationSubjectDigest maps the project's verified provider-account
+// reference to the fixed-width key shared by relay, refresh, and export.
+func CodexMigrationSubjectDigest(subjectRef string) (string, error) {
+	if !canonicalChannelQuotaIdentitySubject(subjectRef) {
+		return "", ErrCodexMigrationInvalid
+	}
+	sum := sha256.Sum256([]byte("myapi/codex-migration-subject/v1\x00" + subjectRef))
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // StartCodexMigrationOperation registers outgoing work before any side effect.

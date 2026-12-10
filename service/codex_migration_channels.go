@@ -126,6 +126,11 @@ func qualifyCodexMigrationChannel(ctx context.Context, id int, channel *model.Ch
 		entry.preview.Reason = "account_unverified"
 		return entry
 	}
+	subjectDigest, err := model.CodexMigrationSubjectDigest(providerSubject)
+	if err != nil {
+		entry.preview.Reason = "account_unverified"
+		return entry
+	}
 	if len(accountChannels[accountID]) != 1 {
 		entry.preview.Reason = "account_shared"
 		return entry
@@ -135,7 +140,7 @@ func qualifyCodexMigrationChannel(ctx context.Context, id int, channel *model.Ch
 		entry.preview.Reason = "models_unavailable"
 		return entry
 	}
-	entry.subject = subject
+	entry.subject = subjectDigest
 	entry.snapshot = codexmigration.AccountSnapshot{
 		ChannelID: channel.Id, ChannelName: channel.Name,
 		Credentials: codexmigration.Credentials{

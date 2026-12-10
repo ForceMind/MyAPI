@@ -74,6 +74,6 @@
 第三批的合成入口用 Dashboard Root 会话、同源检查和绑定所选渠道及接收批次的 Passkey 或 2FA 证明，验证预检、暂停、查询、生成与下载。配对 Actions 从目标后台生成合成接收文件后，运行 `GOWORK=off go test ./router -run '^TestCodexMigrationHTTPConsumerFixture
  -count=1`，沿用上方四个环境变量。夹具以 MyAPI 批次 API 返回的 SHA-256 为单独的校验来源，确认与下载的原文件字节完全一致。模型映射与目标一致，要求至少一个有效映射。
 
-初次跨端 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/48491134400) 在生成密文前遇到合成 Root 会话 SID 重复。夹具改为从已存在的真实会话令牌解析身份来签发二次证明，保留原鉴权与回归断言。复验时回读新的配对结果。
+初次跨端 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/48491134400) 在生成密文前遇到合成 Root 会话 SID 重复。夹具改为从已存在的真实会话令牌解析身份来签发二次证明，保留原鉴权与回归断言。[第二次配对](https://github.com/ForceMind/MyAPI/actions/runs/48491793694) 已通过会话检查，发现正式资格查询返回的 Base64URL 账号引用不能直接作为门禁所需的 64 位十六进制键。现按已验证的项目账号引用计算专用摘要，供导出及后续选路和刷新共用，保留已有账号级事务门禁。复验时回读最新配对结果。
 
 当前 Root 导出路由只由合成夹具装载。网页入口与常规业务选路、OAuth 刷新、已确认的结算信号还要完成接线和验证。需要恢复渠道时，必须采用后端能独立核验的目标回执；未经验证的文件或口头状态只保留暂停。

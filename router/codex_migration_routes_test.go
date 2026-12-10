@@ -68,7 +68,9 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 		require.NoError(t, err)
 		account, err := model.ResolveChannelQuotaIdentity(ctx, db, keyring, provider, common.ChannelQuotaIdentityKindProviderAccount, []byte(accountID))
 		require.NoError(t, err)
-		subjects = append(subjects, account.SubjectRef)
+		subject, err := model.CodexMigrationSubjectDigest(account.SubjectRef)
+		require.NoError(t, err)
+		subjects = append(subjects, subject)
 		require.NoError(t, db.Create(&model.ChannelQuotaSamplingTarget{
 			ChannelID: id, SubjectRef: identity.SubjectRef, IdentityQuality: identity.Quality, ConfirmedSubjectRef: account.SubjectRef,
 			Active: true, LastResult: "sampled", CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
