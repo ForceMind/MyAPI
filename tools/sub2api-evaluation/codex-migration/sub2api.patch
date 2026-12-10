@@ -1,0 +1,1657 @@
+diff --git a/backend/go.mod b/backend/go.mod
+index 8c7c852..8a34caf 100644
+--- a/backend/go.mod
++++ b/backend/go.mod
+@@ -3,6 +3,7 @@ module github.com/Wei-Shaw/sub2api
+ go 1.27.4
+ 
+ require (
++	filippo.io/age v1.2.1
+ 	entgo.io/ent v0.14.5
+ 	github.com/DATA-DOG/go-sqlmock v1.5.2
+ 	github.com/MoeForge/moego v0.1.0-alpha.1
+diff --git a/backend/go.sum b/backend/go.sum
+index 855dc99..e8b54fd 100644
+--- a/backend/go.sum
++++ b/backend/go.sum
+@@ -1,3 +1,5 @@
++filippo.io/age v1.2.1 h1:X0TZjehAZylOIj4DubWYU1vWQxv9bJpo+Uu2/LGhi1o=
++filippo.io/age v1.2.1/go.mod h1:JL9ew2lTN+Pyft4RiNGguFfOpewKwSHm5ayKD/A4004=
+ ariga.io/atlas v0.32.1-0.20250325101103-175b25e1c1b9 h1:E0wvcUXTkgyN4wy4LGtNzMNGMytJN8afmIWXJVMi4cc=
+ ariga.io/atlas v0.32.1-0.20250325101103-175b25e1c1b9/go.mod h1:Oe1xWPuu5q9LzyrWfbZmEZxFYeu4BHTyzfjeW2aZp/w=
+ cloud.google.com/go v0.26.0/go.mod h1:aQUYkXzVsufM+DwF1aE+0xfcU+56JwCaLick0ClmMTw=
+diff --git a/backend/internal/handler/admin/codex_migration.go b/backend/internal/handler/admin/codex_migration.go
+new file mode 100644
+index 0000000..b6beba2
+--- /dev/null
++++ b/backend/internal/handler/admin/codex_migration.go
+@@ -0,0 +1,146 @@
++package admin
++
++import (
++	"errors"
++	"io"
++	"net/http"
++	"os"
++	"strconv"
++
++	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
++	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
++	"github.com/Wei-Shaw/sub2api/internal/service"
++	"github.com/gin-gonic/gin"
++)
++
++type codexMigrationProvider interface {
++	CodexMigrationStore() *service.CodexMigrationStore
++}
++
++func (h *AccountHandler) codexMigration(c *gin.Context) (*service.CodexMigrationStore, string, bool) {
++	c.Header("Cache-Control", "no-store")
++	c.Header("X-Content-Type-Options", "nosniff")
++	keyDir := os.Getenv("SUB2API_CODEX_MIGRATION_KEY_DIR")
++	operator, err := strconv.ParseInt(os.Getenv("SUB2API_CODEX_MIGRATION_OPERATOR_ID"), 10, 64)
++	provider, ok := h.adminService.(codexMigrationProvider)
++	if err != nil || operator <= 0 || keyDir == "" || !ok {
++		response.Error(c, http.StatusNotFound, "Codex migration is disabled")
++		return nil, "", false
++	}
++	subject, ok := middleware.GetAuthSubjectFromContext(c)
++	if !ok || subject.UserID != operator || c.GetString("auth_method") != "jwt" {
++		response.Error(c, http.StatusForbidden, "The configured administrator session is required")
++		return nil, "", false
++	}
++	return provider.CodexMigrationStore(), keyDir, true
++}
++
++func (h *AccountHandler) CodexMigrationStatus(c *gin.Context) {
++	if _, _, ok := h.codexMigration(c); ok {
++		response.Success(c, gin.H{"enabled": true})
++	}
++}
++
++func (h *AccountHandler) NewCodexMigrationRequest(c *gin.Context) {
++	store, path, ok := h.codexMigration(c)
++	if !ok {
++		return
++	}
++	data, err := store.NewRequest(c.Request.Context(), path)
++	respondCodexMigration(c, data, err)
++}
++
++func (h *AccountHandler) PreviewCodexMigration(c *gin.Context) {
++	store, path, ok := h.codexMigration(c)
++	if !ok {
++		return
++	}
++	requestID, digest, ciphertext, _, ok := readCodexMigrationUpload(c)
++	if !ok {
++		return
++	}
++	data, err := store.Preview(c.Request.Context(), path, requestID, digest, ciphertext)
++	respondCodexMigration(c, data, err)
++}
++
++func (h *AccountHandler) CommitCodexMigration(c *gin.Context) {
++	h.applyCodexMigration(c, false)
++}
++
++func (h *AccountHandler) SealCodexMigration(c *gin.Context) {
++	h.applyCodexMigration(c, true)
++}
++
++func (h *AccountHandler) applyCodexMigration(c *gin.Context, seal bool) {
++	store, path, ok := h.codexMigration(c)
++	if !ok {
++		return
++	}
++	id, digest, ciphertext, chosen, ok := readCodexMigrationUpload(c)
++	if !ok {
++		return
++	}
++	data, err := store.Apply(c.Request.Context(), path, id, digest, ciphertext, chosen, seal)
++	respondCodexMigration(c, data, err)
++}
++
++func (h *AccountHandler) GetCodexMigrationReceipt(c *gin.Context) {
++	store, _, ok := h.codexMigration(c)
++	if !ok {
++		return
++	}
++	data, err := store.Receipt(c.Request.Context(), c.Param("package_id"))
++	respondCodexMigration(c, data, err)
++}
++
++func readCodexMigrationUpload(c *gin.Context) (string, string, []byte, []int64, bool) {
++	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.CodexMigrationMaxCiphertext+32<<10)
++	if err := c.Request.ParseMultipartForm(service.CodexMigrationMaxCiphertext + 32<<10); err != nil {
++		respondCodexMigration(c, nil, service.ErrCodexMigrationInvalid)
++		return "", "", nil, nil, false
++	}
++	form := c.Request.MultipartForm
++	defer form.RemoveAll()
++	if len(form.Value["request_id"]) != 1 || len(form.Value["ciphertext_sha256"]) != 1 ||
++		len(form.File["file"]) != 1 || len(form.Value["channel_id"]) > 64 {
++		respondCodexMigration(c, nil, service.ErrCodexMigrationInvalid)
++		return "", "", nil, nil, false
++	}
++	file, err := form.File["file"][0].Open()
++	if err != nil {
++		respondCodexMigration(c, nil, service.ErrCodexMigrationInvalid)
++		return "", "", nil, nil, false
++	}
++	defer file.Close()
++	content, err := io.ReadAll(io.LimitReader(file, service.CodexMigrationMaxCiphertext+1))
++	if err != nil || len(content) > service.CodexMigrationMaxCiphertext {
++		respondCodexMigration(c, nil, service.ErrCodexMigrationInvalid)
++		return "", "", nil, nil, false
++	}
++	ids := make([]int64, 0, len(form.Value["channel_id"]))
++	for _, field := range form.Value["channel_id"] {
++		id, err := strconv.ParseInt(field, 10, 64)
++		if err != nil || id <= 0 {
++			respondCodexMigration(c, nil, service.ErrCodexMigrationInvalid)
++			return "", "", nil, nil, false
++		}
++		ids = append(ids, id)
++	}
++	return form.Value["request_id"][0], form.Value["ciphertext_sha256"][0], content, ids, true
++}
++
++func respondCodexMigration(c *gin.Context, data any, err error) {
++	switch {
++	case err == nil:
++		response.Success(c, data)
++	case errors.Is(err, service.ErrCodexMigrationMissing):
++		response.Error(c, http.StatusNotFound, "Codex migration request or receipt not found")
++	case errors.Is(err, service.ErrCodexMigrationInvalid):
++		response.Error(c, http.StatusBadRequest, "Invalid, expired, or mismatched Codex migration file")
++	case errors.Is(err, service.ErrCodexMigrationConflict):
++		response.Error(c, http.StatusConflict, "Codex migration conflicts with existing state")
++	default:
++		// Driver and parser details can include credential material.
++		response.Error(c, http.StatusInternalServerError, "Could not confirm Codex migration result")
++	}
++}
+diff --git a/backend/internal/handler/admin/codex_migration_test.go b/backend/internal/handler/admin/codex_migration_test.go
+new file mode 100644
+index 0000000..8e756c6
+--- /dev/null
++++ b/backend/internal/handler/admin/codex_migration_test.go
+@@ -0,0 +1,367 @@
++//go:build unit
++
++package admin
++
++import (
++	"bytes"
++	"context"
++	"crypto/sha256"
++	"database/sql"
++	"encoding/base64"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"mime/multipart"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strconv"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"entgo.io/ent/dialect"
++	entsql "entgo.io/ent/dialect/sql"
++	"filippo.io/age"
++	dbent "github.com/Wei-Shaw/sub2api/ent"
++	"github.com/Wei-Shaw/sub2api/internal/config"
++	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
++	"github.com/Wei-Shaw/sub2api/internal/repository"
++	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
++	"github.com/Wei-Shaw/sub2api/internal/service"
++	"github.com/gin-gonic/gin"
++	"github.com/google/uuid"
++	_ "github.com/lib/pq"
++	"github.com/stretchr/testify/require"
++)
++
++type migrationFakeOAuth struct{ calls atomic.Int32 }
++
++func (*migrationFakeOAuth) ExchangeCode(context.Context, string, string, string, string, string) (*openai.TokenResponse, error) {
++	return nil, errors.New("fixture must not exchange a real code")
++}
++func (*migrationFakeOAuth) RefreshToken(context.Context, string, string) (*openai.TokenResponse, error) {
++	return nil, errors.New("fixture requires the recorded client ID")
++}
++func (f *migrationFakeOAuth) RefreshTokenWithClientID(_ context.Context, refreshToken, _ string, clientID string) (*openai.TokenResponse, error) {
++	if refreshToken != "fixture-refresh-1" || clientID != openai.ClientID {
++		return nil, errors.New("unexpected fixture refresh")
++	}
++	f.calls.Add(1)
++	return &openai.TokenResponse{
++		AccessToken: migrationFixtureAccess("fixture-codex-1", "renewed"), RefreshToken: "fixture-rotated-1", ExpiresIn: 7200,
++	}, nil
++}
++
++func migrationFixtureAccess(accountID, suffix string) string {
++	body, _ := json.Marshal(map[string]any{"https://api.openai.com/auth": map[string]string{"chatgpt_account_id": accountID}})
++	return "e30." + base64.RawURLEncoding.EncodeToString(body) + "." + suffix
++}
++
++func TestCodexMigrationManagementLifecycle(t *testing.T) {
++	dsn := os.Getenv("CODEX_MIGRATION_TARGET_DSN")
++	require.NotEmpty(t, dsn, "this contract requires isolated PostgreSQL")
++	ctx := context.Background()
++	db, err := sql.Open("postgres", dsn)
++	require.NoError(t, err)
++	require.NoError(t, db.PingContext(ctx))
++	t.Cleanup(func() { _ = db.Close() })
++	require.NoError(t, repository.ApplyMigrations(ctx, db))
++	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
++	t.Cleanup(func() { _ = client.Close() })
++	repo := repository.NewAdminAccountRepository(client, db, nil)
++	admin := service.NewAdminService(
++		&config.Config{}, nil, repository.NewAdminGroupRepository(client, db), repo, nil, nil, nil, nil, nil, nil,
++		nil, nil, nil, client, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
++	)
++	relay := &migrationFakeOAuth{}
++	handler := &AccountHandler{adminService: admin, openaiOAuthService: service.NewOpenAIOAuthService(nil, relay)}
++	gin.SetMode(gin.TestMode)
++	router := gin.New()
++	router.Use(gin.Recovery(), func(c *gin.Context) {
++		operator := int64(7)
++		if c.GetHeader("X-Fixture-Operator") == "other" {
++			operator = 9
++		}
++		method := "jwt"
++		if c.GetHeader("X-Fixture-Operator") == "key" {
++			method = "admin_api_key"
++		}
++		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: operator})
++		c.Set("auth_method", method)
++		c.Next()
++	})
++	router.GET("/status", handler.CodexMigrationStatus)
++	router.POST("/requests", handler.NewCodexMigrationRequest)
++	router.POST("/preview", handler.PreviewCodexMigration)
++	router.POST("/commit", handler.CommitCodexMigration)
++	router.POST("/seal", handler.SealCodexMigration)
++	router.GET("/receipts/:package_id", handler.GetCodexMigrationReceipt)
++	router.POST("/refresh/:id", handler.Refresh)
++	server := httptest.NewServer(router)
++	t.Cleanup(server.Close)
++
++	do := func(method, path, mode string, payload io.Reader, contentType string) (int, []byte, error) {
++		req, err := http.NewRequest(method, server.URL+path, payload)
++		if err != nil {
++			return 0, nil, err
++		}
++		req.Header.Set("X-Fixture-Operator", mode)
++		req.Header.Set("Content-Type", contentType)
++		response, err := server.Client().Do(req)
++		if err != nil {
++			return 0, nil, err
++		}
++		defer response.Body.Close()
++		data, err := io.ReadAll(response.Body)
++		return response.StatusCode, data, err
++	}
++	readData := func(body []byte, dest any) {
++		t.Helper()
++		var envelope struct {
++			Data json.RawMessage `json:"data"`
++		}
++		require.NoError(t, json.Unmarshal(body, &envelope))
++		require.NoError(t, json.Unmarshal(envelope.Data, dest))
++	}
++	countAccounts := func(want int) {
++		t.Helper()
++		count, err := client.Account.Query().Count(ctx)
++		require.NoError(t, err)
++		require.Equal(t, want, count)
++	}
++
++	t.Setenv("SUB2API_CODEX_MIGRATION_OPERATOR_ID", "")
++	t.Setenv("SUB2API_CODEX_MIGRATION_KEY_DIR", "")
++	status, _, err := do("GET", "/status", "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, 404, status)
++	keyDir := t.TempDir()
++	require.NoError(t, os.Chmod(keyDir, 0o700))
++	t.Setenv("SUB2API_CODEX_MIGRATION_OPERATOR_ID", "7")
++	t.Setenv("SUB2API_CODEX_MIGRATION_KEY_DIR", keyDir)
++	for _, mode := range []string{"other", "key"} {
++		status, _, err = do("POST", "/requests", mode, nil, "")
++		require.NoError(t, err)
++		require.Equal(t, 403, status)
++	}
++	status, body, err := do("POST", "/requests", "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, 200, status, string(body))
++	var request service.CodexMigrationRequest
++	readData(body, &request)
++	require.Equal(t, 1, request.Version)
++	require.Equal(t, fmt.Sprintf("%x", sha256.Sum256([]byte(request.Recipient))), request.RecipientSHA256)
++	identity, err := os.Stat(filepath.Join(keyDir, request.RequestID))
++	require.NoError(t, err)
++	require.Equal(t, os.FileMode(0o600), identity.Mode().Perm())
++	require.NotContains(t, string(body), "AGE-SECRET-KEY")
++
++	ciphertext, digest := migrationFixturePackage(t, request, true)
++	upload := func(endpoint, requestID, checksum string, data []byte, ids ...int64) (int, []byte, error) {
++		var payload bytes.Buffer
++		form := multipart.NewWriter(&payload)
++		for k, v := range map[string]string{"request_id": requestID, "ciphertext_sha256": checksum} {
++			if err := form.WriteField(k, v); err != nil {
++				return 0, nil, err
++			}
++		}
++		for _, id := range ids {
++			if err := form.WriteField("channel_id", strconv.FormatInt(id, 10)); err != nil {
++				return 0, nil, err
++			}
++		}
++		part, err := form.CreateFormFile("file", "fixture.age")
++		if err != nil {
++			return 0, nil, err
++		}
++		if _, err := part.Write(data); err != nil {
++			return 0, nil, err
++		}
++		if err := form.Close(); err != nil {
++			return 0, nil, err
++		}
++		return do("POST", endpoint, "", &payload, form.FormDataContentType())
++	}
++
++	modified := bytes.Clone(ciphertext)
++	modified[len(modified)-1] ^= 1
++	status, _, err = upload("/preview", request.RequestID, digest, modified)
++	require.NoError(t, err)
++	require.Equal(t, 400, status)
++	status, _, err = upload("/preview", request.RequestID, fmt.Sprintf("%x", sha256.Sum256(modified)), modified)
++	require.NoError(t, err)
++	require.Equal(t, 400, status)
++	status, body, err = upload("/preview", request.RequestID, digest, ciphertext)
++	require.NoError(t, err)
++	require.Equal(t, 200, status, string(body))
++	require.NotContains(t, string(body), "fixture-refresh")
++	var preview service.CodexMigrationReceipt
++	readData(body, &preview)
++	require.Len(t, preview.Channels, 2)
++	require.Equal(t, "ready", preview.Channels[0].State)
++	countAccounts(0)
++	pager := repo.(service.OAuthRefreshCandidatePager)
++	page, err := pager.ListOAuthRefreshCandidatePage(ctx, service.OAuthRefreshPageOptions{
++		Platforms: []string{service.PlatformOpenAI}, ActiveOnly: true, RequireRefreshToken: true, Limit: 10,
++	})
++	require.NoError(t, err)
++	require.Empty(t, page.Accounts)
++	status, _, err = do("POST", "/refresh/1", "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, 404, status)
++	require.Zero(t, relay.calls.Load())
++
++	type outcome struct { status int; body []byte; err error }
++	results := make(chan outcome, 2)
++	var workers sync.WaitGroup
++	for range 2 {
++		workers.Go(func() {
++			code, data, err := upload("/commit", request.RequestID, digest, ciphertext, 1)
++			results <- outcome{code, data, err}
++		})
++	}
++	workers.Wait()
++	close(results)
++	var targetID int64
++	for result := range results {
++		require.NoError(t, result.err)
++		require.Equal(t, 200, result.status, string(result.body))
++		var receipt service.CodexMigrationReceipt
++		readData(result.body, &receipt)
++		require.Equal(t, preview.PackageID, receipt.PackageID)
++		require.Equal(t, "taken_over", receipt.Channels[0].State)
++		require.Equal(t, "unknown", receipt.Channels[1].State)
++		require.NotNil(t, receipt.Channels[0].TargetAccount)
++		if targetID == 0 {
++			targetID = *receipt.Channels[0].TargetAccount
++		}
++		require.Equal(t, targetID, *receipt.Channels[0].TargetAccount)
++	}
++	countAccounts(1)
++	account, err := repo.GetByID(ctx, targetID)
++	require.NoError(t, err)
++	require.False(t, account.Schedulable)
++	require.Empty(t, account.GroupIDs)
++	require.Equal(t, "fixture-codex-1", account.GetCredential("chatgpt_account_id"))
++	require.Zero(t, relay.calls.Load())
++	status, body, err = upload("/seal", request.RequestID, digest, ciphertext, 2)
++	require.NoError(t, err)
++	require.Equal(t, 200, status, string(body))
++	status, body, err = upload("/commit", request.RequestID, digest, ciphertext, 2)
++	require.NoError(t, err)
++	require.Equal(t, 200, status, string(body))
++	status, body, err = do("GET", "/receipts/"+preview.PackageID, "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, 200, status)
++	var receipt service.CodexMigrationReceipt
++	readData(body, &receipt)
++	require.Equal(t, "not_taken_over", receipt.Channels[1].State)
++	require.Equal(t, "taken_over", receipt.Channels[0].State)
++	require.Equal(t, digest, receipt.CiphertextSHA256)
++	require.Equal(t, targetID, *receipt.Channels[0].TargetAccount)
++	countAccounts(1)
++
++	status, body, err = do("POST", "/requests", "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, 200, status)
++	var secondRequest service.CodexMigrationRequest
++	readData(body, &secondRequest)
++	secondCipher, secondDigest := migrationFixturePackage(t, secondRequest, false)
++	status, body, err = upload("/commit", secondRequest.RequestID, secondDigest, secondCipher, 1)
++	require.NoError(t, err)
++	require.Equal(t, 200, status)
++	var conflict service.CodexMigrationReceipt
++	readData(body, &conflict)
++	require.Equal(t, "conflict", conflict.Channels[0].State)
++	countAccounts(1)
++
++	status, _, err = do("POST", fmt.Sprintf("/refresh/%d", targetID), "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, 200, status)
++	require.EqualValues(t, 1, relay.calls.Load())
++	account, err = repo.GetByID(ctx, targetID)
++	require.NoError(t, err)
++	require.Equal(t, migrationFixtureAccess("fixture-codex-1", "renewed"), account.GetCredential("access_token"))
++	require.Equal(t, "fixture-rotated-1", account.GetCredential("refresh_token"))
++	require.NotNil(t, account.GetCredentialAsTime("expires_at"))
++	if output := os.Getenv("CODEX_MIGRATION_RECEIPT_FILE"); output != "" {
++		data, err := json.Marshal(receipt)
++		require.NoError(t, err)
++		require.NoError(t, os.WriteFile(output, data, 0o600))
++	}
++	t.Log("PostgreSQL: offline preview, tamper rejection, single-account takeover, sealed channel, repeated receipt, conflicting package, and OAuth rotation verified")
++}
++
++func migrationFixturePackage(t *testing.T, req service.CodexMigrationRequest, useMyAPI bool) ([]byte, string) {
++	t.Helper()
++	if source := os.Getenv("CODEX_MIGRATION_SOURCE_DIR"); source != "" && useMyAPI {
++		dir := t.TempDir()
++		requestPath := filepath.Join(dir, "recipient.json")
++		fingerprintPath := filepath.Join(dir, "fingerprint")
++		packagePath := filepath.Join(dir, "codex.age")
++		digestPath := filepath.Join(dir, "digest")
++		raw, err := json.Marshal(req)
++		require.NoError(t, err)
++		require.NoError(t, os.WriteFile(requestPath, raw, 0o600))
++		require.NoError(t, os.WriteFile(fingerprintPath, []byte(req.RecipientSHA256), 0o600))
++		sourceTest := os.Getenv("CODEX_MIGRATION_SOURCE_TEST")
++		if sourceTest == "" {
++			sourceTest = "TestCodexMigrationConsumerFixture"
++		}
++		sourcePackage := os.Getenv("CODEX_MIGRATION_SOURCE_PACKAGE")
++		if sourcePackage == "" {
++			sourcePackage = "./internal/codexmigration"
++		}
++		command := exec.Command("go", "test", sourcePackage, "-run", "^"+sourceTest+"$", "-count=1")
++		command.Dir = source
++		command.Env = append(os.Environ(), "CODEX_MIGRATION_REQUEST_FILE="+requestPath, "CODEX_MIGRATION_RECIPIENT_SHA256_FILE="+fingerprintPath,
++			"CODEX_MIGRATION_PACKAGE_FILE="+packagePath, "CODEX_MIGRATION_SHA256_FILE="+digestPath)
++		output, err := command.CombinedOutput()
++		require.NoError(t, err, "synthetic source fixture: %s", output)
++		data, err := os.ReadFile(packagePath)
++		require.NoError(t, err)
++		checksum, err := os.ReadFile(digestPath)
++		require.NoError(t, err)
++		t.Log("consumed the pinned MyAPI fixture's ciphertext and independently emitted checksum")
++		return data, strings.TrimSpace(string(checksum))
++	}
++
++	recipient, err := age.ParseX25519Recipient(req.Recipient)
++	require.NoError(t, err)
++	type entry struct {
++		ChannelID int `json:"channel_id"`
++		ChannelName string `json:"channel_name"`
++		Platform string `json:"platform"`
++		Type string `json:"type"`
++		Credentials map[string]any `json:"credentials"`
++	}
++	now := time.Now().UTC().Truncate(time.Second)
++	entries := make([]entry, 0, 2)
++	for i := 1; i <= 2; i++ {
++		account := fmt.Sprintf("fixture-codex-%d", i)
++		entries = append(entries, entry{i, account, "openai", "oauth", map[string]any{
++			"access_token": migrationFixtureAccess(account, "original"), "refresh_token": fmt.Sprintf("fixture-refresh-%d", i),
++			"chatgpt_account_id": account, "client_id": openai.ClientID,
++			"expires_at": now.Add(time.Hour).Format(time.RFC3339), "model_mapping": map[string]string{"codex": "codex"},
++		}})
++	}
++	raw, err := json.Marshal(map[string]any{
++		"version": 1, "source_instance_id": "target-tests", "request_id": req.RequestID, "recipient_sha256": req.RecipientSHA256,
++		"package_id": uuid.NewString(), "issued_at": now, "expires_at": now.Add(time.Minute), "accounts": entries,
++	})
++	require.NoError(t, err)
++	var ciphertext bytes.Buffer
++	writer, err := age.Encrypt(&ciphertext, recipient)
++	require.NoError(t, err)
++	_, err = writer.Write(raw)
++	require.NoError(t, err)
++	require.NoError(t, writer.Close())
++	data := ciphertext.Bytes()
++	return data, fmt.Sprintf("%x", sha256.Sum256(data))
++}
+diff --git a/backend/internal/server/routes/admin.go b/backend/internal/server/routes/admin.go
+index 058d52f..8ce6af9 100644
+--- a/backend/internal/server/routes/admin.go
++++ b/backend/internal/server/routes/admin.go
+@@ -48,6 +48,15 @@ func RegisterAdminRoutes(
+ 		// 账号管理
+ 		registerAccountRoutes(admin, h, stepUpAuth)
+ 
++		migration := admin.Group("/codex-migration")
++		migration.GET("/status", h.Admin.Account.CodexMigrationStatus)
++		migration.POST("/requests", h.Admin.Account.NewCodexMigrationRequest)
++		migration.POST("/preview", h.Admin.Account.PreviewCodexMigration)
++		migration.POST("/commit", h.Admin.Account.CommitCodexMigration)
++		migration.POST("/seal", h.Admin.Account.SealCodexMigration)
++		migration.GET("/receipts/:package_id", h.Admin.Account.GetCodexMigrationReceipt)
++
++
+ 		// 公告管理
+ 		registerAnnouncementRoutes(admin, h)
+ 
+diff --git a/backend/internal/service/codex_migration_format.go b/backend/internal/service/codex_migration_format.go
+new file mode 100644
+index 0000000..1d5f31e
+--- /dev/null
++++ b/backend/internal/service/codex_migration_format.go
+@@ -0,0 +1,208 @@
++package service
++
++import (
++	"bytes"
++	"crypto/sha256"
++	"encoding/base64"
++	"encoding/hex"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"regexp"
++	"strings"
++	"time"
++
++	"filippo.io/age"
++	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
++	"github.com/google/uuid"
++)
++
++const (
++	CodexMigrationMaxCiphertext = 2 << 20
++	codexMigrationMaxPlaintext  = 1 << 20
++)
++
++var (
++	ErrCodexMigrationInvalid  = errors.New("invalid Codex migration file or request")
++	ErrCodexMigrationConflict = errors.New("Codex migration conflicts with existing state")
++	ErrCodexMigrationMissing  = errors.New("Codex migration request or package not found")
++	codexMigrationSourceName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
++	codexMigrationLowerHex    = regexp.MustCompile(`^[0-9a-f]{64}$`)
++)
++
++type CodexMigrationRequest struct {
++	Version         int       `json:"version"`
++	RequestID       string    `json:"request_id"`
++	Recipient       string    `json:"recipient"`
++	RecipientSHA256 string    `json:"recipient_sha256"`
++	ExpiresAt       time.Time `json:"expires_at"`
++}
++
++type CodexMigrationPackage struct {
++	Version          int                     `json:"version"`
++	SourceInstanceID string                  `json:"source_instance_id"`
++	RequestID        string                  `json:"request_id"`
++	RecipientSHA256  string                  `json:"recipient_sha256"`
++	PackageID        string                  `json:"package_id"`
++	IssuedAt         time.Time               `json:"issued_at"`
++	ExpiresAt        time.Time               `json:"expires_at"`
++	Accounts         []codexMigrationAccount `json:"accounts"`
++}
++
++type codexMigrationAccount struct {
++	ChannelID   int64                      `json:"channel_id"`
++	ChannelName string                     `json:"channel_name"`
++	Platform    string                     `json:"platform"`
++	Type        string                     `json:"type"`
++	Credentials codexMigrationCredentials  `json:"credentials"`
++}
++
++type codexMigrationCredentials struct {
++	AccessToken      string            `json:"access_token"`
++	RefreshToken     string            `json:"refresh_token"`
++	ChatGPTAccountID string            `json:"chatgpt_account_id"`
++	ExpiresAt        time.Time         `json:"expires_at"`
++	ClientID         string            `json:"client_id"`
++	ModelMapping     map[string]string `json:"model_mapping"`
++}
++
++func codexMigrationUUID(value string) bool {
++	parsed, err := uuid.Parse(value)
++	return err == nil && parsed.Version() == 4 && parsed.Variant() == uuid.RFC4122 && parsed.String() == value
++}
++
++func codexMigrationDigest(data []byte) string {
++	value := sha256.Sum256(data)
++	return hex.EncodeToString(value[:])
++}
++
++func openCodexMigrationPackage(ciphertext []byte, digest string, request CodexMigrationRequest, identity *age.X25519Identity) (CodexMigrationPackage, error) {
++	var pack CodexMigrationPackage
++	if len(ciphertext) == 0 || len(ciphertext) > CodexMigrationMaxCiphertext ||
++		!codexMigrationLowerHex.MatchString(digest) || codexMigrationDigest(ciphertext) != digest ||
++		identity.Recipient().String() != request.Recipient ||
++		codexMigrationDigest([]byte(request.Recipient)) != request.RecipientSHA256 {
++		return pack, ErrCodexMigrationInvalid
++	}
++	reader, err := age.Decrypt(bytes.NewReader(ciphertext), identity)
++	if err != nil {
++		return pack, ErrCodexMigrationInvalid
++	}
++	raw, err := io.ReadAll(io.LimitReader(reader, codexMigrationMaxPlaintext+1))
++	if err != nil || len(raw) > codexMigrationMaxPlaintext || rejectCodexMigrationDuplicateKeys(json.NewDecoder(bytes.NewReader(raw)), 0) != nil {
++		return pack, ErrCodexMigrationInvalid
++	}
++	decoder := json.NewDecoder(bytes.NewReader(raw))
++	decoder.DisallowUnknownFields()
++	if decoder.Decode(&pack) != nil || decoder.Decode(new(any)) != io.EOF {
++		return pack, ErrCodexMigrationInvalid
++	}
++	if !pack.valid(request) {
++		return pack, ErrCodexMigrationInvalid
++	}
++	return pack, nil
++}
++
++func (p CodexMigrationPackage) valid(request CodexMigrationRequest) bool {
++	if p.Version != 1 || !codexMigrationUUID(p.PackageID) || !codexMigrationSourceName.MatchString(p.SourceInstanceID) ||
++		p.RequestID != request.RequestID || p.RecipientSHA256 != request.RecipientSHA256 || p.IssuedAt.IsZero() ||
++		p.IssuedAt.Location() != time.UTC || p.ExpiresAt.Location() != time.UTC ||
++		!p.ExpiresAt.After(p.IssuedAt) || p.ExpiresAt.After(request.ExpiresAt) ||
++		len(p.Accounts) == 0 || len(p.Accounts) > 64 {
++		return false
++	}
++	channels := make(map[int64]struct{}, len(p.Accounts))
++	identities := make(map[string]struct{}, len(p.Accounts))
++	for _, item := range p.Accounts {
++		if _, exists := channels[item.ChannelID]; exists || !item.valid() {
++			return false
++		}
++		if _, exists := identities[item.Credentials.ChatGPTAccountID]; exists {
++			return false
++		}
++		channels[item.ChannelID] = struct{}{}
++		identities[item.Credentials.ChatGPTAccountID] = struct{}{}
++	}
++	return true
++}
++
++func (a codexMigrationAccount) valid() bool {
++	c := a.Credentials
++	if a.ChannelID <= 0 || a.ChannelID > 1<<53-1 || strings.TrimSpace(a.ChannelName) != a.ChannelName ||
++		a.ChannelName == "" || len(a.ChannelName) > 128 || a.Platform != PlatformOpenAI || a.Type != AccountTypeOAuth ||
++		c.AccessToken == "" || len(c.AccessToken) > 16<<10 || c.RefreshToken == "" || len(c.RefreshToken) > 16<<10 ||
++		c.ChatGPTAccountID == "" || len(c.ChatGPTAccountID) > 128 || c.ClientID != openai.ClientID ||
++		c.ExpiresAt.IsZero() || c.ExpiresAt.Location() != time.UTC || len(c.ModelMapping) == 0 || len(c.ModelMapping) > 128 {
++		return false
++	}
++	for model, mapped := range c.ModelMapping {
++		if model == "" || mapped == "" || model != strings.TrimSpace(model) || mapped != strings.TrimSpace(mapped) ||
++			len(model) > 256 || len(mapped) > 256 {
++			return false
++		}
++	}
++	return codexMigrationAccountClaim(c.AccessToken) == c.ChatGPTAccountID
++}
++
++// The operator verifies the ciphertext digest on the trusted source page. This
++// local check only binds that source-verified credential to its account claim.
++func codexMigrationAccountClaim(token string) string {
++	fields := strings.Split(token, ".")
++	if len(fields) != 3 {
++		return ""
++	}
++	data, err := base64.RawURLEncoding.DecodeString(fields[1])
++	if err != nil {
++		return ""
++	}
++	var claims struct {
++		Auth struct {
++			AccountID string `json:"chatgpt_account_id"`
++		} `json:"https://api.openai.com/auth"`
++	}
++	if json.Unmarshal(data, &claims) != nil {
++		return ""
++	}
++	return claims.Auth.AccountID
++}
++
++func rejectCodexMigrationDuplicateKeys(d *json.Decoder, depth int) error {
++	if depth > 12 {
++		return ErrCodexMigrationInvalid
++	}
++	token, err := d.Token()
++	if err != nil {
++		return err
++	}
++	delimiter, nested := token.(json.Delim)
++	if !nested {
++		return nil
++	}
++	if delimiter != '{' && delimiter != '[' {
++		return ErrCodexMigrationInvalid
++	}
++	keys := map[string]struct{}{}
++	for d.More() {
++		if delimiter == '{' {
++			rawKey, err := d.Token()
++			if err != nil {
++				return err
++			}
++			key, ok := rawKey.(string)
++			if !ok {
++				return ErrCodexMigrationInvalid
++			}
++			key = strings.ToLower(key)
++			if _, exists := keys[key]; exists {
++				return fmt.Errorf("duplicate migration field")
++			}
++			keys[key] = struct{}{}
++		}
++		if err := rejectCodexMigrationDuplicateKeys(d, depth+1); err != nil {
++			return err
++		}
++	}
++	_, err = d.Token()
++	return err
++}
+diff --git a/backend/internal/service/codex_migration_store.go b/backend/internal/service/codex_migration_store.go
+new file mode 100644
+index 0000000..0e975cc
+--- /dev/null
++++ b/backend/internal/service/codex_migration_store.go
+@@ -0,0 +1,415 @@
++package service
++
++import (
++	"context"
++	"database/sql"
++	"encoding/json"
++	"errors"
++	"os"
++	"strconv"
++	"path/filepath"
++	"time"
++
++	"filippo.io/age"
++	dbent "github.com/Wei-Shaw/sub2api/ent"
++	"github.com/google/uuid"
++)
++
++const codexMigrationRequestTTL = 20 * time.Minute
++
++type CodexMigrationStore struct {
++	client   *dbent.Client
++	accounts AccountRepository
++}
++
++func (s *adminServiceImpl) CodexMigrationStore() *CodexMigrationStore {
++	return &CodexMigrationStore{client: s.entClient, accounts: s.accountRepo}
++}
++
++type CodexMigrationChannel struct {
++	ChannelID     int64             `json:"channel_id"`
++	ChannelName   string            `json:"channel_name,omitempty"`
++	ModelMapping  map[string]string `json:"model_mapping,omitempty"`
++	State         string            `json:"state"`
++	TargetAccount *int64            `json:"target_account_id,omitempty"`
++	CommittedAt   *time.Time        `json:"committed_at,omitempty"`
++}
++
++type CodexMigrationReceipt struct {
++	SourceInstanceID string                  `json:"source_instance_id"`
++	RequestID        string                  `json:"request_id"`
++	PackageID        string                  `json:"package_id"`
++	RecipientSHA256  string                  `json:"recipient_sha256"`
++	CiphertextSHA256 string                  `json:"ciphertext_sha256"`
++	Channels         []CodexMigrationChannel `json:"channels"`
++}
++
++func (s *CodexMigrationStore) NewRequest(ctx context.Context, directory string) (CodexMigrationRequest, error) {
++	var request CodexMigrationRequest
++	if err := codexMigrationPrivateDirectory(directory); err != nil {
++		return request, err
++	}
++	identity, err := age.GenerateX25519Identity()
++	if err != nil {
++		return request, err
++	}
++	recipient := identity.Recipient().String()
++	request = CodexMigrationRequest{
++		Version: 1, RequestID: uuid.NewString(), Recipient: recipient,
++		RecipientSHA256: codexMigrationDigest([]byte(recipient)), ExpiresAt: time.Now().UTC().Add(codexMigrationRequestTTL),
++	}
++	path := filepath.Join(directory, request.RequestID)
++	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
++	if err != nil {
++		return request, err
++	}
++	if _, err = file.WriteString(identity.String()); err == nil {
++		err = file.Sync()
++	}
++	closeErr := file.Close()
++	if err = errors.Join(err, closeErr); err != nil {
++		_ = os.Remove(path)
++		return request, err
++	}
++	if _, err := s.client.ExecContext(ctx, `INSERT INTO codex_migration_requests
++		(request_id, recipient, recipient_sha256, expires_at) VALUES ($1,$2,$3,$4)`,
++		request.RequestID, request.Recipient, request.RecipientSHA256, request.ExpiresAt); err != nil {
++		// A transport error may follow a successful database commit. Keep the
++		// private file so a committed request can still be recovered.
++		return request, err
++	}
++	return request, nil
++}
++
++func codexMigrationPrivateDirectory(directory string) error {
++	if !filepath.IsAbs(directory) || filepath.Clean(directory) != directory {
++		return ErrCodexMigrationInvalid
++	}
++	info, err := os.Lstat(directory)
++	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
++		return ErrCodexMigrationInvalid
++	}
++	return nil
++}
++
++func (s *CodexMigrationStore) request(ctx context.Context, id string) (CodexMigrationRequest, error) {
++	record := CodexMigrationRequest{Version: 1, RequestID: id}
++	if !codexMigrationUUID(id) {
++		return record, ErrCodexMigrationInvalid
++	}
++	err := scanCodexMigrationRow(ctx, s.client, `SELECT recipient,recipient_sha256,expires_at
++		FROM codex_migration_requests WHERE request_id=$1`, []any{id},
++		&record.Recipient, &record.RecipientSHA256, &record.ExpiresAt)
++	return record, err
++}
++
++func (s *CodexMigrationStore) open(ctx context.Context, directory, id, digest string, data []byte, allowExpired bool) (CodexMigrationRequest, CodexMigrationPackage, error) {
++	var pack CodexMigrationPackage
++	req, err := s.request(ctx, id)
++	if err != nil {
++		return req, pack, err
++	}
++	if err := codexMigrationPrivateDirectory(directory); err != nil {
++		return req, pack, err
++	}
++	if !allowExpired && !req.ExpiresAt.After(time.Now()) {
++		return req, pack, ErrCodexMigrationInvalid
++	}
++	path := filepath.Join(directory, req.RequestID)
++	info, err := os.Lstat(path)
++	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() > 256 {
++		return req, pack, ErrCodexMigrationInvalid
++	}
++	raw, err := os.ReadFile(path)
++	if err != nil {
++		return req, pack, err
++	}
++	identity, err := age.ParseX25519Identity(string(raw))
++	if err != nil {
++		return req, pack, ErrCodexMigrationInvalid
++	}
++	pack, err = openCodexMigrationPackage(data, digest, req, identity)
++	if err != nil {
++		return req, pack, err
++	}
++	now := time.Now()
++	if (!allowExpired && !pack.ExpiresAt.After(now)) || pack.IssuedAt.After(now.Add(time.Minute)) {
++		return req, pack, ErrCodexMigrationInvalid
++	}
++	return req, pack, nil
++}
++
++func (s *CodexMigrationStore) Preview(ctx context.Context, dir, requestID, digest string, ciphertext []byte) (CodexMigrationReceipt, error) {
++	req, pack, err := s.open(ctx, dir, requestID, digest, ciphertext, false)
++	if err != nil {
++		return CodexMigrationReceipt{}, err
++	}
++	old, err := s.receiptByRequest(ctx, req.RequestID, digest)
++	if err == nil {
++		return old, nil
++	}
++	if !errors.Is(err, ErrCodexMigrationMissing) {
++		return CodexMigrationReceipt{}, err
++	}
++
++	view := codexMigrationPackageView(pack, digest)
++	for i, item := range pack.Accounts {
++		row := &view.Channels[i]
++		row.ModelMapping = item.Credentials.ModelMapping
++		conflict, err := codexMigrationExisting(ctx, s.client, pack.SourceInstanceID, item)
++		if err != nil {
++			return CodexMigrationReceipt{}, err
++		}
++		switch {
++		case conflict:
++			row.State = "conflict"
++		case !item.Credentials.ExpiresAt.After(time.Now()):
++			row.State = "expired"
++		default:
++			row.State = "ready"
++		}
++	}
++	return view, nil
++}
++
++func codexMigrationPackageView(pack CodexMigrationPackage, digest string) CodexMigrationReceipt {
++	result := CodexMigrationReceipt{
++		SourceInstanceID: pack.SourceInstanceID, RequestID: pack.RequestID, PackageID: pack.PackageID,
++		RecipientSHA256: pack.RecipientSHA256, CiphertextSHA256: digest,
++		Channels: make([]CodexMigrationChannel, 0, len(pack.Accounts)),
++	}
++	for _, entry := range pack.Accounts {
++		result.Channels = append(result.Channels, CodexMigrationChannel{ChannelID: entry.ChannelID, ChannelName: entry.ChannelName, State: "unknown"})
++	}
++	return result
++}
++
++func (s *CodexMigrationStore) Apply(ctx context.Context, dir, requestID, digest string, ciphertext []byte, chosen []int64, seal bool) (CodexMigrationReceipt, error) {
++	req, pack, err := s.open(ctx, dir, requestID, digest, ciphertext, true)
++	if err != nil {
++		return CodexMigrationReceipt{}, err
++	}
++	pending := make(map[int64]bool, len(chosen))
++	for _, id := range chosen {
++		if pending[id] || id <= 0 {
++			return CodexMigrationReceipt{}, ErrCodexMigrationInvalid
++		}
++		pending[id] = true
++	}
++	selected := make([]codexMigrationAccount, 0, len(chosen))
++	for _, entry := range pack.Accounts {
++		if pending[entry.ChannelID] {
++			selected = append(selected, entry)
++		}
++	}
++	if len(selected) == 0 || len(selected) != len(chosen) {
++		return CodexMigrationReceipt{}, ErrCodexMigrationInvalid
++	}
++	if !seal && !pack.ExpiresAt.After(time.Now()) {
++		return s.receiptByRequest(ctx, req.RequestID, digest)
++	}
++	basic := codexMigrationPackageView(pack, digest)
++	channels, err := json.Marshal(basic.Channels)
++	if err != nil {
++		return CodexMigrationReceipt{}, err
++	}
++	if _, err := s.client.ExecContext(ctx, `INSERT INTO codex_migration_packages
++		(package_id,request_id,source_instance_id,ciphertext_sha256,channels)
++		VALUES ($1,$2,$3,$4,$5::jsonb) ON CONFLICT DO NOTHING`,
++		pack.PackageID, pack.RequestID, pack.SourceInstanceID, digest, string(channels)); err != nil {
++		return CodexMigrationReceipt{}, err
++	}
++
++	failures := make(map[int64]string)
++	for _, entry := range selected {
++		err := s.applyChannel(ctx, pack, digest, entry, seal)
++		switch {
++		case errors.Is(err, ErrCodexMigrationConflict):
++			failures[entry.ChannelID] = "conflict"
++		case errors.Is(err, ErrCodexMigrationInvalid):
++			failures[entry.ChannelID] = "expired"
++		}
++		// Other failures can be ambiguous. A fresh durable receipt read will
++		// report a commit if it succeeded, or keep the channel unknown.
++	}
++	receipt, err := s.receiptByRequest(ctx, req.RequestID, digest)
++	if err != nil {
++		return receipt, err
++	}
++	if receipt.PackageID != pack.PackageID {
++		return receipt, ErrCodexMigrationConflict
++	}
++	for i := range receipt.Channels {
++		row := &receipt.Channels[i]
++		if state := failures[row.ChannelID]; row.State == "unknown" && state != "" {
++			row.State = state
++		}
++	}
++	return receipt, nil
++}
++
++func (s *CodexMigrationStore) applyChannel(ctx context.Context, pack CodexMigrationPackage, digest string, entry codexMigrationAccount, seal bool) error {
++	tx, err := s.client.Tx(ctx)
++	if err != nil {
++		return err
++	}
++	defer func() { _ = tx.Rollback() }()
++	client := tx.Client()
++	txCtx := dbent.NewTxContext(ctx, tx)
++	var boundPackage, boundDigest string
++	err = scanCodexMigrationRow(txCtx, client, `SELECT package_id::text,ciphertext_sha256
++		FROM codex_migration_packages WHERE request_id=$1 FOR UPDATE`, []any{pack.RequestID}, &boundPackage, &boundDigest)
++	if err != nil {
++		return err
++	}
++	if boundPackage != pack.PackageID || boundDigest != digest {
++		return ErrCodexMigrationConflict
++	}
++
++	var state string
++	err = scanCodexMigrationRow(txCtx, client, `SELECT state FROM codex_migration_receipts
++		WHERE package_id=$1 AND channel_id=$2`, []any{pack.PackageID, entry.ChannelID}, &state)
++	if err == nil {
++		return nil
++	}
++	if !errors.Is(err, ErrCodexMigrationMissing) {
++		return err
++	}
++	var targetID *int64
++	state = "not_taken_over"
++	identity := codexMigrationDigest([]byte(entry.Credentials.ChatGPTAccountID))
++	if !seal {
++		if !pack.ExpiresAt.After(time.Now()) || !entry.Credentials.ExpiresAt.After(time.Now()) {
++			return ErrCodexMigrationInvalid
++		}
++		// All migration requests serialize their checks for a given source
++		// channel and upstream identity in this database.
++		if _, err := client.ExecContext(txCtx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
++			"codex/migration/source/"+pack.SourceInstanceID+"/"+strconv.FormatInt(entry.ChannelID, 10)); err != nil {
++			return err
++		}
++		if _, err := client.ExecContext(txCtx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
++			"codex/migration/identity/"+identity); err != nil {
++			return err
++		}
++		conflict, err := codexMigrationExisting(txCtx, client, pack.SourceInstanceID, entry)
++		if err != nil {
++			return err
++		}
++		if conflict {
++			return ErrCodexMigrationConflict
++		}
++		credential := entry.Credentials
++		account, err := buildAccountForCreate(&CreateAccountInput{
++			Name: entry.ChannelName, Platform: PlatformOpenAI, Type: AccountTypeOAuth,
++			SkipDefaultGroupBind: true, Credentials: map[string]any{
++				"access_token": credential.AccessToken, "refresh_token": credential.RefreshToken,
++				"chatgpt_account_id": credential.ChatGPTAccountID, "client_id": credential.ClientID,
++				"expires_at": credential.ExpiresAt.Format(time.RFC3339), "model_mapping": credential.ModelMapping,
++			},
++		}, nil)
++		if err != nil {
++			return err
++		}
++		account.Schedulable = false
++		if err := s.accounts.Create(txCtx, account); err != nil {
++			return err
++		}
++		state, targetID = "taken_over", &account.ID
++	}
++	if _, err := client.ExecContext(txCtx, `INSERT INTO codex_migration_receipts
++		(package_id,channel_id,source_instance_id,identity_sha256,target_account_id,state)
++		VALUES ($1,$2,$3,$4,$5,$6)`, pack.PackageID, entry.ChannelID, pack.SourceInstanceID, identity, targetID, state); err != nil {
++		return err
++	}
++	return tx.Commit()
++}
++
++func (s *CodexMigrationStore) receiptByRequest(ctx context.Context, id, expectedDigest string) (CodexMigrationReceipt, error) {
++	var packageID, digest string
++	err := scanCodexMigrationRow(ctx, s.client, `SELECT package_id::text,ciphertext_sha256
++		FROM codex_migration_packages WHERE request_id=$1`, []any{id}, &packageID, &digest)
++	if err != nil {
++		return CodexMigrationReceipt{}, err
++	}
++	if digest != expectedDigest {
++		return CodexMigrationReceipt{}, ErrCodexMigrationConflict
++	}
++	return s.Receipt(ctx, packageID)
++}
++
++func (s *CodexMigrationStore) Receipt(ctx context.Context, packageID string) (CodexMigrationReceipt, error) {
++	var receipt CodexMigrationReceipt
++	if !codexMigrationUUID(packageID) {
++		return receipt, ErrCodexMigrationInvalid
++	}
++	var channels []byte
++	err := scanCodexMigrationRow(ctx, s.client, `SELECT p.source_instance_id,p.request_id::text,p.ciphertext_sha256,p.channels,r.recipient_sha256
++		FROM codex_migration_packages p JOIN codex_migration_requests r ON r.request_id=p.request_id WHERE p.package_id=$1`,
++		[]any{packageID}, &receipt.SourceInstanceID, &receipt.RequestID, &receipt.CiphertextSHA256, &channels, &receipt.RecipientSHA256)
++	if err != nil {
++		return receipt, err
++	}
++	receipt.PackageID = packageID
++	if err := json.Unmarshal(channels, &receipt.Channels); err != nil {
++		return receipt, err
++	}
++	byID := make(map[int64]*CodexMigrationChannel, len(receipt.Channels))
++	for i := range receipt.Channels {
++		byID[receipt.Channels[i].ChannelID] = &receipt.Channels[i]
++	}
++	rows, err := s.client.QueryContext(ctx, `SELECT channel_id,state,target_account_id,committed_at
++		FROM codex_migration_receipts WHERE package_id=$1`, packageID)
++	if err != nil {
++		return receipt, err
++	}
++	defer rows.Close()
++	for rows.Next() {
++		var id int64
++		var state string
++		var target sql.NullInt64
++		var at time.Time
++		if err := rows.Scan(&id, &state, &target, &at); err != nil {
++			return receipt, err
++		}
++		row := byID[id]
++		if row == nil {
++			return receipt, ErrCodexMigrationConflict
++		}
++		row.State, row.CommittedAt = state, &at
++		if target.Valid {
++			row.TargetAccount = &target.Int64
++		}
++	}
++	return receipt, rows.Err()
++}
++
++type codexMigrationQueryer interface {
++	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
++}
++
++func scanCodexMigrationRow(ctx context.Context, db codexMigrationQueryer, query string, args []any, dest ...any) error {
++	rows, err := db.QueryContext(ctx, query, args...)
++	if err != nil {
++		return err
++	}
++	defer rows.Close()
++	if !rows.Next() {
++		if err := rows.Err(); err != nil {
++			return err
++		}
++		return ErrCodexMigrationMissing
++	}
++	return rows.Scan(dest...)
++}
++
++func codexMigrationExisting(ctx context.Context, db codexMigrationQueryer, source string, entry codexMigrationAccount) (bool, error) {
++	var exists bool
++	err := scanCodexMigrationRow(ctx, db, `SELECT (
++		EXISTS (SELECT 1 FROM codex_migration_receipts WHERE state='taken_over'
++		AND (identity_sha256=$1 OR (source_instance_id=$2 AND channel_id=$3)))
++		OR EXISTS (SELECT 1 FROM accounts WHERE deleted_at IS NULL AND platform='openai' AND type='oauth'
++		AND credentials->>'chatgpt_account_id'=$4))`,
++		[]any{codexMigrationDigest([]byte(entry.Credentials.ChatGPTAccountID)), source, entry.ChannelID, entry.Credentials.ChatGPTAccountID}, &exists)
++	return exists, err
++}
+diff --git a/backend/migrations/253_codex_migration_import.sql b/backend/migrations/253_codex_migration_import.sql
+new file mode 100644
+index 0000000..1af6498
+--- /dev/null
++++ b/backend/migrations/253_codex_migration_import.sql
+@@ -0,0 +1,33 @@
++CREATE TABLE IF NOT EXISTS codex_migration_requests (
++    request_id uuid PRIMARY KEY,
++    recipient text NOT NULL,
++    recipient_sha256 text NOT NULL,
++    expires_at timestamptz NOT NULL
++);
++
++CREATE TABLE IF NOT EXISTS codex_migration_packages (
++    package_id uuid PRIMARY KEY,
++    request_id uuid NOT NULL UNIQUE REFERENCES codex_migration_requests(request_id),
++    source_instance_id text NOT NULL,
++    ciphertext_sha256 text NOT NULL,
++    channels jsonb NOT NULL
++);
++
++CREATE TABLE IF NOT EXISTS codex_migration_receipts (
++    package_id uuid NOT NULL REFERENCES codex_migration_packages(package_id),
++    channel_id bigint NOT NULL,
++    source_instance_id text NOT NULL,
++    identity_sha256 text,
++    target_account_id bigint,
++    state text NOT NULL CHECK (state IN ('taken_over', 'not_taken_over')),
++    committed_at timestamptz NOT NULL DEFAULT now(),
++    PRIMARY KEY (package_id, channel_id)
++);
++
++CREATE UNIQUE INDEX IF NOT EXISTS codex_migration_taken_source_channel
++    ON codex_migration_receipts(source_instance_id, channel_id)
++    WHERE state = 'taken_over';
++
++CREATE UNIQUE INDEX IF NOT EXISTS codex_migration_taken_identity
++    ON codex_migration_receipts(identity_sha256)
++    WHERE state = 'taken_over';
+diff --git a/frontend/src/api/admin/codexMigration.ts b/frontend/src/api/admin/codexMigration.ts
+new file mode 100644
+index 0000000..be8d9a8
+--- /dev/null
++++ b/frontend/src/api/admin/codexMigration.ts
+@@ -0,0 +1,59 @@
++import { apiClient } from '../client'
++
++export interface CodexMigrationRequest {
++  version: number
++  request_id: string
++  recipient: string
++  recipient_sha256: string
++  expires_at: string
++}
++
++export type CodexMigrationState = 'unknown' | 'ready' | 'conflict' | 'expired' | 'taken_over' | 'not_taken_over'
++
++export interface CodexMigrationReceipt {
++  source_instance_id: string
++  request_id: string
++  package_id: string
++  recipient_sha256: string
++  ciphertext_sha256: string
++  channels: {
++    channel_id: number
++    channel_name?: string
++    model_mapping?: Record<string, string>
++    state: CodexMigrationState
++    target_account_id?: number
++    committed_at?: string
++  }[]
++}
++
++const route = '/admin/codex-migration'
++
++export const codexMigration = {
++  async enabled(): Promise<boolean> {
++    const { data } = await apiClient.get<{ enabled: boolean }>(route + '/status')
++    return data.enabled
++  },
++  async request(): Promise<CodexMigrationRequest> {
++    const { data } = await apiClient.post<CodexMigrationRequest>(route + '/requests')
++    return data
++  },
++  async upload(
++    operation: 'preview' | 'commit' | 'seal',
++    request: CodexMigrationRequest,
++    digest: string,
++    file: File,
++    channels: number[] = [],
++  ): Promise<CodexMigrationReceipt> {
++    const form = new FormData()
++    form.append('request_id', request.request_id)
++    form.append('ciphertext_sha256', digest)
++    form.append('file', file)
++    channels.forEach((channel) => form.append('channel_id', String(channel)))
++    const { data } = await apiClient.post<CodexMigrationReceipt>(route + '/' + operation, form, { headers: { 'Content-Type': 'multipart/form-data' } })
++    return data
++  },
++  async receipt(packageID: string): Promise<CodexMigrationReceipt> {
++    const { data } = await apiClient.get<CodexMigrationReceipt>(route + '/receipts/' + encodeURIComponent(packageID))
++    return data
++  },
++}
+diff --git a/frontend/src/components/admin/account/CodexMigrationModal.vue b/frontend/src/components/admin/account/CodexMigrationModal.vue
+new file mode 100644
+index 0000000..745542e
+--- /dev/null
++++ b/frontend/src/components/admin/account/CodexMigrationModal.vue
+@@ -0,0 +1,215 @@
++<template>
++  <BaseDialog :show="show" :title="t('admin.accounts.codexMigration.title')" width="wide" @close="close">
++    <div class="space-y-5">
++      <div v-if="error" role="alert" class="rounded-md bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">
++        {{ error }}
++      </div>
++      <div class="space-y-2">
++        <button type="button" class="btn btn-secondary" :disabled="busy" @click="downloadRequest">
++          {{ t('admin.accounts.codexMigration.download') }}
++        </button>
++        <template v-if="request">
++          <p class="text-sm">{{ t('admin.accounts.codexMigration.fingerprint') }}</p>
++          <p class="break-all rounded bg-gray-100 p-2 font-mono text-sm dark:bg-dark-800">{{ request.recipient_sha256 }}</p>
++          <p class="text-sm">{{ t('admin.accounts.codexMigration.requestDeadline', { time: request.expires_at }) }}</p>
++        </template>
++      </div>
++      <div class="grid gap-3 sm:grid-cols-2">
++        <label class="block text-sm">
++          {{ t('admin.accounts.codexMigration.file') }}
++          <input type="file" accept=".age,application/octet-stream" class="input mt-1 w-full" :disabled="!request || busy" @change="selectFile" />
++        </label>
++        <label class="block text-sm">
++          {{ t('admin.accounts.codexMigration.digest') }}
++          <input v-model.trim="digest" type="text" maxlength="64" autocomplete="off" spellcheck="false"
++            class="input mt-1 w-full font-mono" :disabled="busy" @input="clearPreview" />
++        </label>
++      </div>
++      <button type="button" class="btn btn-secondary" :disabled="!canUpload" @click="preview">
++        {{ t('admin.accounts.codexMigration.preview') }}
++      </button>
++      <div v-if="view" class="space-y-3">
++        <p class="break-all text-sm">{{ t('admin.accounts.codexMigration.package', { id: view.package_id }) }}</p>
++        <p v-if="previewOnly" class="text-sm">{{ t('admin.accounts.codexMigration.previewOnly') }}</p>
++        <div v-for="row in view.channels" :key="row.channel_id" class="space-y-1 rounded-md border border-gray-200 p-3 dark:border-dark-700">
++          <label class="flex flex-wrap items-center gap-2 text-sm">
++            <input v-if="actionable(row.state) || row.state === 'conflict' || row.state === 'expired'" v-model="selected"
++              type="checkbox" :value="row.channel_id" :disabled="!canUseFile || busy" />
++            <span class="font-medium">#{{ row.channel_id }} {{ row.channel_name }}</span>
++            <span>{{ t('admin.accounts.codexMigration.states.' + row.state) }}</span>
++            <span v-if="row.target_account_id">#{{ row.target_account_id }}</span>
++          </label>
++          <ul v-if="row.model_mapping" class="pl-5 text-sm text-gray-600 dark:text-dark-200">
++            <li v-for="(target, source) in row.model_mapping" :key="source" class="break-words">{{ source }} → {{ target }}</li>
++          </ul>
++        </div>
++      </div>
++      <div class="space-y-2 border-t border-gray-200 pt-4 dark:border-dark-700">
++        <label class="block text-sm">
++          {{ t('admin.accounts.codexMigration.receipt') }}
++          <input v-model.trim="receiptID" class="input mt-1 w-full font-mono" :disabled="busy"
++            autocomplete="off" spellcheck="false" />
++        </label>
++        <button type="button" class="btn btn-secondary" :disabled="busy || !receiptID" @click="lookup">
++          {{ t('admin.accounts.codexMigration.lookup') }}
++        </button>
++      </div>
++    </div>
++    <template #footer>
++      <div class="flex flex-wrap justify-end gap-2">
++        <button type="button" class="btn btn-secondary" :disabled="busy" @click="close">{{ t('common.cancel') }}</button>
++        <button type="button" class="btn btn-secondary" :disabled="!canSeal" @click="confirm = 'seal'">
++          {{ t('admin.accounts.codexMigration.seal') }}
++        </button>
++        <button type="button" class="btn btn-primary" :disabled="!canCommit" @click="confirm = 'commit'">
++          {{ t('admin.accounts.codexMigration.commit') }}
++        </button>
++      </div>
++    </template>
++  </BaseDialog>
++  <ConfirmDialog :show="confirm !== null" :title="t('admin.accounts.codexMigration.confirmTitle')"
++    :message="t(confirm === 'seal' ? 'admin.accounts.codexMigration.sealEffect' : 'admin.accounts.codexMigration.commitEffect')"
++    :confirm-text="t('common.confirm')" :cancel-text="t('common.cancel')"
++    @confirm="apply" @cancel="confirm = null" />
++</template>
++
++<script setup lang="ts">
++import { computed, ref } from 'vue'
++import { useI18n } from 'vue-i18n'
++import BaseDialog from '@/components/common/BaseDialog.vue'
++import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
++import { codexMigration, type CodexMigrationReceipt, type CodexMigrationRequest, type CodexMigrationState } from '@/api/admin/codexMigration'
++
++defineProps<{ show: boolean }>()
++const emit = defineEmits<{ close: []; imported: [] }>()
++const { t } = useI18n()
++const savedRequest = 'sub2api-codex-migration-request'
++const savedReceipt = 'sub2api-codex-migration-receipt'
++const request = ref<CodexMigrationRequest | null>(loadRequest())
++const receiptID = ref(localStorage.getItem(savedReceipt) || '')
++const file = ref<File | null>(null)
++const digest = ref('')
++const view = ref<CodexMigrationReceipt | null>(null)
++const selected = ref<number[]>([])
++const busy = ref(false)
++const error = ref('')
++const previewOnly = ref(false)
++const currentFilePreview = ref(false)
++const confirm = ref<'commit' | 'seal' | null>(null)
++
++const canUpload = computed(() => !busy.value && !!request.value && !!file.value && /^[0-9a-f]{64}$/i.test(digest.value))
++const canUseFile = computed(() => canUpload.value && currentFilePreview.value)
++const canSeal = computed(() => canUseFile.value && selected.value.length > 0)
++const canCommit = computed(() => canSeal.value && selected.value.every((id) => {
++  const row = view.value?.channels.find((candidate) => candidate.channel_id === id)
++  return row !== undefined && actionable(row.state)
++}))
++
++function loadRequest(): CodexMigrationRequest | null {
++  try {
++    return JSON.parse(localStorage.getItem(savedRequest) || 'null')
++  } catch {
++    return null
++  }
++}
++
++function actionable(state: CodexMigrationState) {
++  return state === 'ready' || state === 'unknown'
++}
++
++function clearPreview() {
++  view.value = null
++  selected.value = []
++  currentFilePreview.value = false
++  error.value = ''
++}
++
++function selectFile(event: Event) {
++  file.value = (event.target as HTMLInputElement).files?.[0] || null
++  clearPreview()
++}
++
++function storeReceipt(receipt: CodexMigrationReceipt) {
++  view.value = receipt
++  receiptID.value = receipt.package_id
++  localStorage.setItem(savedReceipt, receipt.package_id)
++}
++
++function close() {
++  if (!busy.value) emit('close')
++}
++
++async function downloadRequest() {
++  clearPreview()
++  busy.value = true
++  try {
++    const created = await codexMigration.request()
++    request.value = created
++    localStorage.setItem(savedRequest, JSON.stringify(created))
++    const url = URL.createObjectURL(new Blob([JSON.stringify(created, null, 2)], { type: 'application/json' }))
++    const link = document.createElement('a')
++    link.href = url
++    link.download = 'sub2api-codex-migration-request.json'
++    link.click()
++    setTimeout(() => URL.revokeObjectURL(url), 1000)
++  } catch {
++    error.value = t('admin.accounts.codexMigration.createFailed')
++  } finally {
++    busy.value = false
++  }
++}
++
++async function preview() {
++  if (!request.value || !file.value || !canUpload.value) return
++  clearPreview()
++  busy.value = true
++  try {
++    const result = await codexMigration.upload('preview', request.value, digest.value.toLowerCase(), file.value)
++    storeReceipt(result)
++    currentFilePreview.value = true
++    previewOnly.value = !result.channels.some((row) => row.committed_at)
++    selected.value = result.channels.filter((row) => row.state === 'ready').map((row) => row.channel_id)
++  } catch {
++    error.value = t('admin.accounts.codexMigration.previewFailed')
++  } finally {
++    busy.value = false
++  }
++}
++
++async function apply() {
++  const operation = confirm.value
++  confirm.value = null
++  if (!operation || !request.value || !file.value || (operation === 'seal' ? !canSeal.value : !canCommit.value)) return
++  busy.value = true
++  error.value = ''
++  try {
++    const result = await codexMigration.upload(operation, request.value, digest.value.toLowerCase(), file.value, selected.value)
++    storeReceipt(result)
++    previewOnly.value = false
++    selected.value = []
++    emit('imported')
++  } catch {
++    currentFilePreview.value = false
++    error.value = t('admin.accounts.codexMigration.unknown')
++  } finally {
++    busy.value = false
++  }
++}
++
++async function lookup() {
++  busy.value = true
++  error.value = ''
++  try {
++    const previousPackage = view.value?.package_id
++    const result = await codexMigration.receipt(receiptID.value)
++    storeReceipt(result)
++    if (previousPackage !== result.package_id) currentFilePreview.value = false
++    previewOnly.value = false
++    selected.value = []
++  } catch {
++    error.value = t('admin.accounts.codexMigration.unknown')
++  } finally {
++    busy.value = false
++  }
++}
++</script>
+diff --git a/frontend/src/i18n/locales/en/admin/accounts.ts b/frontend/src/i18n/locales/en/admin/accounts.ts
+index f0c6c82..faefd8e 100644
+--- a/frontend/src/i18n/locales/en/admin/accounts.ts
++++ b/frontend/src/i18n/locales/en/admin/accounts.ts
+@@ -1,4 +1,33 @@
+ export default {
++  codexMigration: {
++    "title": "Import MyAPI migration package",
++    "download": "Download recipient file",
++    "fingerprint": "Recipient public key fingerprint",
++    "requestDeadline": "Request expires at {time}",
++    "file": "Encrypted migration package",
++    "digest": "File SHA-256 from MyAPI",
++    "preview": "Verify and preview",
++    "package": "Package {id}",
++    "previewOnly": "Preview has not created any accounts.",
++    "receipt": "Receipt package ID",
++    "lookup": "Look up receipt",
++    "seal": "Seal as not taken over",
++    "commit": "Confirm takeover",
++    "confirmTitle": "Confirm migration action",
++    "sealEffect": "Seal the selected channels in this package. They can no longer be taken over with this package.",
++    "commitEffect": "Sub2API will take over credential refresh for the selected channels.",
++    "createFailed": "Could not create the recipient request.",
++    "previewFailed": "Check the file, MyAPI checksum and request expiry.",
++    "unknown": "Result unknown. Look up the same package before resuming the source.",
++    "states": {
++      "unknown": "Unknown",
++      "ready": "Ready",
++      "conflict": "Conflict",
++      "expired": "Expired",
++      "taken_over": "Taken over",
++      "not_taken_over": "Not taken over"
++    }
++  },
+     accounts: {
+       title: 'Account Management',
+       description: 'Manage AI platform accounts and credentials',
+diff --git a/frontend/src/i18n/locales/zh/admin/accounts.ts b/frontend/src/i18n/locales/zh/admin/accounts.ts
+index 9616c8b..5474ee6 100644
+--- a/frontend/src/i18n/locales/zh/admin/accounts.ts
++++ b/frontend/src/i18n/locales/zh/admin/accounts.ts
+@@ -1,4 +1,33 @@
+ export default {
++  codexMigration: {
++    "title": "导入 MyAPI 迁移包",
++    "download": "下载接收文件",
++    "fingerprint": "目标公钥指纹",
++    "requestDeadline": "接收请求到期时间 {time}",
++    "file": "加密迁移包",
++    "digest": "MyAPI 后台显示的文件 SHA-256",
++    "preview": "验证并预览",
++    "package": "批次 {id}",
++    "previewOnly": "预览未创建账号。",
++    "receipt": "回执批次 ID",
++    "lookup": "回查接管回执",
++    "seal": "封止未接管渠道",
++    "commit": "确认接管",
++    "confirmTitle": "确认迁移操作",
++    "sealEffect": "封止所选渠道后，这些渠道不能再用本包接管。",
++    "commitEffect": "确认后，sub2api 将负责所选渠道的凭据刷新。",
++    "createFailed": "无法生成接收文件。",
++    "previewFailed": "请检查文件、MyAPI 摘要和接收请求有效期。",
++    "unknown": "结果未知。恢复源端前，请回查同一批次的接管回执。",
++    "states": {
++      "unknown": "结果未知",
++      "ready": "可接管",
++      "conflict": "冲突",
++      "expired": "已过期",
++      "taken_over": "已接管",
++      "not_taken_over": "未接管并已封止"
++    }
++  },
+     accounts: {
+       title: '账号管理',
+       description: '管理 AI 平台账号和 Cookie',
+diff --git a/frontend/src/views/admin/AccountsView.vue b/frontend/src/views/admin/AccountsView.vue
+index 6c79d92..5943d6e 100644
+--- a/frontend/src/views/admin/AccountsView.vue
++++ b/frontend/src/views/admin/AccountsView.vue
+@@ -94,6 +94,12 @@
+                         </span>
+                         <span class="flex-1 text-left">{{ t('admin.accounts.syncFromCrs') }}</span>
+                       </button>
++                      <button v-if="codexMigrationEnabled" class="account-tools-menu-item" @click="openCodexMigration">
++                        <span class="account-tools-menu-icon bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300">
++                          <Icon name="upload" size="sm" />
++                        </span>
++                        <span class="flex-1 text-left">{{ t('admin.accounts.codexMigration.title') }}</span>
++                      </button>
+                       <button class="account-tools-menu-item" @click="openImportData">
+                         <span class="account-tools-menu-icon bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300">
+                           <Icon name="upload" size="sm" />
+@@ -475,6 +481,7 @@
+     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
+     <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
+     <SyncFromCrsModal :show="showSync" @close="showSync = false" @synced="reload" />
++    <CodexMigrationModal v-if="codexMigrationEnabled" :show="showCodexMigration" @close="showCodexMigration = false" @imported="reload" />
+     <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
+     <BulkEditAccountModal
+       :show="showBulkEdit"
+@@ -526,6 +533,8 @@ import AccountTableActions from '@/components/admin/account/AccountTableActions.
+ import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
+ import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
+ import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
++import CodexMigrationModal from '@/components/admin/account/CodexMigrationModal.vue'
++import { codexMigration } from '@/api/admin/codexMigration'
+ import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
+ import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal.vue'
+ import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
+@@ -609,6 +618,19 @@ const selTypes = computed<AccountType[]>(() => {
+ const showCreate = ref(false)
+ const showEdit = ref(false)
+ const showSync = ref(false)
++const showCodexMigration = ref(false)
++const codexMigrationEnabled = ref(false)
++onMounted(async () => {
++  try {
++    codexMigrationEnabled.value = await codexMigration.enabled()
++  } catch {
++    codexMigrationEnabled.value = false
++  }
++})
++const openCodexMigration = () => {
++  closeAccountToolsDropdown()
++  showCodexMigration.value = true
++}
+ const showImportData = ref(false)
+ const showExportDataDialog = ref(false)
+ const includeProxyOnExport = ref(true)

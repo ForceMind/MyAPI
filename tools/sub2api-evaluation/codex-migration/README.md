@@ -1,0 +1,15 @@
+# One-time Codex migration acceptance
+
+The migration branch preserves Wei-Shaw/sub2api at `aa5d53fe81509314f371d53e3b3aa6495ac88b00`.
+The patch contains the temporary feature and synthetic tests. The workflow checks out upstream independently.
+This branch does not publish or deploy an image.
+
+The temporary sub2api endpoint defaults to disabled. Enabling it requires an explicitly authorized JWT administrator ID and a private target-local directory for age identities.
+
+- `SUB2API_CODEX_MIGRATION_OPERATOR_ID` is the sole administrator allowed to operate the feature.
+- `SUB2API_CODEX_MIGRATION_KEY_DIR` must be an existing private directory (0700 is suitable).
+
+The source review and both UI confirmations have been completed. The initial Actions run covers the target with local synthetic data.
+The MyAPI source will be pinned separately when its authenticated HTTP fixture is ready. A test that uses only the MyAPI codec must not be reported as a full migration run.
+
+Completion requires both fixed source SHAs, the applied patch identity, a passing frontend and PostgreSQL check, a real MyAPI export test, and an actual sub2api import and fake OAuth refresh of the same target account.
