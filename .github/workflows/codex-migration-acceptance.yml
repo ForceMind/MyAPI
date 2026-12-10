@@ -9,7 +9,7 @@ permissions:
   contents: read
 env:
   GOWORK: 'off'
-  MYAPI_SHA: 1a243bc44e1ab5fd70c34fbea00f9ea03bd2ff47
+  MYAPI_SHA: 9ab38cc142d7c0ae931b035336acc3b7d59aedb9
   SUB2API_SHA: aa5d53fe81509314f371d53e3b3aa6495ac88b00
 
 jobs:
@@ -45,15 +45,16 @@ jobs:
           ref: ${{ env.MYAPI_SHA }}
           path: myapi
           persist-credentials: false
-      - name: Prepare MyAPI codec fixture at the pinned commit
+      - name: Prepare the pinned MyAPI SQLite fixture
         run: |
           set -euo pipefail
           test "$(git -c core.fileMode=false -C myapi rev-parse HEAD)" = "$MYAPI_SHA"
-          destination=myapi/internal/codexmigration/consumer_fixture_test.go
-          test ! -e "$destination"
-          cp harness/tools/sub2api-evaluation/codex-migration/myapi_consumer_fixture.go.txt "$destination"
           printf 'myapi=%s\n' "$MYAPI_SHA"
-          sha256sum "$destination"
+          # Supply model mappings only in the two synthetic fixture rows.
+          fixture=myapi/internal/codexmigration/consumer_fixture_test.go
+          test "$(grep -cF 'ExpiresAt: tokenExpiry, ClientID: clientID,' "$fixture")" = 2
+          sed -i '/ExpiresAt: tokenExpiry, ClientID: clientID,/a\            ModelMapping: map[string]string{"codex": "codex"},' "$fixture"
+          sha256sum "$fixture"
       - name: Apply only the reviewed migration patch
         run: |
           set -euo pipefail
@@ -64,7 +65,9 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: sub2api/backend/go.mod
-          cache-dependency-path: sub2api/backend/go.sum
+          cache-dependency-path: |
+            sub2api/backend/go.sum
+            myapi/go.sum
       - name: Verify target protocol with PostgreSQL
         working-directory: sub2api/backend
         env:

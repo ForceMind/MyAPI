@@ -19,3 +19,7 @@ Completion requires both fixed source SHAs, the applied patch identity, a passin
 [Target acceptance](https://github.com/ForceMind/MyAPI/actions/runs/48486186641): the target UI regression and production build passed, as did PostgreSQL, offline preview, tamper rejection, concurrent retries and fake OAuth. The next run also injects a failure immediately before saving the PostgreSQL receipt to check that the newly created account rolls back.
 
 The next acceptance uses the actual age codec at MyAPI `1a243bc44e1ab5fd70c34fbea00f9ea03bd2ff47`, called by the source-provided synthetic adapter. The adapter includes a nonempty model mapping for both fixture accounts to exercise the target's configured-model requirement. Source administration HTTP, SQLite drain and pause are outside this codec run.
+
+[MyAPI codec exchange](https://github.com/ForceMind/MyAPI/actions/runs/48487624570) passed. The target imported the ciphertext from the pinned sender, verified the separate checksum, and refreshed the same test account through fake OAuth. The frontend component test and production build also passed.
+
+The next run pins MyAPI `9ab38cc142d7c0ae931b035336acc3b7d59aedb9`, whose checked-in adapter uses file-backed SQLite to reserve and pause two channels, reject finalizing while relay work is in flight, drain it, and persist the encrypted package. The workflow adds only the two synthetic model mappings to that test file. It does not edit MyAPI production code. This stage does not exercise the source Root HTTP interface.
