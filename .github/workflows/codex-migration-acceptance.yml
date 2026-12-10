@@ -87,4 +87,5 @@ jobs:
         run: |
           set -euo pipefail
           pnpm install --frozen-lockfile
+          pnpm run test:run src/components/admin/account/__tests__/CodexMigrationModal.spec.ts
           pnpm run build

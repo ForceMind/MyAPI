@@ -1525,82 +1525,169 @@ index 0000000..745542e
 +  }
 +}
 +</script>
+diff --git a/frontend/src/components/admin/account/__tests__/CodexMigrationModal.spec.ts b/frontend/src/components/admin/account/__tests__/CodexMigrationModal.spec.ts
+new file mode 100644
+index 0000000..6498802
+--- /dev/null
++++ b/frontend/src/components/admin/account/__tests__/CodexMigrationModal.spec.ts
+@@ -0,0 +1,79 @@
++import { flushPromises, mount } from '@vue/test-utils'
++import { beforeEach, describe, expect, it, vi } from 'vitest'
++import CodexMigrationModal from '../CodexMigrationModal.vue'
++import type { CodexMigrationReceipt } from '@/api/admin/codexMigration'
++
++const api = vi.hoisted(() => ({ request: vi.fn(), upload: vi.fn(), receipt: vi.fn() }))
++
++vi.mock('@/api/admin/codexMigration', () => ({ codexMigration: api }))
++vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
++
++const request = {
++  version: 1,
++  request_id: 'synthetic-request',
++  recipient: 'synthetic-recipient',
++  recipient_sha256: 'a'.repeat(64),
++  expires_at: '2030-01-01T01:00:00Z',
++}
++const digest = 'b'.repeat(64)
++const preview: CodexMigrationReceipt = {
++  source_instance_id: 'fixture',
++  request_id: request.request_id,
++  package_id: 'synthetic-package',
++  recipient_sha256: request.recipient_sha256,
++  ciphertext_sha256: digest,
++  channels: [{ channel_id: 1, state: 'ready' }, { channel_id: 2, state: 'conflict' }],
++}
++
++describe('Codex migration import', () => {
++  beforeEach(() => {
++    vi.resetAllMocks()
++    localStorage.clear()
++    localStorage.setItem('sub2api-codex-migration-request', JSON.stringify(request))
++  })
++
++  it('previews the file without takeover and recovers a lost response by the same package ID', async () => {
++    api.upload.mockResolvedValueOnce(preview).mockRejectedValueOnce(new Error('lost response'))
++    api.receipt.mockResolvedValue({
++      ...preview,
++      channels: [{ channel_id: 1, state: 'taken_over', target_account_id: 14 }, { channel_id: 2, state: 'unknown' }],
++    })
++
++    const wrapper = mount(CodexMigrationModal, {
++      props: { show: true },
++      global: {
++        stubs: {
++          BaseDialog: { props: ['show'], template: '<section v-if="show"><slot/><slot name="footer"/></section>' },
++          ConfirmDialog: {
++            props: ['show'],
++            template: '<button v-if="show" data-test="Confirm" @click="$emit(\'confirm\')">Confirm</button>',
++          },
++        },
++      },
++    })
++    const click = async (label: string) => {
++      const button = wrapper.findAll('button').find((entry) => entry.text() === 'admin.accounts.codexMigration.' + label)
++      expect(button).toBeDefined()
++      await button!.trigger('click')
++      await flushPromises()
++    }
++    const uploaded = new File(['ciphertext'], 'migration.age')
++    const fileInput = wrapper.get('input[type=file]')
++    Object.defineProperty(fileInput.element, 'files', { value: [uploaded] })
++    await fileInput.trigger('change')
++    await wrapper.get('input[maxlength="64"]').setValue(digest)
++    await click('preview')
++    expect(api.upload.mock.calls).toEqual([['preview', request, digest, uploaded]])
++    expect(wrapper.text()).toContain('admin.accounts.codexMigration.previewOnly')
++
++    await click('commit')
++    expect(api.upload).toHaveBeenCalledTimes(1)
++    await wrapper.get('[data-test="Confirm"]').trigger('click')
++    await flushPromises()
++    expect(api.upload.mock.calls[1]).toEqual(['commit', request, digest, uploaded, [1]])
++    expect(wrapper.text()).toContain('admin.accounts.codexMigration.unknown')
++    await click('lookup')
++    expect(api.receipt).toHaveBeenCalledWith(preview.package_id)
++    expect(wrapper.text()).toContain('#14')
++  })
++})
 diff --git a/frontend/src/i18n/locales/en/admin/accounts.ts b/frontend/src/i18n/locales/en/admin/accounts.ts
-index f0c6c82..faefd8e 100644
+index f0c6c82..8c465da 100644
 --- a/frontend/src/i18n/locales/en/admin/accounts.ts
 +++ b/frontend/src/i18n/locales/en/admin/accounts.ts
-@@ -1,4 +1,33 @@
+@@ -1,5 +1,34 @@
  export default {
-+  codexMigration: {
-+    "title": "Import MyAPI migration package",
-+    "download": "Download recipient file",
-+    "fingerprint": "Recipient public key fingerprint",
-+    "requestDeadline": "Request expires at {time}",
-+    "file": "Encrypted migration package",
-+    "digest": "File SHA-256 from MyAPI",
-+    "preview": "Verify and preview",
-+    "package": "Package {id}",
-+    "previewOnly": "Preview has not created any accounts.",
-+    "receipt": "Receipt package ID",
-+    "lookup": "Look up receipt",
-+    "seal": "Seal as not taken over",
-+    "commit": "Confirm takeover",
-+    "confirmTitle": "Confirm migration action",
-+    "sealEffect": "Seal the selected channels in this package. They can no longer be taken over with this package.",
-+    "commitEffect": "Sub2API will take over credential refresh for the selected channels.",
-+    "createFailed": "Could not create the recipient request.",
-+    "previewFailed": "Check the file, MyAPI checksum and request expiry.",
-+    "unknown": "Result unknown. Look up the same package before resuming the source.",
-+    "states": {
-+      "unknown": "Unknown",
-+      "ready": "Ready",
-+      "conflict": "Conflict",
-+      "expired": "Expired",
-+      "taken_over": "Taken over",
-+      "not_taken_over": "Not taken over"
-+    }
-+  },
      accounts: {
++      codexMigration: {
++        "title": "Import MyAPI migration package",
++        "download": "Download recipient file",
++        "fingerprint": "Recipient public key fingerprint",
++        "requestDeadline": "Request expires at {time}",
++        "file": "Encrypted migration package",
++        "digest": "File SHA-256 from MyAPI",
++        "preview": "Verify and preview",
++        "package": "Package {id}",
++        "previewOnly": "Preview has not created any accounts.",
++        "receipt": "Receipt package ID",
++        "lookup": "Look up receipt",
++        "seal": "Seal as not taken over",
++        "commit": "Confirm takeover",
++        "confirmTitle": "Confirm migration action",
++        "sealEffect": "Seal the selected channels in this package. They can no longer be taken over with this package.",
++        "commitEffect": "Sub2API will take over credential refresh for the selected channels.",
++        "createFailed": "Could not create the recipient request.",
++        "previewFailed": "Check the file, MyAPI checksum and request expiry.",
++        "unknown": "Result unknown. Look up the same package before resuming the source.",
++        "states": {
++          "unknown": "Unknown",
++          "ready": "Ready",
++          "conflict": "Conflict",
++          "expired": "Expired",
++          "taken_over": "Taken over",
++          "not_taken_over": "Not taken over"
++        }
++      },
        title: 'Account Management',
        description: 'Manage AI platform accounts and credentials',
+       createAccount: 'Create Account',
 diff --git a/frontend/src/i18n/locales/zh/admin/accounts.ts b/frontend/src/i18n/locales/zh/admin/accounts.ts
-index 9616c8b..5474ee6 100644
+index 9616c8b..fe041c7 100644
 --- a/frontend/src/i18n/locales/zh/admin/accounts.ts
 +++ b/frontend/src/i18n/locales/zh/admin/accounts.ts
-@@ -1,4 +1,33 @@
+@@ -1,5 +1,34 @@
  export default {
-+  codexMigration: {
-+    "title": "导入 MyAPI 迁移包",
-+    "download": "下载接收文件",
-+    "fingerprint": "目标公钥指纹",
-+    "requestDeadline": "接收请求到期时间 {time}",
-+    "file": "加密迁移包",
-+    "digest": "MyAPI 后台显示的文件 SHA-256",
-+    "preview": "验证并预览",
-+    "package": "批次 {id}",
-+    "previewOnly": "预览未创建账号。",
-+    "receipt": "回执批次 ID",
-+    "lookup": "回查接管回执",
-+    "seal": "封止未接管渠道",
-+    "commit": "确认接管",
-+    "confirmTitle": "确认迁移操作",
-+    "sealEffect": "封止所选渠道后，这些渠道不能再用本包接管。",
-+    "commitEffect": "确认后，sub2api 将负责所选渠道的凭据刷新。",
-+    "createFailed": "无法生成接收文件。",
-+    "previewFailed": "请检查文件、MyAPI 摘要和接收请求有效期。",
-+    "unknown": "结果未知。恢复源端前，请回查同一批次的接管回执。",
-+    "states": {
-+      "unknown": "结果未知",
-+      "ready": "可接管",
-+      "conflict": "冲突",
-+      "expired": "已过期",
-+      "taken_over": "已接管",
-+      "not_taken_over": "未接管并已封止"
-+    }
-+  },
      accounts: {
++      codexMigration: {
++        "title": "导入 MyAPI 迁移包",
++        "download": "下载接收文件",
++        "fingerprint": "目标公钥指纹",
++        "requestDeadline": "接收请求到期时间 {time}",
++        "file": "加密迁移包",
++        "digest": "MyAPI 后台显示的文件 SHA-256",
++        "preview": "验证并预览",
++        "package": "批次 {id}",
++        "previewOnly": "预览未创建账号。",
++        "receipt": "回执批次 ID",
++        "lookup": "回查接管回执",
++        "seal": "封止未接管渠道",
++        "commit": "确认接管",
++        "confirmTitle": "确认迁移操作",
++        "sealEffect": "封止所选渠道后，这些渠道不能再用本包接管。",
++        "commitEffect": "确认后，sub2api 将负责所选渠道的凭据刷新。",
++        "createFailed": "无法生成接收文件。",
++        "previewFailed": "请检查文件、MyAPI 摘要和接收请求有效期。",
++        "unknown": "结果未知。恢复源端前，请回查同一批次的接管回执。",
++        "states": {
++          "unknown": "结果未知",
++          "ready": "可接管",
++          "conflict": "冲突",
++          "expired": "已过期",
++          "taken_over": "已接管",
++          "not_taken_over": "未接管并已封止"
++        }
++      },
        title: '账号管理',
        description: '管理 AI 平台账号和 Cookie',
+       createAccount: '添加账号',
 diff --git a/frontend/src/views/admin/AccountsView.vue b/frontend/src/views/admin/AccountsView.vue
 index 6c79d92..5943d6e 100644
 --- a/frontend/src/views/admin/AccountsView.vue
