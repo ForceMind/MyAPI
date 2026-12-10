@@ -1728,10 +1728,10 @@ index 0000000..d510da8
 +    WHERE state = 'not_taken_over' AND receipt_epoch IS NOT NULL;
 diff --git a/frontend/src/api/admin/codexMigration.ts b/frontend/src/api/admin/codexMigration.ts
 new file mode 100644
-index 0000000..be8d9a8
+index 0000000..e98ecc0
 --- /dev/null
 +++ b/frontend/src/api/admin/codexMigration.ts
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,68 @@
 +import { apiClient } from '../client'
 +
 +export interface CodexMigrationRequest {
@@ -1786,6 +1786,15 @@ index 0000000..be8d9a8
 +    const { data } = await apiClient.post<CodexMigrationReceipt>(route + '/' + operation, form, { headers: { 'Content-Type': 'multipart/form-data' } })
 +    return data
 +  },
++  async signedReceipt(packageID: string): Promise<Blob> {
++    const { data } = await apiClient.get<Blob>(route + '/receipts/' + encodeURIComponent(packageID) + '/signed', {
++      responseType: 'blob'
++    })
++    if (!data.size || data.type.split(';', 1)[0] !== 'application/json') {
++      throw new Error('Invalid signed receipt response')
++    }
++    return data
++  },
 +  async receipt(packageID: string): Promise<CodexMigrationReceipt> {
 +    const { data } = await apiClient.get<CodexMigrationReceipt>(route + '/receipts/' + encodeURIComponent(packageID))
 +    return data
@@ -1793,10 +1802,10 @@ index 0000000..be8d9a8
 +}
 diff --git a/frontend/src/components/admin/account/CodexMigrationModal.vue b/frontend/src/components/admin/account/CodexMigrationModal.vue
 new file mode 100644
-index 0000000..745542e
+index 0000000..d31a795
 --- /dev/null
 +++ b/frontend/src/components/admin/account/CodexMigrationModal.vue
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,266 @@
 +<template>
 +  <BaseDialog :show="show" :title="t('admin.accounts.codexMigration.title')" width="wide" @close="close">
 +    <div class="space-y-5">
@@ -1847,11 +1856,22 @@ index 0000000..745542e
 +        <label class="block text-sm">
 +          {{ t('admin.accounts.codexMigration.receipt') }}
 +          <input v-model.trim="receiptID" class="input mt-1 w-full font-mono" :disabled="busy"
-+            autocomplete="off" spellcheck="false" />
++            autocomplete="off" spellcheck="false" @input="clearReceiptLookup" />
 +        </label>
-+        <button type="button" class="btn btn-secondary" :disabled="busy || !receiptID" @click="lookup">
-+          {{ t('admin.accounts.codexMigration.lookup') }}
-+        </button>
++        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
++          <button type="button" class="btn btn-secondary" :disabled="busy || !receiptID" @click="lookup">
++            {{ t('admin.accounts.codexMigration.lookup') }}
++          </button>
++          <button type="button" class="btn btn-secondary" :disabled="!canDownloadSignedReceipt" @click="downloadSignedReceipt">
++            {{ t('admin.accounts.codexMigration.downloadSignedReceipt') }}
++          </button>
++        </div>
++        <p v-if="receiptDownloadError" role="alert" class="text-sm text-red-700 dark:text-red-200">
++          {{ receiptDownloadError }}
++        </p>
++        <p v-else-if="hasTerminalReceipt" class="text-sm text-gray-600 dark:text-dark-200">
++          {{ t('admin.accounts.codexMigration.signedReceiptHint') }}
++        </p>
 +      </div>
 +    </div>
 +    <template #footer>
@@ -1874,6 +1894,7 @@ index 0000000..745542e
 +
 +<script setup lang="ts">
 +import { computed, ref } from 'vue'
++import { saveAs } from 'file-saver'
 +import { useI18n } from 'vue-i18n'
 +import BaseDialog from '@/components/common/BaseDialog.vue'
 +import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -1886,6 +1907,8 @@ index 0000000..745542e
 +const savedReceipt = 'sub2api-codex-migration-receipt'
 +const request = ref<CodexMigrationRequest | null>(loadRequest())
 +const receiptID = ref(localStorage.getItem(savedReceipt) || '')
++const checkedReceiptID = ref('')
++const receiptDownloadError = ref('')
 +const file = ref<File | null>(null)
 +const digest = ref('')
 +const view = ref<CodexMigrationReceipt | null>(null)
@@ -1895,6 +1918,13 @@ index 0000000..745542e
 +const previewOnly = ref(false)
 +const currentFilePreview = ref(false)
 +const confirm = ref<'commit' | 'seal' | null>(null)
++
++const hasTerminalReceipt = computed(() => {
++  const receipt = view.value
++  return !!receipt && receipt.package_id === checkedReceiptID.value && receipt.package_id === receiptID.value &&
++    receipt.channels.some((row) => row.committed_at && (row.state === 'taken_over' || row.state === 'not_taken_over'))
++})
++const canDownloadSignedReceipt = computed(() => !busy.value && hasTerminalReceipt.value)
 +
 +const canUpload = computed(() => !busy.value && !!request.value && !!file.value && /^[0-9a-f]{64}$/i.test(digest.value))
 +const canUseFile = computed(() => canUpload.value && currentFilePreview.value)
@@ -1916,7 +1946,13 @@ index 0000000..745542e
 +  return state === 'ready' || state === 'unknown'
 +}
 +
++function clearReceiptLookup() {
++  checkedReceiptID.value = ''
++  receiptDownloadError.value = ''
++}
++
 +function clearPreview() {
++  clearReceiptLookup()
 +  view.value = null
 +  selected.value = []
 +  currentFilePreview.value = false
@@ -1929,6 +1965,7 @@ index 0000000..745542e
 +}
 +
 +function storeReceipt(receipt: CodexMigrationReceipt) {
++  clearReceiptLookup()
 +  view.value = receipt
 +  receiptID.value = receipt.package_id
 +  localStorage.setItem(savedReceipt, receipt.package_id)
@@ -1995,13 +2032,36 @@ index 0000000..745542e
 +  }
 +}
 +
++async function downloadSignedReceipt() {
++  if (!canDownloadSignedReceipt.value) return
++  const packageID = checkedReceiptID.value
++  receiptDownloadError.value = ''
++  busy.value = true
++  try {
++    const receipt = await codexMigration.signedReceipt(packageID)
++    saveAs(receipt, 'codex-migration-receipt.json')
++  } catch {
++    receiptDownloadError.value = t('admin.accounts.codexMigration.signedReceiptFailed')
++  } finally {
++    busy.value = false
++  }
++}
++
 +async function lookup() {
++  if (busy.value || !receiptID.value) return
++  const packageID = receiptID.value
++  clearReceiptLookup()
 +  busy.value = true
 +  error.value = ''
 +  try {
 +    const previousPackage = view.value?.package_id
-+    const result = await codexMigration.receipt(receiptID.value)
++    const result = await codexMigration.receipt(packageID)
++    if (result.package_id !== packageID) {
++      error.value = t('admin.accounts.codexMigration.unknown')
++      return
++    }
 +    storeReceipt(result)
++    checkedReceiptID.value = packageID
 +    if (previousPackage !== result.package_id) currentFilePreview.value = false
 +    previewOnly.value = false
 +    selected.value = []
@@ -2014,18 +2074,20 @@ index 0000000..745542e
 +</script>
 diff --git a/frontend/src/components/admin/account/__tests__/CodexMigrationModal.spec.ts b/frontend/src/components/admin/account/__tests__/CodexMigrationModal.spec.ts
 new file mode 100644
-index 0000000..6498802
+index 0000000..13543f1
 --- /dev/null
 +++ b/frontend/src/components/admin/account/__tests__/CodexMigrationModal.spec.ts
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,155 @@
 +import { flushPromises, mount } from '@vue/test-utils'
 +import { beforeEach, describe, expect, it, vi } from 'vitest'
 +import CodexMigrationModal from '../CodexMigrationModal.vue'
 +import type { CodexMigrationReceipt } from '@/api/admin/codexMigration'
 +
-+const api = vi.hoisted(() => ({ request: vi.fn(), upload: vi.fn(), receipt: vi.fn() }))
++const api = vi.hoisted(() => ({ request: vi.fn(), upload: vi.fn(), receipt: vi.fn(), signedReceipt: vi.fn() }))
++const saveAs = vi.hoisted(() => vi.fn())
 +
 +vi.mock('@/api/admin/codexMigration', () => ({ codexMigration: api }))
++vi.mock('file-saver', () => ({ saveAs }))
 +vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 +
 +const request = {
@@ -2045,6 +2107,40 @@ index 0000000..6498802
 +  channels: [{ channel_id: 1, state: 'ready' }, { channel_id: 2, state: 'conflict' }],
 +}
 +
++function openModal() {
++  const wrapper = mount(CodexMigrationModal, {
++    props: { show: true },
++    global: {
++      stubs: {
++        BaseDialog: { props: ['show'], template: '<section v-if="show"><slot/><slot name="footer"/></section>' },
++        ConfirmDialog: {
++          props: ['show'],
++          template: '<button v-if="show" data-test="Confirm" @click="$emit(\'confirm\')">Confirm</button>',
++        },
++      },
++    },
++  })
++  const button = (label: string) => {
++    const control = wrapper.findAll('button').find((entry) => entry.text() === 'admin.accounts.codexMigration.' + label)
++    if (!control) throw new Error('Missing migration control ' + label)
++    return control
++  }
++  const click = async (label: string) => {
++    await button(label).trigger('click')
++    await flushPromises()
++  }
++  return { wrapper, button, click, batchInput: wrapper.get('input[autocomplete="off"]:not([maxlength])') }
++}
++
++const terminal: CodexMigrationReceipt = {
++  ...preview,
++  channels: [{
++    channel_id: 1,
++    state: 'not_taken_over',
++    committed_at: '2030-01-01T01:00:00Z',
++  }, { channel_id: 2, state: 'unknown' }],
++}
++
 +describe('Codex migration import', () => {
 +  beforeEach(() => {
 +    vi.resetAllMocks()
@@ -2059,24 +2155,7 @@ index 0000000..6498802
 +      channels: [{ channel_id: 1, state: 'taken_over', target_account_id: 14 }, { channel_id: 2, state: 'unknown' }],
 +    })
 +
-+    const wrapper = mount(CodexMigrationModal, {
-+      props: { show: true },
-+      global: {
-+        stubs: {
-+          BaseDialog: { props: ['show'], template: '<section v-if="show"><slot/><slot name="footer"/></section>' },
-+          ConfirmDialog: {
-+            props: ['show'],
-+            template: '<button v-if="show" data-test="Confirm" @click="$emit(\'confirm\')">Confirm</button>',
-+          },
-+        },
-+      },
-+    })
-+    const click = async (label: string) => {
-+      const button = wrapper.findAll('button').find((entry) => entry.text() === 'admin.accounts.codexMigration.' + label)
-+      expect(button).toBeDefined()
-+      await button!.trigger('click')
-+      await flushPromises()
-+    }
++    const { wrapper, click } = openModal()
 +    const uploaded = new File(['ciphertext'], 'migration.age')
 +    const fileInput = wrapper.get('input[type=file]')
 +    Object.defineProperty(fileInput.element, 'files', { value: [uploaded] })
@@ -2096,12 +2175,69 @@ index 0000000..6498802
 +    expect(api.receipt).toHaveBeenCalledWith(preview.package_id)
 +    expect(wrapper.text()).toContain('#14')
 +  })
++
++  it('downloads the original Blob for the looked-up batch only once per click sequence', async () => {
++    localStorage.setItem('sub2api-codex-migration-receipt', terminal.package_id)
++    api.receipt.mockResolvedValue(terminal)
++    const { button, click, batchInput } = openModal()
++    expect(button('downloadSignedReceipt').attributes('disabled')).toBeDefined()
++    await click('lookup')
++    expect(api.receipt).toHaveBeenCalledWith(terminal.package_id)
++    expect(button('downloadSignedReceipt').attributes('disabled')).toBeUndefined()
++
++    await batchInput.setValue('different-package')
++    expect(button('downloadSignedReceipt').attributes('disabled')).toBeDefined()
++    await batchInput.setValue(terminal.package_id)
++    expect(button('downloadSignedReceipt').attributes('disabled')).toBeDefined()
++    expect(api.signedReceipt).not.toHaveBeenCalled()
++    await click('lookup')
++
++    const original = new Blob(['{"version":1, "payload":"synthetic", "signature":"original"}\n'], { type: 'application/json' })
++    let finishDownload: (blob: Blob) => void = () => { throw new Error('Download did not start') }
++    api.signedReceipt.mockReturnValueOnce(new Promise<Blob>((resolve) => { finishDownload = resolve }))
++    await button('downloadSignedReceipt').trigger('click')
++    expect(button('downloadSignedReceipt').attributes('disabled')).toBeDefined()
++    expect(button('lookup').attributes('disabled')).toBeDefined()
++    await button('downloadSignedReceipt').trigger('click')
++    expect(api.signedReceipt.mock.calls).toEqual([[terminal.package_id]])
++    finishDownload(original)
++    await flushPromises()
++
++    expect(saveAs).toHaveBeenCalledTimes(1)
++    expect(saveAs.mock.calls[0]?.[0]).toBe(original)
++    expect(saveAs.mock.calls[0]?.[1]).toBe('codex-migration-receipt.json')
++    expect(button('lookup').attributes('disabled')).toBeUndefined()
++  })
++
++  it('keeps pending rows unavailable for download and preserves lookup after a failed download', async () => {
++    localStorage.setItem('sub2api-codex-migration-receipt', terminal.package_id)
++    api.receipt.mockResolvedValueOnce({
++      ...terminal,
++      channels: [{ channel_id: 1, state: 'unknown' }, { channel_id: 2, state: 'conflict' }],
++    }).mockResolvedValue(terminal)
++    api.signedReceipt.mockRejectedValue(new Error('lost response')]
++    const { wrapper, button, click } = openModal()
++
++    await click('lookup')
++    expect(button('downloadSignedReceipt').attributes('disabled')).toBeDefined()
++    expect(api.signedReceipt).not.toHaveBeenCalled()
++    await click('lookup')
++    await click('downloadSignedReceipt')
++    expect(wrapper.get('[role=alert]').text()).toBe('admin.accounts.codexMigration.signedReceiptFailed')
++    expect(wrapper.text()).toContain('admin.accounts.codexMigration.states.not_taken_over')
++    expect(saveAs).not.toHaveBeenCalled()
++    expect(api.upload).not.toHaveBeenCalled()
++    await click('lookup')
++    expect(api.receipt.mock.calls).toEqual([[terminal.package_id], [terminal.package_id], [terminal.package_id]])
++    expect(wrapper.find('[role=alert]').exists()).toBe(false)
++    expect(button('downloadSignedReceipt').attributes('disabled')).toBeUndefined()
++  })
 +})
 diff --git a/frontend/src/i18n/locales/en/admin/accounts.ts b/frontend/src/i18n/locales/en/admin/accounts.ts
-index f0c6c82..8c465da 100644
+index f0c6c82..8860a21 100644
 --- a/frontend/src/i18n/locales/en/admin/accounts.ts
 +++ b/frontend/src/i18n/locales/en/admin/accounts.ts
-@@ -1,5 +1,34 @@
+@@ -1,5 +1,37 @@
  export default {
      accounts: {
 +      codexMigration: {
@@ -2116,6 +2252,9 @@ index f0c6c82..8c465da 100644
 +        "previewOnly": "Preview has not created any accounts.",
 +        "receipt": "Receipt package ID",
 +        "lookup": "Look up receipt",
++        "downloadSignedReceipt": "Download signed receipt",
++        "signedReceiptHint": "Upload the signed receipt to MyAPI to check each channel outcome.",
++        "signedReceiptFailed": "Could not download the signed receipt. You can still look up this package.",
 +        "seal": "Seal as not taken over",
 +        "commit": "Confirm takeover",
 +        "confirmTitle": "Confirm migration action",
@@ -2137,10 +2276,10 @@ index f0c6c82..8c465da 100644
        description: 'Manage AI platform accounts and credentials',
        createAccount: 'Create Account',
 diff --git a/frontend/src/i18n/locales/zh/admin/accounts.ts b/frontend/src/i18n/locales/zh/admin/accounts.ts
-index 9616c8b..fe041c7 100644
+index 9616c8b..adcc222 100644
 --- a/frontend/src/i18n/locales/zh/admin/accounts.ts
 +++ b/frontend/src/i18n/locales/zh/admin/accounts.ts
-@@ -1,5 +1,34 @@
+@@ -1,5 +1,37 @@
  export default {
      accounts: {
 +      codexMigration: {
@@ -2155,6 +2294,9 @@ index 9616c8b..fe041c7 100644
 +        "previewOnly": "预览未创建账号。",
 +        "receipt": "回执批次 ID",
 +        "lookup": "回查接管回执",
++        "downloadSignedReceipt": "下载签名回执",
++        "signedReceiptHint": "将签名回执上传到 MyAPI，核对各渠道结果。",
++        "signedReceiptFailed": "目前无法下载签名回执。仍可回查该批次的渠道状态。",
 +        "seal": "封止未接管渠道",
 +        "commit": "确认接管",
 +        "confirmTitle": "确认迁移操作",
