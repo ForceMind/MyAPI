@@ -41,7 +41,10 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 		&model.CodexMigrationBatch{}, &model.CodexMigrationAccount{}, &model.CodexMigrationOperation{},
 		&model.ChannelQuotaIdentityKeyRegistry{}, &model.ChannelQuotaIdentityKeyVersion{}, &model.ChannelQuotaIdentityAlias{},
 		&model.ChannelQuotaSamplingTarget{}, &model.ChannelQuotaSnapshot{}, &model.SystemTaskLock{},
+		&model.AssignedAccessPolicy{}, &model.SubscriptionSharePool{}, &model.SubscriptionShareAllocation{},
 	))
+	var relayToken model.Token
+	require.NoError(t, db.Where("id = ? AND user_id = ?", 1, fixture.root.Id).Take(&relayToken).Error)
 	secret := base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("c", 32)))
 	t.Setenv(common.ChannelQuotaIdentityKeysEnv, "active:migration-http-test:"+secret)
 	keyring, err := common.LoadChannelQuotaIdentityKeyring()
@@ -84,6 +87,7 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 			ChannelId: id, SubjectRef: account.SubjectRef, IdentityQuality: account.Quality,
 			CodexObservationQualified: true, ObservedAt: now.Unix(), MetricType: "codex_rate_limit", WindowType: "five_hour",
 			WindowSeconds: 18000, ResetAt: now.Unix() + 18000, Source: "codex_wham_usage_primary", Status: "success", Unit: "percent",
+			Available: 80,
 		}).Error)
 	}
 
@@ -196,6 +200,8 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	}}
 	unselected.RelayMode = relayconst.RelayModeResponses
 	unselected.PriceData.FreeModel = true
+	unselected.UserId, unselected.TokenId = relayToken.UserId, relayToken.Id
+	unselected.TokenCredentialVersion = relayToken.CredentialVersion
 	unselectedResponse, err := (&codexrelay.Adaptor{}).DoRequest(unselectedCtx, unselected, strings.NewReader(`{"model":"codex","input":"synthetic"}`))
 	require.NoError(t, err)
 	require.Equal(t, 1, transport.sent)
