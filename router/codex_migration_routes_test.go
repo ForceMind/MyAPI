@@ -90,7 +90,9 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, fixture.request(http.MethodPost, path+"/preview", fixture.adminSession, string(body), origin, "").Code)
 	require.Equal(t, http.StatusForbidden, fixture.request(http.MethodPost, path+"/preview", fixture.session, string(body), "http://wrong.example", "").Code)
 
-	rootIdentity, token := createCodexLocalRouteSession(t, fixture.root)
+	token := fixture.session
+	rootIdentity, err := service.ParseAccessToken(token)
+	require.NoError(t, err)
 	unapproved := input
 	unapproved.ChannelIDs = []int{4}
 	invalidBody, err := common.Marshal(unapproved)
