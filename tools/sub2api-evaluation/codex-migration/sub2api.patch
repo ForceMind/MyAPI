@@ -172,15 +172,35 @@ index 0000000..b6beba2
 +		response.Error(c, http.StatusInternalServerError, "Could not confirm Codex migration result")
 +	}
 +}
-diff --git a/backend/internal/handler/admin/codex_migration_test.go b/backend/internal/handler/admin/codex_migration_test.go
+diff --git a/backend/internal/server/routes/admin.go b/backend/internal/server/routes/admin.go
+index 058d52f..8ce6af9 100644
+--- a/backend/internal/server/routes/admin.go
++++ b/backend/internal/server/routes/admin.go
+@@ -48,6 +48,15 @@ func RegisterAdminRoutes(
+ 		// 账号管理
+ 		registerAccountRoutes(admin, h, stepUpAuth)
+ 
++		migration := admin.Group("/codex-migration")
++		migration.GET("/status", h.Admin.Account.CodexMigrationStatus)
++		migration.POST("/requests", h.Admin.Account.NewCodexMigrationRequest)
++		migration.POST("/preview", h.Admin.Account.PreviewCodexMigration)
++		migration.POST("/commit", h.Admin.Account.CommitCodexMigration)
++		migration.POST("/seal", h.Admin.Account.SealCodexMigration)
++		migration.GET("/receipts/:package_id", h.Admin.Account.GetCodexMigrationReceipt)
++
++
+ 		// 公告管理
+ 		registerAnnouncementRoutes(admin, h)
+ 
+diff --git a/backend/internal/server/routes/codex_migration_test.go b/backend/internal/server/routes/codex_migration_test.go
 new file mode 100644
-index 0000000..d16c7ef
+index 0000000..4ad3dd9
 --- /dev/null
-+++ b/backend/internal/handler/admin/codex_migration_test.go
-@@ -0,0 +1,398 @@
++++ b/backend/internal/server/routes/codex_migration_test.go
+@@ -0,0 +1,420 @@
 +//go:build unit
 +
-+package admin
++package routes
 +
 +import (
 +	"bytes"
@@ -210,6 +230,8 @@ index 0000000..d16c7ef
 +	"filippo.io/age"
 +	dbent "github.com/Wei-Shaw/sub2api/ent"
 +	"github.com/Wei-Shaw/sub2api/internal/config"
++	"github.com/Wei-Shaw/sub2api/internal/handler"
++	adminhandler "github.com/Wei-Shaw/sub2api/internal/handler/admin"
 +	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 +	"github.com/Wei-Shaw/sub2api/internal/repository"
 +	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -260,38 +282,54 @@ index 0000000..d16c7ef
 +		nil, nil, nil, client, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 +	)
 +	relay := &migrationFakeOAuth{}
-+	handler := &AccountHandler{adminService: admin, openaiOAuthService: service.NewOpenAIOAuthService(nil, relay)}
++	accountHandler := adminhandler.NewAccountHandler(admin, nil, service.NewOpenAIOAuthService(nil, relay),
++		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
++	cfg := &config.Config{JWT: config.JWTConfig{Secret: "synthetic-migration-admin-jwt", ExpireHour: 1}}
++	users := repository.NewUserRepository(client, db)
++	auth := service.NewAuthService(nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, nil, nil, nil)
++	settingsRepo := repository.NewSettingRepository(client)
++	settings := service.NewSettingService(settingsRepo, cfg)
++	const legacyAdminKey = "synthetic-migration-admin-key"
++	require.NoError(t, settingsRepo.Set(ctx, service.SettingKeyAdminAPIKey, legacyAdminKey))
++
++	operator := &service.User{Email: "operator@example.test", PasswordHash: "synthetic-unused", Role: service.RoleAdmin, Status: service.StatusActive, Concurrency: 1}
++	other := &service.User{Email: "other@example.test", PasswordHash: "synthetic-unused", Role: service.RoleAdmin, Status: service.StatusActive, Concurrency: 1}
++	for _, user := range []*service.User{operator, other} {
++		require.NoError(t, users.Create(ctx, user))
++		_, err := settings.AcceptAdminCompliance(ctx, service.AdminComplianceAcceptInput{
++			AdminUserID: user.ID, Language: "en", Phrase: service.AdminComplianceAckPhraseEN,
++		})
++		require.NoError(t, err)
++	}
++	operatorJWT, err := auth.GenerateToken(ctx, operator)
++	require.NoError(t, err)
++	otherJWT, err := auth.GenerateToken(ctx, other)
++	require.NoError(t, err)
 +	gin.SetMode(gin.TestMode)
 +	router := gin.New()
-+	router.Use(gin.Recovery(), func(c *gin.Context) {
-+		operator := int64(7)
-+		if c.GetHeader("X-Fixture-Operator") == "other" {
-+			operator = 9
-+		}
-+		method := "jwt"
-+		if c.GetHeader("X-Fixture-Operator") == "key" {
-+			method = "admin_api_key"
-+		}
-+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: operator})
-+		c.Set("auth_method", method)
-+		c.Next()
-+	})
-+	router.GET("/status", handler.CodexMigrationStatus)
-+	router.POST("/requests", handler.NewCodexMigrationRequest)
-+	router.POST("/preview", handler.PreviewCodexMigration)
-+	router.POST("/commit", handler.CommitCodexMigration)
-+	router.POST("/seal", handler.SealCodexMigration)
-+	router.GET("/receipts/:package_id", handler.GetCodexMigrationReceipt)
-+	router.POST("/refresh/:id", handler.Refresh)
++	router.Use(gin.Recovery())
++	handlers := &handler.Handlers{Admin: &handler.AdminHandlers{Account: accountHandler}}
++	RegisterAdminRoutes(router.Group("/api/v1"), handlers,
++		middleware.NewAdminAuthMiddleware(auth, service.NewUserService(users, settingsRepo, nil, nil), settings, nil),
++		middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }),
++		middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), settings, nil)
 +	server := httptest.NewServer(router)
 +	t.Cleanup(server.Close)
 +
 +	do := func(method, path, mode string, payload io.Reader, contentType string) (int, []byte, error) {
-+		req, err := http.NewRequest(method, server.URL+path, payload)
++		req, err := http.NewRequest(method, server.URL+"/api/v1/admin"+path, payload)
 +		if err != nil {
 +			return 0, nil, err
 +		}
-+		req.Header.Set("X-Fixture-Operator", mode)
++		switch mode {
++		case "key":
++			req.Header.Set("x-api-key", legacyAdminKey)
++		case "other":
++			req.Header.Set("Authorization", "Bearer "+otherJWT)
++		case "anonymous":
++		default:
++			req.Header.Set("Authorization", "Bearer "+operatorJWT)
++		}
 +		req.Header.Set("Content-Type", contentType)
 +		response, err := server.Client().Do(req)
 +		if err != nil {
@@ -318,19 +356,23 @@ index 0000000..d16c7ef
 +
 +	t.Setenv("SUB2API_CODEX_MIGRATION_OPERATOR_ID", "")
 +	t.Setenv("SUB2API_CODEX_MIGRATION_KEY_DIR", "")
-+	status, _, err := do("GET", "/status", "", nil, "")
++	status, _, err := do("GET", "/codex-migration/status", "", nil, "")
 +	require.NoError(t, err)
 +	require.Equal(t, 404, status)
 +	keyDir := t.TempDir()
 +	require.NoError(t, os.Chmod(keyDir, 0o700))
-+	t.Setenv("SUB2API_CODEX_MIGRATION_OPERATOR_ID", "7")
++	t.Setenv("SUB2API_CODEX_MIGRATION_OPERATOR_ID", strconv.FormatInt(operator.ID, 10))
 +	t.Setenv("SUB2API_CODEX_MIGRATION_KEY_DIR", keyDir)
++	status, _, err = do("POST", "/codex-migration/requests", "anonymous", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, http.StatusUnauthorized, status)
 +	for _, mode := range []string{"other", "key"} {
-+		status, _, err = do("POST", "/requests", mode, nil, "")
++		code, response, err := do("POST", "/codex-migration/requests", mode, nil, "")
 +		require.NoError(t, err)
-+		require.Equal(t, 403, status)
++		require.Equal(t, http.StatusForbidden, code)
++		require.Contains(t, string(response), "The configured administrator session is required")
 +	}
-+	status, body, err := do("POST", "/requests", "", nil, "")
++	status, body, err := do("POST", "/codex-migration/requests", "", nil, "")
 +	require.NoError(t, err)
 +	require.Equal(t, 200, status, string(body))
 +	var request service.CodexMigrationRequest
@@ -371,13 +413,13 @@ index 0000000..d16c7ef
 +
 +	modified := bytes.Clone(ciphertext)
 +	modified[len(modified)-1] ^= 1
-+	status, _, err = upload("/preview", request.RequestID, digest, modified)
++	status, _, err = upload("/codex-migration/preview", request.RequestID, digest, modified)
 +	require.NoError(t, err)
 +	require.Equal(t, 400, status)
-+	status, _, err = upload("/preview", request.RequestID, fmt.Sprintf("%x", sha256.Sum256(modified)), modified)
++	status, _, err = upload("/codex-migration/preview", request.RequestID, fmt.Sprintf("%x", sha256.Sum256(modified)), modified)
 +	require.NoError(t, err)
 +	require.Equal(t, 400, status)
-+	status, body, err = upload("/preview", request.RequestID, digest, ciphertext)
++	status, body, err = upload("/codex-migration/preview", request.RequestID, digest, ciphertext)
 +	require.NoError(t, err)
 +	require.Equal(t, 200, status, string(body))
 +	require.NotContains(t, string(body), "fixture-refresh")
@@ -392,7 +434,7 @@ index 0000000..d16c7ef
 +	})
 +	require.NoError(t, err)
 +	require.Empty(t, page.Accounts)
-+	status, _, err = do("POST", "/refresh/1", "", nil, "")
++	status, _, err = do("POST", "/accounts/1/refresh", "", nil, "")
 +	require.NoError(t, err)
 +	require.Equal(t, 404, status)
 +	require.Zero(t, relay.calls.Load())
@@ -402,7 +444,7 @@ index 0000000..d16c7ef
 +	var workers sync.WaitGroup
 +	for range 2 {
 +		workers.Go(func() {
-+			code, data, err := upload("/commit", request.RequestID, digest, ciphertext, 1)
++			code, data, err := upload("/codex-migration/commit", request.RequestID, digest, ciphertext, 1)
 +			results <- outcome{code, data, err}
 +		})
 +	}
@@ -450,7 +492,7 @@ index 0000000..d16c7ef
 +		BEFORE INSERT ON codex_migration_receipts FOR EACH ROW
 +		EXECUTE FUNCTION migration_fixture_reject_channel_two()`)
 +	require.NoError(t, err)
-+	status, body, err = upload("/commit", request.RequestID, digest, ciphertext, 2)
++	status, body, err = upload("/codex-migration/commit", request.RequestID, digest, ciphertext, 2)
 +	require.NoError(t, err)
 +	require.Equal(t, 200, status, string(body))
 +	var rolledBack service.CodexMigrationReceipt
@@ -461,13 +503,13 @@ index 0000000..d16c7ef
 +	_, err = db.ExecContext(ctx, `DROP TRIGGER migration_fixture_reject_receipt ON codex_migration_receipts`)
 +	require.NoError(t, err)
 +
-+	status, body, err = upload("/seal", request.RequestID, digest, ciphertext, 2)
++	status, body, err = upload("/codex-migration/seal", request.RequestID, digest, ciphertext, 2)
 +	require.NoError(t, err)
 +	require.Equal(t, 200, status, string(body))
-+	status, body, err = upload("/commit", request.RequestID, digest, ciphertext, 2)
++	status, body, err = upload("/codex-migration/commit", request.RequestID, digest, ciphertext, 2)
 +	require.NoError(t, err)
 +	require.Equal(t, 200, status, string(body))
-+	status, body, err = do("GET", "/receipts/"+preview.PackageID, "", nil, "")
++	status, body, err = do("GET", "/codex-migration/receipts/"+preview.PackageID, "", nil, "")
 +	require.NoError(t, err)
 +	require.Equal(t, 200, status)
 +	var receipt service.CodexMigrationReceipt
@@ -478,13 +520,13 @@ index 0000000..d16c7ef
 +	require.Equal(t, targetID, *receipt.Channels[0].TargetAccount)
 +	countAccounts(1)
 +
-+	status, body, err = do("POST", "/requests", "", nil, "")
++	status, body, err = do("POST", "/codex-migration/requests", "", nil, "")
 +	require.NoError(t, err)
 +	require.Equal(t, 200, status)
 +	var secondRequest service.CodexMigrationRequest
 +	readData(body, &secondRequest)
 +	secondCipher, secondDigest := migrationFixturePackage(t, secondRequest, false)
-+	status, body, err = upload("/commit", secondRequest.RequestID, secondDigest, secondCipher, 1)
++	status, body, err = upload("/codex-migration/commit", secondRequest.RequestID, secondDigest, secondCipher, 1)
 +	require.NoError(t, err)
 +	require.Equal(t, 200, status)
 +	var conflict service.CodexMigrationReceipt
@@ -492,7 +534,7 @@ index 0000000..d16c7ef
 +	require.Equal(t, "conflict", conflict.Channels[0].State)
 +	countAccounts(1)
 +
-+	status, _, err = do("POST", fmt.Sprintf("/refresh/%d", targetID), "", nil, "")
++	status, _, err = do("POST", fmt.Sprintf("/accounts/%d/refresh", targetID), "", nil, "")
 +	require.NoError(t, err)
 +	require.Equal(t, 200, status)
 +	require.EqualValues(t, 1, relay.calls.Load())
@@ -576,26 +618,6 @@ index 0000000..d16c7ef
 +	data := ciphertext.Bytes()
 +	return data, fmt.Sprintf("%x", sha256.Sum256(data))
 +}
-diff --git a/backend/internal/server/routes/admin.go b/backend/internal/server/routes/admin.go
-index 058d52f..8ce6af9 100644
---- a/backend/internal/server/routes/admin.go
-+++ b/backend/internal/server/routes/admin.go
-@@ -48,6 +48,15 @@ func RegisterAdminRoutes(
- 		// 账号管理
- 		registerAccountRoutes(admin, h, stepUpAuth)
- 
-+		migration := admin.Group("/codex-migration")
-+		migration.GET("/status", h.Admin.Account.CodexMigrationStatus)
-+		migration.POST("/requests", h.Admin.Account.NewCodexMigrationRequest)
-+		migration.POST("/preview", h.Admin.Account.PreviewCodexMigration)
-+		migration.POST("/commit", h.Admin.Account.CommitCodexMigration)
-+		migration.POST("/seal", h.Admin.Account.SealCodexMigration)
-+		migration.GET("/receipts/:package_id", h.Admin.Account.GetCodexMigrationReceipt)
-+
-+
- 		// 公告管理
- 		registerAnnouncementRoutes(admin, h)
- 
 diff --git a/backend/internal/service/codex_migration_format.go b/backend/internal/service/codex_migration_format.go
 new file mode 100644
 index 0000000..1d5f31e
