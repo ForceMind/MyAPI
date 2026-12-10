@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -25,6 +25,8 @@ import { formatTimestampToDate } from '@/lib/format'
 const endpoint = '/api/channel/codex-migration'
 const channelIDs = [1, 2, 3]
 const quiet = { skipBusinessError: true, skipErrorHandler: true }
+const migrationWrite = { ...quiet, skipAuthRefresh: true }
+const maxReceiptBytes = 32 * 1024
 
 type ReceiverFile = {
   request_id: string
@@ -49,7 +51,18 @@ type Batch = {
   state: 'draining' | 'awaiting_evidence' | 'ready_to_generate' | 'downloadable' | 'expired'
   expires_at: number
   ciphertext_sha256?: string
+  channels?: {
+    channel_id: number
+    receipt_state?: 'taken_over' | 'not_taken_over' | 'unknown'
+  }[]
 }
+
+type ReceiptFile = {
+  data: ArrayBuffer
+  digest: string
+}
+
+type ReceiptError = 'file' | 'invalid' | 'verification' | 'unknown'
 
 type Envelope<T> = {
   success: boolean
@@ -115,6 +128,14 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
   const generatedFor = useRef<string | null>(null)
   const fileReadGeneration = useRef(0)
   const attemptedRequest = useRef<string | null>(null)
+  const receiptInputId = useId()
+  const receiptInput = useRef<HTMLInputElement>(null)
+  const receiptNotice = useRef<HTMLParagraphElement>(null)
+  const receiptReadGeneration = useRef(0)
+  const [receipt, setReceipt] = useState<ReceiptFile>()
+  const [readingReceipt, setReadingReceipt] = useState(false)
+  const [receiptError, setReceiptError] = useState<ReceiptError>()
+  const [receiptNeedsReadback, setReceiptNeedsReadback] = useState(false)
 
   const preview = useQuery({
     queryKey: ['codex-migration-preview', actorID, file?.raw],
@@ -182,7 +203,7 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
                 channel_ids: selected,
                 plan_sha256: plan.plan_sha256,
               },
-              { ...quiet, headers: { 'X-Security-Proof': proof } }
+              { ...migrationWrite, headers: { 'X-Security-Proof': proof } }
             )
           } finally {
             void queryClient.invalidateQueries({ queryKey: ['codex-migration-batch', actorID, id] })
@@ -200,7 +221,7 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
 
   const generate = useMutation({
     mutationFn: async (packageID: string) => {
-      await api.post(`${endpoint}/exports/${packageID}/generate`, {}, quiet)
+      await api.post(`${endpoint}/exports/${packageID}/generate`, {}, migrationWrite)
     },
     onSettled: () => {
       void batch.refetch()
@@ -222,6 +243,88 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     },
   })
+
+  const applyReceipt = useMutation({
+    mutationFn: async (submission: { file: ReceiptFile; packageID: string; requestID: string }) => {
+      const { file, packageID, requestID } = submission
+      await verification.startVerification(
+        async (proof) => {
+          if (!proof) {
+            setReceiptError('verification')
+            return
+          }
+          try {
+            const { data } = await api.post<Envelope<Batch>>(
+              `${endpoint}/exports/${packageID}/receipt`,
+              file.data,
+              { ...migrationWrite, headers: { 'Content-Type': 'application/json', 'X-Security-Proof': proof } }
+            )
+            queryClient.setQueryData(['codex-migration-batch', actorID, requestID], data.data)
+            setReceiptError(undefined)
+            setReceipt(undefined)
+            if (receiptInput.current) receiptInput.current.value = ''
+          } catch (error) {
+            const status = isAxiosError(error) ? error.response?.status : undefined
+            if (status === 400) {
+              setReceiptError('invalid')
+            } else if (status === 401 || status === 403) {
+              setReceiptError('verification')
+            } else {
+              // A disconnected response may follow a commit. Look up the
+              // same batch before offering another confirmed submission.
+              setReceiptError('unknown')
+              setReceiptNeedsReadback(true)
+            }
+          }
+        },
+        {
+          scope: `channel.codex.migration:${file.digest}`,
+          title: t('Verify to apply a migration receipt'),
+          description: t('Only channels sealed without takeover can leave the migration pause.'),
+          preferredMethod: 'passkey',
+        }
+      )
+    },
+    retry: false,
+    onError: () => setReceiptError('verification'),
+  })
+
+  const handleReceipt = async (event: ChangeEvent<HTMLInputElement>) => {
+    const generation = ++receiptReadGeneration.current
+    const chosen = event.target.files?.[0]
+    setReceipt(undefined)
+    setReceiptError(undefined)
+    setReadingReceipt(false)
+    if (!chosen) return
+    if (chosen.size === 0 || chosen.size > maxReceiptBytes) {
+      setReceiptError('file')
+      event.target.value = ''
+      return
+    }
+    setReadingReceipt(true)
+    try {
+      const data = await chosen.arrayBuffer()
+      const hash = await crypto.subtle.digest('SHA-256', data)
+      if (generation !== receiptReadGeneration.current) return
+      const digest = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('')
+      setReceipt({ data, digest })
+    } catch {
+      if (generation === receiptReadGeneration.current) {
+        setReceiptError('file')
+        if (receiptInput.current) receiptInput.current.value = ''
+      }
+    } finally {
+      if (generation === receiptReadGeneration.current) setReadingReceipt(false)
+    }
+  }
+
+  const checkBatch = async () => {
+    const result = await batch.refetch()
+    if (result.isSuccess && receiptNeedsReadback) {
+      setReceiptNeedsReadback(false)
+      setReceiptError(undefined)
+    }
+  }
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const generation = ++fileReadGeneration.current
@@ -263,7 +366,13 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
     generateFile(packageID)
   }, [open, state, packageID, generateFile])
   const isNotFound = isAxiosError(batch.error) && batch.error.response?.status === 404
-  const starting = start.isPending || verification.state.loading
+  const starting = start.isPending || (!requestID && verification.state.loading)
+  const busyReceipt = readingReceipt || applyReceipt.isPending || verification.open || verification.state.loading
+  const showReceipt = batch.data?.channels?.some((channel) => Boolean(channel.receipt_state))
+
+  useEffect(() => {
+    if (open && receiptError && !verification.open) receiptNotice.current?.focus()
+  }, [open, receiptError, verification.open])
 
   return (
     <>
@@ -288,9 +397,9 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
                   {generate.isPending ? t('Generating encrypted file') : t('Check or retry generation')}
                 </Button>
               )}
-              {state === 'downloadable' && batch.data && (
+              {batch.data?.ciphertext_sha256 && (
                 <div className='space-y-3'>
-                  <p className='font-semibold'>{t('File ready · awaiting takeover')}</p>
+                  {state === 'downloadable' && <p className='font-semibold'>{t('Migration package generated')}</p>}
                   <p>{t('Expires at {{time}}', { time: formatTimestampToDate(batch.data.expires_at) })}</p>
                   <p className='break-all'>{batch.data.package_id}</p>
                   <div className='space-y-1'>
@@ -298,15 +407,61 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
                     <code className='block break-all'>{batch.data.ciphertext_sha256}</code>
                     <Button variant='outline' onClick={() => copyToClipboard(batch.data?.ciphertext_sha256 ?? '')}>{t('Copy checksum')}</Button>
                   </div>
-                  <p>{t('Upload the encrypted file and enter its checksum in sub2api.')}</p>
-                  <Button disabled={download.isPending} onClick={() => batch.data && download.mutate(batch.data.package_id)}>
-                    {t('Download encrypted package')}
-                  </Button>
+                  {state === 'downloadable' && (
+                    <>
+                      <p>{t('Upload the encrypted file and enter its checksum in sub2api.')}</p>
+                      <Button disabled={download.isPending} onClick={() => batch.data && download.mutate(batch.data.package_id)}>
+                        {t('Download encrypted package')}
+                      </Button>
+                    </>
+                  )}
                 </div>
+              )}
+              {showReceipt && batch.data && (
+                <section aria-labelledby={`${receiptInputId}-title`} className='space-y-3 border-t pt-4'>
+                  <h3 id={`${receiptInputId}-title`} className='font-semibold'>{t('Migration receipt')}</h3>
+                  <p className='text-muted-foreground'>{t('Download the signed receipt in sub2api, then upload it here.')}</p>
+                  <label htmlFor={receiptInputId} className='block text-sm font-medium'>{t('Choose receipt file')}</label>
+                  <Input
+                    id={receiptInputId}
+                    ref={receiptInput}
+                    type='file'
+                    accept='.json,application/json'
+                    onChange={(event) => void handleReceipt(event)}
+                    disabled={busyReceipt || receiptNeedsReadback}
+                    aria-invalid={receiptError === 'file' || receiptError === 'invalid'}
+                  />
+                  {readingReceipt && <p role='status'>{t('Reading receipt file')}</p>}
+                  {receiptError && (
+                    <Alert variant='destructive'>
+                      <AlertDescription>
+                        <p tabIndex={-1} ref={receiptNotice}>
+                          {receiptError === 'file' && t('Choose a readable receipt file up to 32 KiB.')}
+                          {receiptError === 'invalid' && t('This receipt could not be verified for this batch.')}
+                          {receiptError === 'verification' && t('Could not verify your identity to apply this receipt.')}
+                          {receiptError === 'unknown' && t('Check this batch before applying the receipt again.')}
+                        </p>
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                  <p className='text-sm font-medium'>{t('Last verified results')}</p>
+                  <ul className='divide-y rounded-md border'>
+                    {batch.data.channels?.map((channel) => (
+                      <li key={channel.channel_id} className='grid gap-1 px-3 py-2 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-4'>
+                        <span>{t('Channel {{id}}', { id: channel.channel_id })}</span>
+                        {channel.receipt_state === 'taken_over' && <span>{t('Taken over · MyAPI stays paused')}</span>}
+                        {channel.receipt_state === 'not_taken_over' && <span className='text-green-700 dark:text-green-400'>{t('Migration pause released')}</span>}
+                        {(channel.receipt_state === 'unknown' || !channel.receipt_state) && (
+                          <span className='text-amber-800 dark:text-amber-400'>{t('Awaiting confirmation · remains paused')}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
               {batch.isError && !starting && <Alert variant='destructive'><AlertDescription>{t('Could not confirm the batch. Check it before repeating the export.')}</AlertDescription></Alert>}
               {generate.isError || download.isError ? <Alert variant='destructive'><AlertDescription>{t('Could not prepare the file. Check the batch and try again.')}</AlertDescription></Alert> : null}
-              <Button variant='outline' onClick={() => void batch.refetch()} disabled={batch.isFetching}>{t('Check batch status')}</Button>
+              <Button variant='outline' onClick={() => void checkBatch()} disabled={batch.isFetching}>{t('Check batch status')}</Button>
               {isNotFound && !starting && (
                 <Button variant='ghost' onClick={() => {
                   attemptedRequest.current = null
@@ -371,7 +526,7 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
               )}
             </section>
           )}
-          <DialogFooter>
+          <DialogFooter className={showReceipt ? 'flex-col sm:flex-row' : undefined}>
             {plan && !requestID ? (
               <>
                 <Button variant='outline' disabled={start.isPending} onClick={() => setPlan(undefined)}>{t('Review selection')}</Button>
@@ -380,6 +535,19 @@ export function CodexMigrationExportDialog({ open, onOpenChange, actorID }: Prop
             ) : (
               <>
                 <Button variant='outline' onClick={() => onOpenChange(false)}>{t('Close')}</Button>
+                {requestID && packageID && showReceipt && (
+                  <Button
+                    disabled={!receipt || busyReceipt || receiptNeedsReadback}
+                    onClick={() => {
+                      if (receipt) {
+                        setReceiptError(undefined)
+                        applyReceipt.mutate({ file: receipt, packageID, requestID })
+                      }
+                    }}
+                  >
+                    {applyReceipt.isPending || verification.state.loading ? t('Applying receipt') : t('Verify and apply receipt')}
+                  </Button>
+                )}
                 {!requestID && (
                   <Button disabled={!checked || !selected.length || recheck.isPending} onClick={() => recheck.mutate()}>
                     {t('Download encrypted package')}

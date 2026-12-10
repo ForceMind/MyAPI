@@ -92,4 +92,17 @@
 
 源端 `TestCodexMigrationHTTPConsumerFixture` 沿用实际 Root 路由，目标可从既有文件接收密文，设置 `CODEX_MIGRATION_TARGET_INSTANCE_ID`、`CODEX_MIGRATION_RECEIPT_PUBLIC_KEY` 和 `CODEX_MIGRATION_SIGNED_RECEIPT_FILE` 让夹具保留同一个源端批次等待目标发布回执。回归覆盖未知、错误签名、重复、旧回执和跨账号结果。三库专项验证同一收件请求重试不会重开已解除的暂停。合成结果以固定提交的 Actions 运行记录为准。网页回执入口待确认交互，真实迁移仍需独立授权。
 
-`16bfa8dd` 的[签名回执双端联调](https://github.com/ForceMind/MyAPI/actions/runs/48515832910) 覆盖目标正式下载与源正式验签恢复。相同提交的[完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48515604042) 在 PostgreSQL 首次预留时返回范围冲突，SQLite 与 MySQL 的同一测试通过。PostgreSQL 固定宽度摘要字段的空格占位需按空值判断，已修正出包状态、回执受理和批次重试共同的判断，保留精确密文摘要和持久成员断言。修正提交待三库与双端复验。
+`16bfa8dd` 的[签名回执双端联调](https://github.com/ForceMind/MyAPI/actions/runs/48515832910) 覆盖目标正式下载与源正式验签恢复。相同提交的[完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48515604042) 在 PostgreSQL 首次预留时返回范围冲突，SQLite 与 MySQL 的同一测试通过。PostgreSQL 固定宽度摘要字段的空格占位需按空值判断，已修正出包状态、回执受理和批次重试共同的判断，保留精确密文摘要和持久成员断言。`a0ef16d2` 的[三库专项](https://github.com/ForceMind/MyAPI/actions/runs/48516666023/job/149048579288)通过，固定同一源版本的[签名双端联调](https://github.com/ForceMind/MyAPI/actions/runs/48516802885)两个作业通过。目标签名下载 HTTP 已验证，目标网页下载入口在评估分支按界面确认流程推进。
+
+`a0ef16d2` 的[完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48516666023) 12 个作业通过，10 个按条件跳过。回读源码和合成验证后，网页接线为独立交付批次。
+
+### 网页验签线稿
+
+回执区的[效果图](codex-migration-receipt-preview.png)和[桌面及 390 像素线稿](../../wireframes/svg/codex-migration-receipt.svg)均已由维护者确认。绿色表示已解除迁移暂停，原连接是否启用仍由现有配置和路由控制。
+
+- 只在已生成且具备验签信任的批次显示回执区。保留完整文件摘要、复制、重新下载与查询批次。原包过期后仍可核对批次或上传回执，下载继续按有效期处理。
+- 在原弹窗选择签名回执。文件为空、超出 32 KiB 或读取失败时说明原因，按钮保持禁用。点击「验签并应用」时使用现有二次确认，证明绑定文件摘要。上传和验签期间禁止重复提交。
+- 展示服务器最后确认的逐渠道结果。已接管项显示「已接管 · MyAPI 保持暂停」，已释放项显示「已解除迁移暂停」，未知或缺失项显示「待核对 · 保持暂停」。失败保留上次状态并允许换文件。连接中断时提示查询同一批次，避免自动重发。
+- 窄屏单列，长摘要可换行，操作按钮全宽，正文可滚动。读取失败或验签失败时焦点回到提示或文件项。关闭弹窗回到原列表，重新打开先读回已确认结果。
+
+网页使用原迁移弹窗和二次确认。请求传递选中文件的原始字节，二次证明绑定同一份字节的摘要。导出、生成和应用回执均禁止 HTTP 客户端在认证刷新后自动重发。前端回归通过合成请求验证过期批次仍能核对、空文件不提交，以及失联后先查原批次。源码和浏览器的实际验证结果见 Actions 记录。

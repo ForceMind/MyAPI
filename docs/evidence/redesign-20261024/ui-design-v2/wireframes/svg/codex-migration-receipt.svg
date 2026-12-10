@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="770" viewBox="0 0 1120 770" role="img" aria-labelledby="title description">
+  <title id="title">MyAPI 迁移回执桌面和窄屏线稿</title>
+  <desc id="description">桌面与 390 像素窄屏的回执上传和批次状态示意。渠道一已接管，渠道二已解除迁移暂停，渠道三待核对。使用合成数据。</desc>
+  <style>
+    text { font: 14px 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC', system-ui, sans-serif; fill: #202020; }
+    .title { font-size: 23px; font-weight: 650; }
+    .label { font-size: 16px; font-weight: 650; }
+    .small { font-size: 12px; fill: #494949; }
+    .surface { fill: white; stroke: #777; }
+    .soft { fill: #f5f5f5; stroke: #aaa; }
+    .rule { stroke: #b0b0b0; }
+    .primary { fill: #202020; }
+    .primary-label { fill: white; font-weight: 650; }
+  </style>
+  <rect width="1120" height="770" fill="#fff"/>
+  <text x="30" y="36" class="title">MyAPI　上游连接 / 迁移回执</text>
+  <text x="30" y="64" class="small">合成批次 · 回执交互待确认</text>
+
+  <text x="30" y="102" class="label">桌面 · 原迁移弹窗内</text>
+  <rect x="30" y="118" width="610" height="596" rx="8" class="surface"/>
+  <text x="56" y="157" class="title">导出迁移包</text>
+  <text x="608" y="157" text-anchor="end">关闭 ×</text>
+  <line x1="30" x2="640" y1="175" y2="175" class="rule"/>
+  <text x="56" y="205" class="label">迁移包已生成</text>
+  <text x="56" y="230" class="small">批次与到期时间 · 完整 SHA-256 可查看、复制</text>
+  <rect x="455" y="190" width="157" height="40" rx="5" class="surface"/>
+  <text x="533" y="216" text-anchor="middle">重新下载迁移包</text>
+  <line x1="56" x2="612" y1="250" y2="250" class="rule"/>
+  <text x="56" y="284" class="label">迁移回执</text>
+  <text x="56" y="310">在 sub2api 下载签名回执，然后在这里上传。</text>
+  <rect x="56" y="324" width="556" height="44" rx="5" class="surface"/>
+  <text x="70" y="351">选择回执文件</text>
+  <text x="56" y="394" class="small">上次已核对结果</text>
+  <rect x="56" y="404" width="556" height="126" rx="5" class="soft"/>
+  <line x1="56" x2="612" y1="446" y2="446" class="rule"/>
+  <line x1="56" x2="612" y1="488" y2="488" class="rule"/>
+  <text x="72" y="430">渠道 1</text><text x="202" y="430">已接管 · MyAPI 保持暂停</text>
+  <text x="72" y="472">渠道 2</text><text x="202" y="472">已解除迁移暂停</text>
+  <text x="72" y="514">渠道 3</text><text x="202" y="514">待核对 · 保持暂停</text>
+  <text x="56" y="560">提交结果未知时，先查同一批次。</text>
+  <rect x="56" y="573" width="135" height="38" rx="5" class="surface"/>
+  <text x="123" y="597" text-anchor="middle">查看批次状态</text>
+  <line x1="30" x2="640" y1="643" y2="643" class="rule"/>
+  <rect x="365" y="657" width="96" height="42" rx="5" class="surface"/>
+  <text x="413" y="684" text-anchor="middle">关闭</text>
+  <rect x="473" y="657" width="139" height="42" rx="5" class="primary"/>
+  <text x="542" y="684" text-anchor="middle" class="primary-label">验签并应用</text>
+
+  <text x="694" y="102" class="label">窄屏 · 390 像素</text>
+  <rect x="694" y="118" width="390" height="610" rx="8" class="surface"/>
+  <text x="713" y="153" class="label">导出迁移包</text>
+  <text x="1065" y="153" text-anchor="end">关闭 ×</text>
+  <line x1="694" x2="1084" y1="175" y2="175" class="rule"/>
+  <text x="713" y="204" class="label">迁移包已生成</text>
+  <text x="713" y="228" class="small">批次与到期时间 · 查看、复制完整 SHA-256</text>
+  <rect x="713" y="244" width="352" height="38" rx="5" class="surface"/>
+  <text x="889" y="268" text-anchor="middle">重新下载迁移包</text>
+  <text x="713" y="316" class="label">迁移回执</text>
+  <text x="713" y="341">在 sub2api 下载签名回执，然后在这里上传。</text>
+  <rect x="713" y="354" width="352" height="42" rx="5" class="surface"/>
+  <text x="727" y="380">选择回执文件</text>
+  <text x="713" y="420" class="small">上次已核对结果</text>
+  <rect x="713" y="432" width="352" height="114" rx="5" class="soft"/>
+  <line x1="713" x2="1065" y1="470" y2="470" class="rule"/>
+  <line x1="713" x2="1065" y1="508" y2="508" class="rule"/>
+  <text x="725" y="457">渠道 1</text><text x="791" y="457">已接管 · MyAPI 保持暂停</text>
+  <text x="725" y="495">渠道 2</text><text x="791" y="495">已解除迁移暂停</text>
+  <text x="725" y="533">渠道 3</text><text x="791" y="533">待核对 · 保持暂停</text>
+  <text x="713" y="578" class="small">结果未知时查看批次状态</text>
+  <line x1="694" x2="1084" y1="604" y2="604" class="rule"/>
+  <rect x="713" y="615" width="352" height="42" rx="5" class="surface"/>
+  <text x="889" y="641" text-anchor="middle">关闭</text>
+  <rect x="713" y="667" width="352" height="42" rx="5" class="primary"/>
+  <text x="889" y="693" text-anchor="middle" class="primary-label">验签并应用</text>
+
+  <text x="30" y="750" class="small">选择文件后启用主按钮；提交前二次确认；验签失败保留上次结果；正文可滚动，窄屏按钮全宽。</text>
+</svg>

@@ -186,11 +186,14 @@ func readCodexMigrationProgress(ctx context.Context, batch model.CodexMigrationB
 		}
 	}
 	data := CodexMigrationProgress{PackageID: batch.PackageID, ExpiresAt: batch.ExpiresAt, Channels: channels}
+	if batch.HasCiphertext() {
+		data.CiphertextSHA = batch.CiphertextDigest
+	}
 	switch {
 	case batch.ExpiresAt <= now.Unix():
 		data.State = "expired"
 	case batch.HasCiphertext():
-		data.State, data.CiphertextSHA = "downloadable", batch.CiphertextDigest
+		data.State = "downloadable"
 	default:
 		data.State = "ready_to_generate"
 		for _, channel := range channels {
