@@ -209,10 +209,10 @@ index 058d52f..f39fd5f 100644
  
 diff --git a/backend/internal/server/routes/codex_migration_test.go b/backend/internal/server/routes/codex_migration_test.go
 new file mode 100644
-index 0000000..9ea0961
+index 0000000..fc347d8
 --- /dev/null
 +++ b/backend/internal/server/routes/codex_migration_test.go
-@@ -0,0 +1,553 @@
+@@ -0,0 +1,626 @@
 +//go:build unit
 +
 +package routes
@@ -402,7 +402,19 @@ index 0000000..9ea0961
 +	require.Equal(t, os.FileMode(0o600), identity.Mode().Perm())
 +	require.NotContains(t, string(body), "AGE-SECRET-KEY")
 +
-+	ciphertext, digest := migrationFixturePackage(t, request, true)
++	const targetInstanceID = "sub2api-codex-migration-ci"
++	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
++	require.NoError(t, err)
++	var exchange *migrationReceiptExchange
++	if os.Getenv("CODEX_MIGRATION_SOURCE_SIGNED_RECEIPT") == "1" {
++		require.NotEmpty(t, os.Getenv("CODEX_MIGRATION_SOURCE_DIR"), "signed recovery requires the pinned MyAPI source")
++		exchange = &migrationReceiptExchange{
++			targetID: targetInstanceID,
++			publicKey: publicKey,
++			path: filepath.Join(t.TempDir(), "signed-receipt.json"),
++		}
++	}
++	ciphertext, digest := migrationFixturePackage(t, request, true, exchange)
 +	upload := func(endpoint, requestID, checksum string, data []byte, ids ...int64) (int, []byte, error) {
 +		var payload bytes.Buffer
 +		form := multipart.NewWriter(&payload)
@@ -449,9 +461,6 @@ index 0000000..9ea0961
 +	status, _, err = do("GET", signedPath, "", nil, "")
 +	require.NoError(t, err)
 +	require.Equal(t, http.StatusNotFound, status)
-+	const targetInstanceID = "sub2api-codex-migration-ci"
-+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
-+	require.NoError(t, err)
 +	signerConfig, err := json.Marshal(map[string]string{
 +		"target_instance_id": targetInstanceID,
 +		"private_seed":       base64.RawURLEncoding.EncodeToString(privateKey.Seed()),
@@ -553,7 +562,7 @@ index 0000000..9ea0961
 +	require.Equal(t, http.StatusOK, status)
 +	var staleRequest service.CodexMigrationRequest
 +	readData(body, &staleRequest)
-+	staleCipher, staleDigest := migrationFixturePackage(t, staleRequest, false)
++	staleCipher, staleDigest := migrationFixturePackage(t, staleRequest, false, nil)
 +	countAccounts(1)
 +	_, err = db.ExecContext(ctx, `DROP TRIGGER migration_fixture_reject_receipt ON codex_migration_receipts`)
 +	require.NoError(t, err)
@@ -624,7 +633,7 @@ index 0000000..9ea0961
 +	require.Equal(t, 200, status)
 +	var secondRequest service.CodexMigrationRequest
 +	readData(body, &secondRequest)
-+	secondCipher, secondDigest := migrationFixturePackage(t, secondRequest, false)
++	secondCipher, secondDigest := migrationFixturePackage(t, secondRequest, false, nil)
 +	status, body, err = upload("/codex-migration/commit", secondRequest.RequestID, secondDigest, secondCipher, 1)
 +	require.NoError(t, err)
 +	require.Equal(t, 200, status)
@@ -654,6 +663,16 @@ index 0000000..9ea0961
 +		data, err := json.Marshal(receipt)
 +		require.NoError(t, err)
 +		require.NoError(t, os.WriteFile(output, data, 0o600))
++	}
++	if exchange != nil {
++		temporary := exchange.path + ".tmp"
++		require.NoError(t, os.WriteFile(temporary, signed, 0o600))
++		require.NoError(t, os.Rename(temporary, exchange.path))
++		err := <-exchange.sourceResult
++		sourceOutput, logErr := os.ReadFile(exchange.sourceLog)
++		require.NoError(t, logErr)
++		require.NoError(t, err, "MyAPI signed receipt fixture: %s", sourceOutput)
++		t.Log("MyAPI verified the downloaded target signature and completed source recovery assertions")
 +	}
 +	t.Log("PostgreSQL: offline preview, tamper rejection, single-account takeover, sealed channel, repeated receipt, conflicting package, and OAuth rotation verified")
 +}
@@ -699,7 +718,15 @@ index 0000000..9ea0961
 +	return proof
 +}
 +
-+func migrationFixturePackage(t *testing.T, req service.CodexMigrationRequest, useMyAPI bool) ([]byte, string) {
++type migrationReceiptExchange struct {
++	targetID     string
++	publicKey    ed25519.PublicKey
++	path         string
++	sourceResult <-chan error
++	sourceLog    string
++}
++
++func migrationFixturePackage(t *testing.T, req service.CodexMigrationRequest, useMyAPI bool, exchange *migrationReceiptExchange) ([]byte, string) {
 +	t.Helper()
 +	if source := os.Getenv("CODEX_MIGRATION_SOURCE_DIR"); source != "" && useMyAPI {
 +		dir := t.TempDir()
@@ -719,10 +746,56 @@ index 0000000..9ea0961
 +		if sourcePackage == "" {
 +			sourcePackage = "./internal/codexmigration"
 +		}
-+		command := exec.Command("go", "test", sourcePackage, "-run", "^"+sourceTest+"$", "-count=1")
++		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
++		t.Cleanup(cancel)
++		command := exec.CommandContext(ctx, "go", "test", "-v", sourcePackage, "-run", "^"+sourceTest+"$", "-count=1")
 +		command.Dir = source
 +		command.Env = append(os.Environ(), "CODEX_MIGRATION_REQUEST_FILE="+requestPath, "CODEX_MIGRATION_RECIPIENT_SHA256_FILE="+fingerprintPath,
 +			"CODEX_MIGRATION_PACKAGE_FILE="+packagePath, "CODEX_MIGRATION_SHA256_FILE="+digestPath)
++		if exchange != nil {
++			command.Env = append(command.Env, "CODEX_MIGRATION_SIGNED_RECEIPT_FILE="+exchange.path,
++				"CODEX_MIGRATION_TARGET_INSTANCE_ID="+exchange.targetID,
++				"CODEX_MIGRATION_RECEIPT_PUBLIC_KEY="+base64.RawURLEncoding.EncodeToString(exchange.publicKey))
++			log, err := os.Create(filepath.Join(dir, "myapi-fixture.log"))
++			require.NoError(t, err)
++			command.Stdout, command.Stderr = log, log
++			if err := command.Start(); err != nil {
++				_ = log.Close()
++				require.NoError(t, err)
++			}
++			result := make(chan error, 1)
++			go func() {
++				err := command.Wait()
++				result <- errors.Join(err, log.Close())
++				close(result)
++			}()
++			t.Cleanup(func() {
++				cancel()
++				<-result
++			})
++			exchange.sourceResult = result
++			exchange.sourceLog = log.Name()
++			poll := time.NewTicker(50 * time.Millisecond)
++			defer poll.Stop()
++			for {
++				data, fileErr := os.ReadFile(packagePath)
++				checksum, checksumErr := os.ReadFile(digestPath)
++				expected := strings.TrimSpace(string(checksum))
++				if len(data) > 0 && fileErr == nil && checksumErr == nil && expected == fmt.Sprintf("%x", sha256.Sum256(data)) {
++					t.Log("consumed the pinned MyAPI fixture's ciphertext and independently emitted checksum")
++					return data, expected
++				}
++				select {
++				case err := <-result:
++					output, _ := os.ReadFile(log.Name())
++					require.FailNowf(t, "MyAPI exited before the target signed its receipt", "exit: %v\n%s", err, output)
++				case <-ctx.Done():
++					output, _ := os.ReadFile(log.Name())
++					require.FailNowf(t, "timed out waiting for MyAPI to export its package", "%s", output)
++				case <-poll.C:
++				}
++			}
++		}
 +		output, err := command.CombinedOutput()
 +		require.NoError(t, err, "synthetic source fixture: %s", output)
 +		data, err := os.ReadFile(packagePath)

@@ -9,7 +9,7 @@ permissions:
   contents: read
 env:
   GOWORK: 'off'
-  MYAPI_SHA: 857710a0d35942a63482915ef5f7ada03c5208b0
+  MYAPI_SHA: 16bfa8ddbdce9f98031bf318208f9e5b54b45850
   SUB2API_SHA: aa5d53fe81509314f371d53e3b3aa6495ac88b00
 
 jobs:
@@ -66,12 +66,13 @@ jobs:
           cache-dependency-path: |
             sub2api/backend/go.sum
             myapi/go.sum
-      - name: Verify MyAPI Root export, PostgreSQL takeover and fake OAuth
+      - name: Verify signed recovery, PostgreSQL takeover and fake OAuth
         working-directory: sub2api/backend
         env:
           CODEX_MIGRATION_SOURCE_DIR: ${{ github.workspace }}/myapi
           CODEX_MIGRATION_SOURCE_PACKAGE: ./router
           CODEX_MIGRATION_SOURCE_TEST: TestCodexMigrationHTTPConsumerFixture
+          CODEX_MIGRATION_SOURCE_SIGNED_RECEIPT: '1'
           CODEX_MIGRATION_TARGET_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports[5432] }} user=migration_ci password=synthetic-ci-password dbname=migration_ci sslmode=disable
         run: |
           set -euo pipefail
