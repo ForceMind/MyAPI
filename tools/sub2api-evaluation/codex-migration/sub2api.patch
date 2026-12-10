@@ -2074,7 +2074,7 @@ index 0000000..d31a795
 +</script>
 diff --git a/frontend/src/components/admin/account/__tests__/CodexMigrationModal.spec.ts b/frontend/src/components/admin/account/__tests__/CodexMigrationModal.spec.ts
 new file mode 100644
-index 0000000..13543f1
+index 0000000..fce951f
 --- /dev/null
 +++ b/frontend/src/components/admin/account/__tests__/CodexMigrationModal.spec.ts
 @@ -0,0 +1,155 @@
@@ -2215,7 +2215,7 @@ index 0000000..13543f1
 +      ...terminal,
 +      channels: [{ channel_id: 1, state: 'unknown' }, { channel_id: 2, state: 'conflict' }],
 +    }).mockResolvedValue(terminal)
-+    api.signedReceipt.mockRejectedValue(new Error('lost response')]
++    api.signedReceipt.mockRejectedValue(new Error('lost response'))
 +    const { wrapper, button, click } = openModal()
 +
 +    await click('lookup')
