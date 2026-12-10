@@ -9,7 +9,7 @@ permissions:
   contents: read
 env:
   GOWORK: 'off'
-  MYAPI_SHA: 9ab38cc142d7c0ae931b035336acc3b7d59aedb9
+  MYAPI_SHA: 71c5d8473f3020c3cf3882505b77a2f2976ec173
   SUB2API_SHA: aa5d53fe81509314f371d53e3b3aa6495ac88b00
 
 jobs:
@@ -45,16 +45,14 @@ jobs:
           ref: ${{ env.MYAPI_SHA }}
           path: myapi
           persist-credentials: false
-      - name: Prepare the pinned MyAPI SQLite fixture
+      - name: Verify the pinned MyAPI source and HTTP fixture
         run: |
           set -euo pipefail
           test "$(git -c core.fileMode=false -C myapi rev-parse HEAD)" = "$MYAPI_SHA"
+          fixture=router/codex_migration_routes_test.go
+          git -c core.fileMode=false -C myapi ls-files --error-unmatch "$fixture"
           printf 'myapi=%s\n' "$MYAPI_SHA"
-          # Supply model mappings only in the two synthetic fixture rows.
-          fixture=myapi/internal/codexmigration/consumer_fixture_test.go
-          test "$(grep -cF 'ExpiresAt: tokenExpiry, ClientID: clientID,' "$fixture")" = 2
-          sed -i '/ExpiresAt: tokenExpiry, ClientID: clientID,/a\            ModelMapping: map[string]string{"codex": "codex"},' "$fixture"
-          sha256sum "$fixture"
+          sha256sum "myapi/$fixture"
       - name: Apply only the reviewed migration patch
         run: |
           set -euo pipefail
@@ -68,14 +66,17 @@ jobs:
           cache-dependency-path: |
             sub2api/backend/go.sum
             myapi/go.sum
-      - name: Verify target protocol with PostgreSQL
+      - name: Verify MyAPI Root export, PostgreSQL takeover and fake OAuth
         working-directory: sub2api/backend
         env:
           CODEX_MIGRATION_SOURCE_DIR: ${{ github.workspace }}/myapi
+          CODEX_MIGRATION_SOURCE_PACKAGE: ./router
+          CODEX_MIGRATION_SOURCE_TEST: TestCodexMigrationHTTPConsumerFixture
           CODEX_MIGRATION_TARGET_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports[5432] }} user=migration_ci password=synthetic-ci-password dbname=migration_ci sslmode=disable
         run: |
           set -euo pipefail
           go test -mod=readonly -tags unit -p 2 -count=1 -timeout=6m -v ./internal/handler/admin -run '^TestCodexMigrationManagementLifecycle$'
+          git -c core.fileMode=false -C ../../myapi diff --exit-code
 
   target-web:
     name: Compile the sub2api import page
