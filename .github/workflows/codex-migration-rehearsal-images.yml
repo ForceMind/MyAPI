@@ -1,0 +1,138 @@
+name: Build isolated Codex migration rehearsal images
+on:
+  push:
+    branches: [sub2api-evaluation]
+    paths:
+      - '.github/workflows/codex-migration-rehearsal-images.yml'
+permissions:
+  contents: read
+
+env:
+  MYAPI_SHA: de1d7169dd84edb7465c6ef82eb0c985ab81aa27
+  SUB2API_SHA: aa5d53fe81509314f371d53e3b3aa6495ac88b00
+  PATCH_SHA: 375e4dfec5579e2ed8538d8b65cc430a7c3e4a0d
+  PATCH_DIGEST: a8bb96f5ef1f9e06c265a474119d6ae338507d0c078422d349c98f4efb6248ae
+  PLATFORM: linux/amd64
+
+jobs:
+  build:
+    name: Build ${{ matrix.app }} archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [myapi, sub2api]
+    steps:
+      - name: Check out MyAPI
+        if: matrix.app == 'myapi'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: ForceMind/MyAPI
+          ref: ${{ env.MYAPI_SHA }}
+          path: app
+          persist-credentials: false
+
+      - name: Check out upstream sub2api
+        if: matrix.app == 'sub2api'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: Wei-Shaw/sub2api
+          ref: ${{ env.SUB2API_SHA }}
+          path: app
+          persist-credentials: false
+
+      - name: Check out the accepted target patch
+        if: matrix.app == 'sub2api'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: ForceMind/MyAPI
+          ref: ${{ env.PATCH_SHA }}
+          path: patch
+          persist-credentials: false
+
+      - name: Verify source and prepare build
+        id: source
+        env:
+          REHEARSAL_APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          source_sha="$MYAPI_SHA"
+          tag="migration-rehearsal/myapi:${MYAPI_SHA:0:12}"
+          if [[ "$REHEARSAL_APP" == sub2api ]]; then
+            source_sha="$SUB2API_SHA"
+            tag="migration-rehearsal/sub2api:${PATCH_SHA:0:12}"
+          fi
+          test "$(git -c core.fileMode=false -C app rev-parse HEAD)" = "$source_sha"
+          if [[ "$REHEARSAL_APP" == sub2api ]]; then
+            test "$(git -c core.fileMode=false -C patch rev-parse HEAD)" = "$PATCH_SHA"
+            file=patch/tools/sub2api-evaluation/codex-migration/sub2api.patch
+            printf '%s  %s\n' "$PATCH_DIGEST" "$file" | sha256sum -c -
+            git -c core.fileMode=false -C app apply "../$file"
+          fi
+          printf 'image=%s\nsource_sha=%s\n' "$tag" "$source_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker builder
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c
+
+      - name: Build MyAPI Full without registry push
+        if: matrix.app == 'myapi'
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a
+        with:
+          context: app
+          platforms: ${{ env.PLATFORM }}
+          load: true
+          push: false
+          tags: ${{ steps.source.outputs.image }}
+          labels: |
+            org.opencontainers.image.revision=${{ env.MYAPI_SHA }}
+          build-args: |
+            MYAPI_EDITION=full
+            MYAPI_BUILD_ID=${{ env.MYAPI_SHA }}
+            MYAPI_BUILD_PARALLELISM=2
+
+      - name: Build patched sub2api without registry push
+        if: matrix.app == 'sub2api'
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a
+        with:
+          context: app
+          platforms: ${{ env.PLATFORM }}
+          load: true
+          push: false
+          tags: ${{ steps.source.outputs.image }}
+          labels: |
+            org.opencontainers.image.revision=${{ env.SUB2API_SHA }}
+            io.myapi.rehearsal.patch=${{ env.PATCH_DIGEST }}
+          build-args: |
+            VERSION=0.2.28-rehearsal
+            COMMIT=${{ env.PATCH_SHA }}
+            GOPROXY=https://proxy.golang.org,direct
+            GOSUMDB=sum.golang.org
+
+      - name: Pack the verified image
+        env:
+          REHEARSAL_APP: ${{ matrix.app }}
+          REHEARSAL_IMAGE: ${{ steps.source.outputs.image }}
+          REHEARSAL_SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/rehearsal"
+          cd "$RUNNER_TEMP/rehearsal"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$REHEARSAL_IMAGE")" = "$PLATFORM"
+          image_id="$(docker image inspect --format '{{.Id}}' "$REHEARSAL_IMAGE")"
+          docker image save "$REHEARSAL_IMAGE" | gzip -1 -n > image.tar.gz
+          sha256sum image.tar.gz > SHA256SUMS
+          jq -n --arg app "$REHEARSAL_APP" --arg tag "$REHEARSAL_IMAGE" --arg id "$image_id" \
+            --arg source "$REHEARSAL_SOURCE_SHA" --arg patch "$PATCH_DIGEST" --arg platform "$PLATFORM" \
+            '{app:$app, tag:$tag, image_id:$id, source_sha:$source, patch_sha256:(if $app == "sub2api" then $patch else null end), platform:$platform}' > manifest.json
+          cat manifest.json SHA256SUMS
+
+      - name: Keep the rehearsal artifact for one day
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rehearsal-${{ matrix.app }}-linux-amd64
+          path: ${{ runner.temp }}/rehearsal/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
