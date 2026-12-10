@@ -22,10 +22,10 @@ index 855dc99..e8b54fd 100644
  cloud.google.com/go v0.26.0/go.mod h1:aQUYkXzVsufM+DwF1aE+0xfcU+56JwCaLick0ClmMTw=
 diff --git a/backend/internal/handler/admin/codex_migration.go b/backend/internal/handler/admin/codex_migration.go
 new file mode 100644
-index 0000000..b6beba2
+index 0000000..6601ad2
 --- /dev/null
 +++ b/backend/internal/handler/admin/codex_migration.go
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,160 @@
 +package admin
 +
 +import (
@@ -121,6 +121,20 @@ index 0000000..b6beba2
 +	respondCodexMigration(c, data, err)
 +}
 +
++func (h *AccountHandler) GetSignedCodexMigrationReceipt(c *gin.Context) {
++	store, directory, ok := h.codexMigration(c)
++	if !ok {
++		return
++	}
++	document, err := store.SignedReceipt(c.Request.Context(), directory, c.Param("package_id"))
++	if err != nil {
++		respondCodexMigration(c, nil, err)
++		return
++	}
++	c.Header("Content-Disposition", `attachment; filename="codex-migration-receipt.json"`)
++	c.Data(http.StatusOK, "application/json; charset=utf-8", document)
++}
++
 +func readCodexMigrationUpload(c *gin.Context) (string, string, []byte, []int64, bool) {
 +	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.CodexMigrationMaxCiphertext+32<<10)
 +	if err := c.Request.ParseMultipartForm(service.CodexMigrationMaxCiphertext + 32<<10); err != nil {
@@ -173,10 +187,10 @@ index 0000000..b6beba2
 +	}
 +}
 diff --git a/backend/internal/server/routes/admin.go b/backend/internal/server/routes/admin.go
-index 058d52f..8ce6af9 100644
+index 058d52f..f39fd5f 100644
 --- a/backend/internal/server/routes/admin.go
 +++ b/backend/internal/server/routes/admin.go
-@@ -48,6 +48,15 @@ func RegisterAdminRoutes(
+@@ -48,6 +48,16 @@ func RegisterAdminRoutes(
  		// 账号管理
  		registerAccountRoutes(admin, h, stepUpAuth)
  
@@ -187,6 +201,7 @@ index 058d52f..8ce6af9 100644
 +		migration.POST("/commit", h.Admin.Account.CommitCodexMigration)
 +		migration.POST("/seal", h.Admin.Account.SealCodexMigration)
 +		migration.GET("/receipts/:package_id", h.Admin.Account.GetCodexMigrationReceipt)
++		migration.GET("/receipts/:package_id/signed", h.Admin.Account.GetSignedCodexMigrationReceipt)
 +
 +
  		// 公告管理
@@ -194,10 +209,10 @@ index 058d52f..8ce6af9 100644
  
 diff --git a/backend/internal/server/routes/codex_migration_test.go b/backend/internal/server/routes/codex_migration_test.go
 new file mode 100644
-index 0000000..ec503d3
+index 0000000..9ea0961
 --- /dev/null
 +++ b/backend/internal/server/routes/codex_migration_test.go
-@@ -0,0 +1,421 @@
+@@ -0,0 +1,553 @@
 +//go:build unit
 +
 +package routes
@@ -205,6 +220,8 @@ index 0000000..ec503d3
 +import (
 +	"bytes"
 +	"context"
++	"crypto/ed25519"
++	"crypto/rand"
 +	"crypto/sha256"
 +	"database/sql"
 +	"encoding/base64"
@@ -428,6 +445,29 @@ index 0000000..ec503d3
 +	readData(body, &preview)
 +	require.Len(t, preview.Channels, 2)
 +	require.Equal(t, "ready", preview.Channels[0].State)
++	signedPath := "/codex-migration/receipts/" + preview.PackageID + "/signed"
++	status, _, err = do("GET", signedPath, "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, http.StatusNotFound, status)
++	const targetInstanceID = "sub2api-codex-migration-ci"
++	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
++	require.NoError(t, err)
++	signerConfig, err := json.Marshal(map[string]string{
++		"target_instance_id": targetInstanceID,
++		"private_seed":       base64.RawURLEncoding.EncodeToString(privateKey.Seed()),
++	})
++	require.NoError(t, err)
++	require.NoError(t, os.WriteFile(filepath.Join(keyDir, "receipt-signer.json"), signerConfig, 0o600))
++	clear(signerConfig)
++	clear(privateKey)
++	status, _, err = do("GET", signedPath, "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, http.StatusNotFound, status)
++	for mode, want := range map[string]int{"anonymous": http.StatusUnauthorized, "other": http.StatusForbidden, "key": http.StatusForbidden} {
++		code, _, err := do("GET", signedPath, mode, nil, "")
++		require.NoError(t, err)
++		require.Equal(t, want, code)
++	}
 +	countAccounts(0)
 +	pager := repo.(service.OAuthRefreshCandidatePager)
 +	page, err := pager.ListOAuthRefreshCandidatePage(ctx, service.OAuthRefreshPageOptions{
@@ -500,6 +540,20 @@ index 0000000..ec503d3
 +	readData(body, &rolledBack)
 +	require.Equal(t, "unknown", rolledBack.Channels[1].State)
 +	require.Nil(t, rolledBack.Channels[1].TargetAccount)
++	status, partial, err := do("GET", signedPath, "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, http.StatusOK, status, string(partial))
++	partialProof := verifyMigrationFixtureProof(t, publicKey, partial)
++	require.Len(t, partialProof.Channels, 1)
++	require.Equal(t, int64(1), partialProof.Channels[0].ChannelID)
++	require.Equal(t, "taken_over", partialProof.Channels[0].State)
++
++	status, body, err = do("POST", "/codex-migration/requests", "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, http.StatusOK, status)
++	var staleRequest service.CodexMigrationRequest
++	readData(body, &staleRequest)
++	staleCipher, staleDigest := migrationFixturePackage(t, staleRequest, false)
 +	countAccounts(1)
 +	_, err = db.ExecContext(ctx, `DROP TRIGGER migration_fixture_reject_receipt ON codex_migration_receipts`)
 +	require.NoError(t, err)
@@ -519,6 +573,50 @@ index 0000000..ec503d3
 +	require.Equal(t, "taken_over", receipt.Channels[0].State)
 +	require.Equal(t, digest, receipt.CiphertextSHA256)
 +	require.Equal(t, targetID, *receipt.Channels[0].TargetAccount)
++	status, _, err = upload("/codex-migration/seal", request.RequestID, digest, ciphertext, 1)
++	require.NoError(t, err)
++	require.Equal(t, http.StatusOK, status)
++	status, signed, err := do("GET", signedPath, "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, http.StatusOK, status, string(signed))
++	status, repeated, err := do("GET", signedPath, "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, http.StatusOK, status)
++	require.Equal(t, signed, repeated)
++
++	proof := verifyMigrationFixtureProof(t, publicKey, signed)
++	require.Equal(t, preview.SourceInstanceID, proof.SourceInstanceID)
++	require.Equal(t, targetInstanceID, proof.TargetInstanceID)
++	require.Equal(t, request.RequestID, proof.RequestID)
++	require.Equal(t, preview.PackageID, proof.PackageID)
++	require.Equal(t, request.RecipientSHA256, proof.RecipientSHA256)
++	require.Equal(t, digest, proof.CiphertextSHA256)
++	require.Len(t, proof.Channels, 2)
++	require.NotNil(t, proof.Channels[0].TargetAccountID)
++	require.Equal(t, targetID, *proof.Channels[0].TargetAccountID)
++	require.Nil(t, proof.Channels[1].TargetAccountID)
++	const bindingDomain = "myapi-codex-migration-account-v1\x00"
++	for i, state := range []string{"taken_over", "not_taken_over"} {
++		channel := proof.Channels[i]
++		require.EqualValues(t, i+1, channel.ChannelID)
++		require.Equal(t, state, channel.State)
++		expected := sha256.Sum256([]byte(fmt.Sprintf("%s%s\x00%d\x00fixture-codex-%d", bindingDomain, preview.PackageID, i+1, i+1)))
++		require.Equal(t, fmt.Sprintf("%x", expected), channel.AccountBindingSHA256)
++		stamp, err := time.Parse(time.RFC3339, channel.CommittedAt)
++		require.NoError(t, err)
++		require.Equal(t, stamp.UTC().Format(time.RFC3339), channel.CommittedAt)
++	}
++	require.Zero(t, relay.calls.Load())
++
++	status, body, err = upload("/codex-migration/commit", staleRequest.RequestID, staleDigest, staleCipher, 2)
++	require.NoError(t, err)
++	require.Equal(t, http.StatusOK, status, string(body))
++	var stale service.CodexMigrationReceipt
++	readData(body, &stale)
++	require.Equal(t, "conflict", stale.Channels[1].State)
++	status, _, err = do("GET", "/codex-migration/receipts/"+stale.PackageID+"/signed", "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, http.StatusConflict, status)
 +	countAccounts(1)
 +
 +	status, body, err = do("POST", "/codex-migration/requests", "", nil, "")
@@ -533,6 +631,14 @@ index 0000000..ec503d3
 +	var conflict service.CodexMigrationReceipt
 +	readData(body, &conflict)
 +	require.Equal(t, "conflict", conflict.Channels[0].State)
++	status, body, err = upload("/codex-migration/seal", secondRequest.RequestID, secondDigest, secondCipher, 1)
++	require.NoError(t, err)
++	require.Equal(t, http.StatusOK, status, string(body))
++	readData(body, &conflict)
++	require.Equal(t, "conflict", conflict.Channels[0].State)
++	status, _, err = do("GET", "/codex-migration/receipts/"+conflict.PackageID+"/signed", "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, http.StatusConflict, status)
 +	countAccounts(1)
 +
 +	status, _, err = do("POST", fmt.Sprintf("/accounts/%d/refresh", targetID), "", nil, "")
@@ -550,6 +656,47 @@ index 0000000..ec503d3
 +		require.NoError(t, os.WriteFile(output, data, 0o600))
 +	}
 +	t.Log("PostgreSQL: offline preview, tamper rejection, single-account takeover, sealed channel, repeated receipt, conflicting package, and OAuth rotation verified")
++}
++
++type migrationFixtureProof struct {
++	SourceInstanceID string `json:"source_instance_id"`
++	TargetInstanceID string `json:"target_instance_id"`
++	RequestID        string `json:"request_id"`
++	PackageID        string `json:"package_id"`
++	RecipientSHA256  string `json:"recipient_sha256"`
++	CiphertextSHA256 string `json:"ciphertext_sha256"`
++	Channels         []struct {
++		ChannelID            int64  `json:"channel_id"`
++		AccountBindingSHA256 string `json:"account_binding_sha256"`
++		State                string `json:"state"`
++		TargetAccountID      *int64 `json:"target_account_id"`
++		CommittedAt          string `json:"committed_at"`
++	} `json:"channels"`
++}
++
++func verifyMigrationFixtureProof(t *testing.T, publicKey ed25519.PublicKey, document []byte) migrationFixtureProof {
++	t.Helper()
++	var envelope struct {
++		Version   int    `json:"version"`
++		Payload   string `json:"payload"`
++		Signature string `json:"signature"`
++	}
++	require.NoError(t, json.Unmarshal(document, &envelope))
++	require.Equal(t, 1, envelope.Version)
++	payload, err := base64.RawURLEncoding.Strict().DecodeString(envelope.Payload)
++	require.NoError(t, err)
++	signature, err := base64.RawURLEncoding.Strict().DecodeString(envelope.Signature)
++	require.NoError(t, err)
++	require.Equal(t, envelope.Payload, base64.RawURLEncoding.EncodeToString(payload))
++	require.Equal(t, envelope.Signature, base64.RawURLEncoding.EncodeToString(signature))
++
++	input := append([]byte("myapi-codex-migration-receipt-v1\x00"), payload...)
++	require.True(t, ed25519.Verify(publicKey, input, signature))
++	input[len(input)-1] ^= 1
++	require.False(t, ed25519.Verify(publicKey, input, signature))
++	var proof migrationFixtureProof
++	require.NoError(t, json.Unmarshal(payload, &proof))
++	return proof
 +}
 +
 +func migrationFixturePackage(t *testing.T, req service.CodexMigrationRequest, useMyAPI bool) ([]byte, string) {
@@ -833,12 +980,168 @@ index 0000000..1d5f31e
 +	_, err = d.Token()
 +	return err
 +}
+diff --git a/backend/internal/service/codex_migration_receipt_signing.go b/backend/internal/service/codex_migration_receipt_signing.go
+new file mode 100644
+index 0000000..250a360
+--- /dev/null
++++ b/backend/internal/service/codex_migration_receipt_signing.go
+@@ -0,0 +1,150 @@
++package service
++
++import (
++	"context"
++	"crypto/ed25519"
++	"encoding/base64"
++	"encoding/json"
++	"errors"
++	"io"
++	"os"
++	"path/filepath"
++	"sort"
++	"strconv"
++	"time"
++)
++
++const codexMigrationReceiptDomain = "myapi-codex-migration-receipt-v1\x00"
++const codexMigrationSignerFile = "receipt-signer.json"
++
++type codexMigrationSignedReceipt struct {
++	Version   int    `json:"version"`
++	Payload   string `json:"payload"`
++	Signature string `json:"signature"`
++}
++
++type codexMigrationSignedPayload struct {
++	SourceInstanceID string                      `json:"source_instance_id"`
++	TargetInstanceID string                      `json:"target_instance_id"`
++	RequestID        string                      `json:"request_id"`
++	PackageID        string                      `json:"package_id"`
++	RecipientSHA256  string                      `json:"recipient_sha256"`
++	CiphertextSHA256 string                      `json:"ciphertext_sha256"`
++	Channels         []codexMigrationSignedRow  `json:"channels"`
++}
++
++type codexMigrationSignedRow struct {
++	ChannelID            int64  `json:"channel_id"`
++	AccountBindingSHA256 string `json:"account_binding_sha256"`
++	State                string `json:"state"`
++	TargetAccountID      *int64 `json:"target_account_id,omitempty"`
++	CommittedAt          string `json:"committed_at"`
++}
++
++func codexMigrationAccountBinding(packageID string, channelID int64, accountID string) string {
++	return codexMigrationDigest([]byte("myapi-codex-migration-account-v1\x00" +
++		packageID + "\x00" + strconv.FormatInt(channelID, 10) + "\x00" + accountID))
++}
++
++func (s *CodexMigrationStore) SignedReceipt(ctx context.Context, directory, packageID string) ([]byte, error) {
++	instanceID, key, err := readCodexMigrationSigner(directory)
++	if err != nil {
++		return nil, err
++	}
++	defer clear(key)
++
++	receipt, err := s.Receipt(ctx, packageID)
++	if err != nil {
++		return nil, err
++	}
++	payload := codexMigrationSignedPayload{
++		SourceInstanceID: receipt.SourceInstanceID, TargetInstanceID: instanceID,
++		RequestID: receipt.RequestID, PackageID: receipt.PackageID,
++		RecipientSHA256: receipt.RecipientSHA256, CiphertextSHA256: receipt.CiphertextSHA256,
++		Channels: make([]codexMigrationSignedRow, 0, len(receipt.Channels)),
++	}
++	for _, row := range receipt.Channels {
++		// Old rows have no account binding. A missing row never proves that
++		// the account was sealed or that a refresh did not start.
++		if row.State == "unknown" || row.accountBindingSHA256 == "" {
++			continue
++		}
++		if row.ChannelID <= 0 || !codexMigrationLowerHex.MatchString(row.accountBindingSHA256) ||
++			row.CommittedAt == nil || row.CommittedAt.IsZero() {
++			return nil, ErrCodexMigrationConflict
++		}
++		switch row.State {
++		case "taken_over":
++			if row.TargetAccount == nil || *row.TargetAccount <= 0 {
++				return nil, ErrCodexMigrationConflict
++			}
++		case "not_taken_over":
++			if row.TargetAccount != nil {
++				return nil, ErrCodexMigrationConflict
++			}
++		default:
++			return nil, ErrCodexMigrationConflict
++		}
++		payload.Channels = append(payload.Channels, codexMigrationSignedRow{
++			ChannelID: row.ChannelID, AccountBindingSHA256: row.accountBindingSHA256,
++			State: row.State, TargetAccountID: row.TargetAccount,
++			CommittedAt: row.CommittedAt.UTC().Format(time.RFC3339),
++		})
++	}
++	if len(payload.Channels) == 0 {
++		return nil, ErrCodexMigrationConflict
++	}
++	sort.Slice(payload.Channels, func(i, j int) bool {
++		return payload.Channels[i].ChannelID < payload.Channels[j].ChannelID
++	})
++	data, err := json.Marshal(payload)
++	if err != nil {
++		return nil, err
++	}
++	signature := ed25519.Sign(key, append([]byte(codexMigrationReceiptDomain), data...))
++	return json.Marshal(codexMigrationSignedReceipt{
++		Version: 1, Payload: base64.RawURLEncoding.EncodeToString(data),
++		Signature: base64.RawURLEncoding.EncodeToString(signature),
++	})
++}
++
++func readCodexMigrationSigner(directory string) (string, ed25519.PrivateKey, error) {
++	if err := codexMigrationPrivateDirectory(directory); err != nil {
++		return "", nil, err
++	}
++	path := filepath.Join(directory, codexMigrationSignerFile)
++	expected, err := os.Lstat(path)
++	if errors.Is(err, os.ErrNotExist) {
++		return "", nil, ErrCodexMigrationMissing
++	}
++	const maxSignerBytes = 512
++	if err != nil || !expected.Mode().IsRegular() || expected.Mode().Perm()&0o077 != 0 || expected.Size() > maxSignerBytes {
++		return "", nil, ErrCodexMigrationInvalid
++	}
++	file, err := os.Open(path)
++	if err != nil {
++		return "", nil, err
++	}
++	defer file.Close()
++	actual, err := file.Stat()
++	if err != nil || !os.SameFile(expected, actual) || actual.Mode().Perm()&0o077 != 0 {
++		return "", nil, ErrCodexMigrationInvalid
++	}
++
++	raw, err := io.ReadAll(io.LimitReader(file, maxSignerBytes+1))
++	defer clear(raw)
++	var config struct {
++		TargetInstanceID string `json:"target_instance_id"`
++		PrivateSeed      string `json:"private_seed"`
++	}
++	if err != nil || len(raw) > maxSignerBytes || json.Unmarshal(raw, &config) != nil ||
++		!codexMigrationSourceName.MatchString(config.TargetInstanceID) {
++		return "", nil, ErrCodexMigrationInvalid
++	}
++	seed, err := base64.RawURLEncoding.Strict().DecodeString(config.PrivateSeed)
++	defer clear(seed)
++	if err != nil || len(seed) != ed25519.SeedSize || base64.RawURLEncoding.EncodeToString(seed) != config.PrivateSeed {
++		return "", nil, ErrCodexMigrationInvalid
++	}
++	return config.TargetInstanceID, ed25519.NewKeyFromSeed(seed), nil
++}
 diff --git a/backend/internal/service/codex_migration_store.go b/backend/internal/service/codex_migration_store.go
 new file mode 100644
-index 0000000..e40400e
+index 0000000..f8136f6
 --- /dev/null
 +++ b/backend/internal/service/codex_migration_store.go
-@@ -0,0 +1,415 @@
+@@ -0,0 +1,434 @@
 +package service
 +
 +import (
@@ -874,6 +1177,7 @@ index 0000000..e40400e
 +	State         string            `json:"state"`
 +	TargetAccount *int64            `json:"target_account_id,omitempty"`
 +	CommittedAt   *time.Time        `json:"committed_at,omitempty"`
++	accountBindingSHA256 string
 +}
 +
 +type CodexMigrationReceipt struct {
@@ -1116,28 +1420,43 @@ index 0000000..e40400e
 +	if !errors.Is(err, ErrCodexMigrationMissing) {
 +		return err
 +	}
++	identity := codexMigrationDigest([]byte(entry.Credentials.ChatGPTAccountID))
++	// Seals and takeovers for the same source channel or account share
++	// these locks, including when they refer to different packages.
++	if _, err := client.ExecContext(txCtx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
++		"codex/migration/source/"+pack.SourceInstanceID+"/"+strconv.FormatInt(entry.ChannelID, 10)); err != nil {
++		return err
++	}
++	if _, err := client.ExecContext(txCtx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
++		"codex/migration/identity/"+identity); err != nil {
++		return err
++	}
++	conflict, err := codexMigrationExisting(txCtx, client, pack.SourceInstanceID, entry)
++	if err != nil {
++		return err
++	}
++	if conflict {
++		return ErrCodexMigrationConflict
++	}
++
 +	var targetID *int64
 +	state = "not_taken_over"
-+	identity := codexMigrationDigest([]byte(entry.Credentials.ChatGPTAccountID))
 +	if !seal {
 +		if !pack.ExpiresAt.After(time.Now()) || !entry.Credentials.ExpiresAt.After(time.Now()) {
 +			return ErrCodexMigrationInvalid
 +		}
-+		// All migration requests serialize their checks for a given source
-+		// channel and upstream identity in this database.
-+		if _, err := client.ExecContext(txCtx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
-+			"codex/migration/source/"+pack.SourceInstanceID+"/"+strconv.FormatInt(entry.ChannelID, 10)); err != nil {
++		// A seal fences off earlier recipient requests for this source
++		// channel or identity, including requests bound to another package.
++		var stale bool
++		if err := scanCodexMigrationRow(txCtx, client, `SELECT EXISTS (
++			SELECT 1 FROM codex_migration_receipts
++			WHERE state='not_taken_over' AND (identity_sha256=$2 OR (source_instance_id=$3 AND channel_id=$4))
++			AND receipt_epoch > COALESCE(r.receipt_epoch,0))
++			FROM codex_migration_requests r WHERE r.request_id=$1`,
++			[]any{pack.RequestID, identity, pack.SourceInstanceID, entry.ChannelID}, &stale); err != nil {
 +			return err
 +		}
-+		if _, err := client.ExecContext(txCtx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
-+			"codex/migration/identity/"+identity); err != nil {
-+			return err
-+		}
-+		conflict, err := codexMigrationExisting(txCtx, client, pack.SourceInstanceID, entry)
-+		if err != nil {
-+			return err
-+		}
-+		if conflict {
++		if stale {
 +			return ErrCodexMigrationConflict
 +		}
 +		credential := entry.Credentials
@@ -1159,8 +1478,9 @@ index 0000000..e40400e
 +		state, targetID = "taken_over", &account.ID
 +	}
 +	if _, err := client.ExecContext(txCtx, `INSERT INTO codex_migration_receipts
-+		(package_id,channel_id,source_instance_id,identity_sha256,target_account_id,state)
-+		VALUES ($1,$2,$3,$4,$5,$6)`, pack.PackageID, entry.ChannelID, pack.SourceInstanceID, identity, targetID, state); err != nil {
++		(package_id,channel_id,source_instance_id,identity_sha256,target_account_id,state,account_binding_sha256,committed_at)
++		VALUES ($1,$2,$3,$4,$5,$6,$7,clock_timestamp())`, pack.PackageID, entry.ChannelID, pack.SourceInstanceID, identity, targetID, state,
++		codexMigrationAccountBinding(pack.PackageID, entry.ChannelID, entry.Credentials.ChatGPTAccountID)); err != nil {
 +		return err
 +	}
 +	return tx.Commit()
@@ -1199,7 +1519,7 @@ index 0000000..e40400e
 +	for i := range receipt.Channels {
 +		byID[receipt.Channels[i].ChannelID] = &receipt.Channels[i]
 +	}
-+	rows, err := s.client.QueryContext(ctx, `SELECT channel_id,state,target_account_id,committed_at
++	rows, err := s.client.QueryContext(ctx, `SELECT channel_id,state,target_account_id,committed_at,COALESCE(account_binding_sha256,'')
 +		FROM codex_migration_receipts WHERE package_id=$1`, packageID)
 +	if err != nil {
 +		return receipt, err
@@ -1210,7 +1530,8 @@ index 0000000..e40400e
 +		var state string
 +		var target sql.NullInt64
 +		var at time.Time
-+		if err := rows.Scan(&id, &state, &target, &at); err != nil {
++		var binding string
++		if err := rows.Scan(&id, &state, &target, &at, &binding); err != nil {
 +			return receipt, err
 +		}
 +		row := byID[id]
@@ -1218,6 +1539,7 @@ index 0000000..e40400e
 +			return receipt, ErrCodexMigrationConflict
 +		}
 +		row.State, row.CommittedAt = state, &at
++		row.accountBindingSHA256 = binding
 +		if target.Valid {
 +			row.TargetAccount = &target.Int64
 +		}
@@ -1293,6 +1615,29 @@ index 0000000..1af6498
 +CREATE UNIQUE INDEX IF NOT EXISTS codex_migration_taken_identity
 +    ON codex_migration_receipts(identity_sha256)
 +    WHERE state = 'taken_over';
+diff --git a/backend/migrations/254_codex_migration_signed_receipts.sql b/backend/migrations/254_codex_migration_signed_receipts.sql
+new file mode 100644
+index 0000000..d510da8
+--- /dev/null
++++ b/backend/migrations/254_codex_migration_signed_receipts.sql
+@@ -0,0 +1,17 @@
++-- Order receiver issuance and terminal writes independently of wall-clock adjustments.
++CREATE SEQUENCE IF NOT EXISTS codex_migration_receipt_epoch;
++
++ALTER TABLE codex_migration_requests ADD COLUMN IF NOT EXISTS receipt_epoch bigint;
++ALTER TABLE codex_migration_requests ALTER COLUMN receipt_epoch SET DEFAULT nextval('codex_migration_receipt_epoch');
++
++ALTER TABLE codex_migration_receipts ADD COLUMN IF NOT EXISTS receipt_epoch bigint;
++ALTER TABLE codex_migration_receipts ALTER COLUMN receipt_epoch SET DEFAULT nextval('codex_migration_receipt_epoch');
++ALTER TABLE codex_migration_receipts ADD COLUMN IF NOT EXISTS account_binding_sha256 text;
++
++CREATE INDEX IF NOT EXISTS codex_migration_sealed_identity_epoch
++    ON codex_migration_receipts(identity_sha256, receipt_epoch)
++    WHERE state = 'not_taken_over' AND receipt_epoch IS NOT NULL;
++
++CREATE INDEX IF NOT EXISTS codex_migration_sealed_source_epoch
++    ON codex_migration_receipts(source_instance_id, channel_id, receipt_epoch)
++    WHERE state = 'not_taken_over' AND receipt_epoch IS NOT NULL;
 diff --git a/frontend/src/api/admin/codexMigration.ts b/frontend/src/api/admin/codexMigration.ts
 new file mode 100644
 index 0000000..be8d9a8
