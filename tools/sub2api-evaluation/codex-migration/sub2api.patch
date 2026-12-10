@@ -194,10 +194,10 @@ index 058d52f..8ce6af9 100644
  
 diff --git a/backend/internal/server/routes/codex_migration_test.go b/backend/internal/server/routes/codex_migration_test.go
 new file mode 100644
-index 0000000..4ad3dd9
+index 0000000..ec503d3
 --- /dev/null
 +++ b/backend/internal/server/routes/codex_migration_test.go
-@@ -0,0 +1,420 @@
+@@ -0,0 +1,421 @@
 +//go:build unit
 +
 +package routes
@@ -229,6 +229,7 @@ index 0000000..4ad3dd9
 +	entsql "entgo.io/ent/dialect/sql"
 +	"filippo.io/age"
 +	dbent "github.com/Wei-Shaw/sub2api/ent"
++	_ "github.com/Wei-Shaw/sub2api/ent/runtime"
 +	"github.com/Wei-Shaw/sub2api/internal/config"
 +	"github.com/Wei-Shaw/sub2api/internal/handler"
 +	adminhandler "github.com/Wei-Shaw/sub2api/internal/handler/admin"
