@@ -43,3 +43,19 @@ Successful batch: `7ea0e388-a5d6-4c12-a2ac-93a070c15e91`.
 | Shutdown | All four rehearsal containers and both temporary forwarders stopped. Ports 13081 and 18081 were released. The four existing containers stayed healthy, and both existing application health endpoints returned HTTP 200. |
 
 Server evidence is under `/opt/codex-migration-rehearsal/evidence/`. `accepted.json`, `target-replay.json`, `fake-oauth-refresh.json`, `failed-first-batch.json`, and `shutdown.log` record the corresponding checks. Rehearsal data and evidence remain on the server. No original service, tunnel, real channel, volume, or credential was changed or reused. No real model request was sent. This execution verified the HTTP and service paths; a browser session was outside its scope.
+
+## Production deployment preparation
+
+The existing server ran MyAPI Full `8b7db61d2aa7016eacad018597587abc52230adf` and stock sub2api `0.2.28`. Their production migration endpoints returned HTTP 404. The MyAPI candidate in the image table is 13 commits ahead of the existing source, with no divergence. The sub2api candidate uses the same upstream source and the accepted migration patch.
+
+Baseline backup and restore checks were performed without switching the existing apps. The source used a WAL-consistent online SQLite backup and verified the restored copy with `integrity_check` and `foreign_key_check`. The target restored PostgreSQL and Redis in separate network-disabled instances, and the protected baseline also retained the instance configuration. The preparation backup uses the existing restricted backup location on the same disk. The maintenance window still requires a fresh recovery point.
+
+The production candidate signing identity was generated on the target host and checked offline. The source configuration only needs the target instance ID and the Ed25519 public key. The signer is not mounted, and the existing instances have not been switched.
+
+The MyAPI Root operator needs to enroll TOTP or a Passkey and complete the separate confirmation for pausing/exporting and for applying a signed receipt. In sub2api, the temporary feature is restricted to one administrator, and an imported OAuth account starts without a default group and with scheduling disabled. A real pilot still requires approval of the deployment window, the exact source channel and any normal target OAuth refresh.
+
+Before any real export is issued, verify healthy services, the administrator-only endpoints and compatible database state. After a package might have reached the target, keep the source pause in place until a trusted signed receipt proves that the specific channel was durably sealed without takeover. A confirmed takeover keeps the source held. An unresolved result stays paused for investigation.
+
+The two candidate images and both existing rollback images are retained locally, and the candidate archive checksums and full image IDs match the build evidence. The server's switch and rollback scripts passed their default dry runs against the actual Docker and Compose configuration and loopback endpoints. The rollback script refuses to run once a migration batch or pause exists. The private maintenance runbook records the remaining live checks, including candidate startup and access to both administration dialogs.
+
+The verified baseline is 156 MiB. The server had about 2.03 GiB free after preparation. The existing scheduled backup service reported failure; the verified baseline was created separately. The final server recheck showed the same four healthy production containers and start times, both application health endpoints at HTTP 200, and matching checksums for the five original configuration files.
