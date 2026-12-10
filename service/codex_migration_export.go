@@ -111,7 +111,11 @@ func BeginCodexMigrationExport(ctx context.Context, ownerID int, sourceID string
 		expires = receiver.ExpiresAt()
 	}
 	members := make([]model.CodexMigrationMember, 0, len(entries))
+	runtime := codexMigrationRuntime.Load()
 	for _, entry := range entries {
+		if runtime == nil || !runtime.enabled || !runtime.watched[entry.subject] {
+			return CodexMigrationProgress{}, ErrCodexMigrationPreviewChanged
+		}
 		credentialExpiry, err := time.Parse(time.RFC3339, entry.snapshot.Credentials.ExpiresAt)
 		if err != nil {
 			return CodexMigrationProgress{}, ErrCodexMigrationNoEligibleChannel

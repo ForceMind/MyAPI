@@ -180,6 +180,7 @@ export interface ChannelOpsResponse {
   message?: string
   data?: {
     retry_times: number
+    codex_migration_enabled?: boolean
   }
 }
 

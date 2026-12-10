@@ -23,10 +23,10 @@ type codexMigrationHTTPRequest struct {
 	PlanSHA      string          `json:"plan_sha256,omitempty"`
 }
 
-func registerCodexMigrationRoutes(api *gin.RouterGroup, sourceID string, available func() bool) {
+func registerCodexMigrationRoutes(api *gin.RouterGroup) {
 	routes := api.Group("/channel/codex-migration")
 	routes.Use(middleware.DisableCache(), middleware.RootAuth(), middleware.TokenMaintenanceSessionAuth(), func(c *gin.Context) {
-		if !available() {
+		if !service.CodexMigrationRuntimeAvailable() {
 			c.AbortWithStatus(http.StatusNotFound)
 			return
 		}
@@ -45,7 +45,7 @@ func registerCodexMigrationRoutes(api *gin.RouterGroup, sourceID string, availab
 		if !ok || !middleware.RequireSecurityProof(c, service.CodexMigrationApprovalScope(input.PlanSHA), []string{"2fa", "passkey"}) {
 			return
 		}
-		result, err := service.BeginCodexMigrationExport(c.Request.Context(), c.GetInt("id"), sourceID, []byte(input.ReceiverFile),
+		result, err := service.BeginCodexMigrationExport(c.Request.Context(), c.GetInt("id"), service.CodexMigrationSourceID(), []byte(input.ReceiverFile),
 			input.Fingerprint, input.PlanSHA, input.ChannelIDs, time.Now())
 		writeCodexMigrationResponse(c, result, err)
 	})

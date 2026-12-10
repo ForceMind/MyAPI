@@ -187,6 +187,17 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 			if err != nil {
 				return nil, err
 			}
+			if !state.Blocked {
+				paused, err := codexMigrationSubjectPaused(ctx, subjectRef)
+				if err != nil {
+					return nil, err
+				}
+				if paused {
+					state = model.CodexQuotaRouteState{
+						Blocked: true, ReasonCode: "codex_migration_paused", Source: "codex_migration",
+					}
+				}
+			}
 			if thresholdActive && !state.Blocked {
 				checked, err := model.ReadCodexAccountThresholdState(ctx, readDB, subjectRef, legacyRef, routingNow, threshold)
 				if err != nil {

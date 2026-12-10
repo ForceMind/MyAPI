@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,7 +19,12 @@ import (
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/constant"
 	"github.com/ForceMind/MyAPI/model"
+	codexrelay "github.com/ForceMind/MyAPI/relay/channel/codex"
+	relaycommon "github.com/ForceMind/MyAPI/relay/common"
+	relayconst "github.com/ForceMind/MyAPI/relay/constant"
 	"github.com/ForceMind/MyAPI/service"
+	"github.com/ForceMind/MyAPI/types"
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,17 +32,15 @@ import (
 
 func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	fixture := newManagementHTTPFixture(t)
-	flags := false
 	const sourceID = "myapi-codex-migration-ci"
 	const path = "/api/channel/codex-migration"
 	const origin = "http://myapi.local"
-	registerCodexMigrationRoutes(fixture.engine.Group("/api"), sourceID, func() bool { return flags })
 
 	db := model.DB
 	require.NoError(t, db.AutoMigrate(
 		&model.CodexMigrationBatch{}, &model.CodexMigrationAccount{}, &model.CodexMigrationOperation{},
 		&model.ChannelQuotaIdentityKeyRegistry{}, &model.ChannelQuotaIdentityKeyVersion{}, &model.ChannelQuotaIdentityAlias{},
-		&model.ChannelQuotaSamplingTarget{}, &model.ChannelQuotaSnapshot{},
+		&model.ChannelQuotaSamplingTarget{}, &model.ChannelQuotaSnapshot{}, &model.SystemTaskLock{},
 	))
 	secret := base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("c", 32)))
 	t.Setenv(common.ChannelQuotaIdentityKeysEnv, "active:migration-http-test:"+secret)
@@ -45,8 +49,8 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	ctx := t.Context()
 	require.NoError(t, model.EnsureChannelQuotaIdentityKeyring(ctx, db, keyring))
 	now := time.Now().UTC().Truncate(time.Second)
-	var subjects []string
-	for _, id := range []int{1, 2} {
+	keys := map[int]string{}
+	for _, id := range []int{1, 2, 3} {
 		suffix := strconv.Itoa(id)
 		accountID := "fixture-codex-" + suffix
 		claims, err := common.Marshal(map[string]any{
@@ -60,6 +64,10 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 			Expired: now.Add(time.Hour).Format(time.RFC3339),
 		})
 		require.NoError(t, err)
+		keys[id] = string(raw)
+		if id == 3 {
+			require.NoError(t, db.Create(&model.Channel{Id: id, Name: "Unselected synthetic channel", Status: common.ChannelStatusEnabled}).Error)
+		}
 		require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", id).Updates(map[string]any{
 			"type": constant.ChannelTypeCodex, "key": string(raw), "models": "codex", "model_mapping": `{"codex":"codex"}`,
 		}).Error)
@@ -68,9 +76,6 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 		require.NoError(t, err)
 		account, err := model.ResolveChannelQuotaIdentity(ctx, db, keyring, provider, common.ChannelQuotaIdentityKindProviderAccount, []byte(accountID))
 		require.NoError(t, err)
-		subject, err := model.CodexMigrationSubjectDigest(account.SubjectRef)
-		require.NoError(t, err)
-		subjects = append(subjects, subject)
 		require.NoError(t, db.Create(&model.ChannelQuotaSamplingTarget{
 			ChannelID: id, SubjectRef: identity.SubjectRef, IdentityQuality: identity.Quality, ConfirmedSubjectRef: account.SubjectRef,
 			Active: true, LastResult: "sampled", CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
@@ -87,7 +92,14 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	body, err := common.Marshal(input)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusNotFound, fixture.request(http.MethodPost, path+"/preview", fixture.session, string(body), origin, "").Code)
-	flags = true
+	t.Setenv("MYAPI_CODEX_MIGRATION_ENABLED", "true")
+	t.Setenv("MYAPI_CODEX_MIGRATION_SOURCE_INSTANCE_ID", sourceID)
+	restore, err := service.InitializeCodexMigration(ctx, true)
+	require.NoError(t, err)
+	t.Cleanup(restore)
+	capabilities := fixture.request(http.MethodGet, "/api/channel/ops", fixture.session, "", "", "")
+	require.Equal(t, http.StatusOK, capabilities.Code)
+	require.Contains(t, capabilities.Body.String(), `"codex_migration_enabled":true`)
 	require.Equal(t, http.StatusUnauthorized, fixture.request(http.MethodPost, path+"/preview", fixture.pat, string(body), origin, "").Code)
 	require.Equal(t, http.StatusForbidden, fixture.request(http.MethodPost, path+"/preview", fixture.adminSession, string(body), origin, "").Code)
 	require.Equal(t, http.StatusForbidden, fixture.request(http.MethodPost, path+"/preview", fixture.session, string(body), "http://wrong.example", "").Code)
@@ -122,8 +134,14 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	require.NoError(t, err)
 	wrongProof, _, err := service.IssueSecurityProof(rootIdentity, "passkey", []string{service.CodexMigrationApprovalScope(strings.Repeat("0", 64))})
 	require.NoError(t, err)
-	inFlight, err := model.StartCodexMigrationOperation(ctx, db, subjects[0], model.CodexMigrationRelay)
-	require.NoError(t, err)
+	relayCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	relayCtx.Request = httptest.NewRequest(http.MethodPost, origin+"/v1/chat/completions", nil)
+	relayInfo := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{
+		ChannelId: 1, ChannelType: constant.ChannelTypeCodex, ApiKey: keys[1], ChannelBaseUrl: "https://upstream.invalid",
+	}}
+	relayInfo.RelayMode = relayconst.RelayModeResponses
+	relayInfo.PriceData.FreeModel = true
+	require.NoError(t, service.BindCodexMigrationRelay(relayCtx, relayInfo))
 	begin := func(securityProof string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodPost, origin+path+"/exports", bytes.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
@@ -145,8 +163,44 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	batch := start()
 	require.Equal(t, "draining", batch.State)
 	require.Equal(t, batch.PackageID, start().PackageID)
-	_, err = model.StartCodexMigrationOperation(ctx, db, subjects[1], model.CodexMigrationRefresh)
+	for _, channelID := range []int{1, 3} {
+		channel, err := model.GetChannelById(channelID, true)
+		require.NoError(t, err)
+		diagnostic, err := service.InspectCodexQuotaRouting(ctx, channel)
+		require.NoError(t, err)
+		require.Len(t, diagnostic.Keys, 1)
+		if channelID == 1 {
+			assert.False(t, diagnostic.RouteEligible)
+			assert.Equal(t, "codex_migration_paused", diagnostic.Keys[0].ReasonCode)
+		} else {
+			assert.True(t, diagnostic.RouteEligible)
+		}
+	}
+	require.ErrorIs(t, service.BindCodexMigrationRelay(relayCtx, relayInfo), model.ErrCodexMigrationPaused)
+	client, err := service.GetHttpClientWithProxy("")
+	require.NoError(t, err)
+	originalTransport := client.Transport
+	transport := &codexMigrationFixtureTransport{t: t}
+	client.Transport = transport
+	t.Cleanup(func() { client.Transport = originalTransport })
+	assertCodexMigrationAdapterDenied(t, relayCtx, relayInfo)
+	_, _, err = service.RefreshCodexChannelCredential(ctx, 2, service.CodexCredentialRefreshOptions{})
 	require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+	_, err = service.RefreshCodexChannelCredentialElement(ctx, 2, keys[2], "")
+	require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+
+	unselectedCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	unselectedCtx.Request = httptest.NewRequest(http.MethodPost, origin+"/v1/responses", nil)
+	unselected := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{
+		ChannelId: 3, ChannelType: constant.ChannelTypeCodex, ApiKey: keys[3], ChannelBaseUrl: "https://upstream.invalid",
+	}}
+	unselected.RelayMode = relayconst.RelayModeResponses
+	unselected.PriceData.FreeModel = true
+	unselectedResponse, err := (&codexrelay.Adaptor{}).DoRequest(unselectedCtx, unselected, strings.NewReader(`{"model":"codex","input":"synthetic"}`))
+	require.NoError(t, err)
+	require.Equal(t, 1, transport.sent)
+	require.NoError(t, unselectedResponse.(*http.Response).Body.Close())
+	service.FinishCodexMigrationRelays(unselectedCtx, unselected)
 	status := fixture.request(http.MethodGet, path+"/exports?request_id="+public.Data.RequestID, token, "", "", "")
 	require.Equal(t, http.StatusOK, status.Code)
 	assert.Contains(t, status.Body.String(), batch.PackageID)
@@ -154,7 +208,7 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	response := fixture.request(http.MethodPost, generatePath, token, "", origin, "")
 	require.Equal(t, http.StatusOK, response.Code)
 	assert.Contains(t, response.Body.String(), `"state":"draining"`)
-	require.NoError(t, model.FinishCodexMigrationOperation(ctx, db, subjects[0], inFlight, true))
+	service.FinishCodexMigrationRelays(relayCtx, relayInfo)
 	response = fixture.request(http.MethodPost, generatePath, token, "", origin, "")
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	var generation struct{ Data service.CodexMigrationProgress }
@@ -174,6 +228,37 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 	} else {
 		writeCodexMigrationHTTPFixture(t, file.Body.Bytes(), generation.Data.CiphertextSHA)
 	}
+	t.Setenv("MYAPI_CODEX_MIGRATION_ENABLED", "false")
+	restorePaused, err := service.InitializeCodexMigration(ctx, true)
+	require.NoError(t, err)
+	t.Cleanup(restorePaused)
+	assertCodexMigrationAdapterDenied(t, relayCtx, relayInfo)
+	relayInfo.ApiKey = keys[3]
+	assertCodexMigrationAdapterDenied(t, relayCtx, relayInfo)
+}
+
+func assertCodexMigrationAdapterDenied(t *testing.T, c *gin.Context, info *relaycommon.RelayInfo) {
+	t.Helper()
+	_, err := (&codexrelay.Adaptor{}).DoRequest(c, info, strings.NewReader(`{"model":"codex","input":"synthetic"}`))
+	var relayErr *types.NewAPIError
+	require.ErrorAs(t, err, &relayErr)
+	assert.Equal(t, http.StatusServiceUnavailable, relayErr.StatusCode)
+	assert.Equal(t, types.ErrorCode(service.CodexMigrationDispatchErrorCode), relayErr.GetErrorCode())
+	assert.True(t, types.IsSkipRetryError(relayErr))
+}
+
+type codexMigrationFixtureTransport struct {
+	t    *testing.T
+	sent int
+}
+
+func (guard *codexMigrationFixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.URL.Host == "upstream.invalid" && request.Header.Get("chatgpt-account-id") == "fixture-codex-3" {
+		guard.sent++
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"object":"response"}`))}, nil
+	}
+	guard.t.Error("a paused migration account reached the upstream HTTP transport")
+	return nil, errors.New("upstream access is disabled in the migration fixture")
 }
 
 // The receiver can be supplied by the real target route in a paired Actions job.

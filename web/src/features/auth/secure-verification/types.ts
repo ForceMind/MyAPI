@@ -23,6 +23,7 @@ export type SecurityProofScope =
   | 'token.credential_rotation'
   | 'channel.key.read'
   | 'channel.codex.local_import'
+  | `channel.codex.migration:${string}`
   | 'passkey.register'
   | 'passkey.delete'
   | `operations.upgrade.approve:${string}:${string}`

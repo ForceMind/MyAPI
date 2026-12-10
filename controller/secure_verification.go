@@ -79,7 +79,7 @@ func UniversalVerify(c *gin.Context) {
 }
 
 func isAllowedSecurityProofScope(scope string) bool {
-	if service.IsOperationsApprovalScope(scope) {
+	if service.IsOperationsApprovalScope(scope) || (service.CodexMigrationRuntimeAvailable() && service.IsCodexMigrationApprovalScope(scope)) {
 		return true
 	}
 	switch scope {

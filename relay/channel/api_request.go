@@ -535,6 +535,12 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if err := service.ValidateRelayFailoverDispatch(c, info); err != nil {
 		return nil, types.NewErrorWithStatusCode(errors.New(common2.TranslateMessage(c, i18n.MsgInvalidParams)), types.ErrorCode("relay_eligibility_changed"), http.StatusForbidden, types.ErrOptionWithSkipRetry())
 	}
+	if err := service.BindCodexMigrationRelay(c, info); err != nil {
+		return nil, types.NewErrorWithStatusCode(
+			errors.New(common2.TranslateMessage(c, i18n.MsgCodexMigrationUnavailable)),
+			types.ErrorCode(service.CodexMigrationDispatchErrorCode), http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry(),
+		)
+	}
 	if err := service.PrepareTokenBudgetDispatch(c, &relayClient, req, info); err != nil {
 		return nil, service.TokenBudgetRelayError(c, err)
 	}

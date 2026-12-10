@@ -412,6 +412,7 @@ const (
 )
 
 const MsgAccountThresholdUnavailable = "account_threshold.unavailable"
+const MsgCodexMigrationUnavailable = "codex_migration.unavailable"
 
 const (
 	MsgAccountThresholdCombination = "account_threshold.combination"

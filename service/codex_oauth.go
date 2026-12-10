@@ -326,6 +326,12 @@ func RefreshCodexChannelCredentialElement(ctx context.Context, channelID int, ex
 		if strings.TrimSpace(key.RefreshToken) == "" {
 			return errors.New("codex channel: refresh_token is required to refresh credential")
 		}
+		migration, err := startCodexMigrationWork(gateCtx, channelID, key, model.CodexMigrationRefresh)
+		if err != nil {
+			return err
+		}
+		persisted := false
+		defer func() { migration.finish(gateCtx, persisted) }()
 		refreshCtx, cancel := context.WithTimeout(gateCtx, 10*time.Second)
 		result, err := RefreshCodexOAuthTokenWithProxy(refreshCtx, key.RefreshToken, proxyURL)
 		cancel()
@@ -368,6 +374,7 @@ func RefreshCodexChannelCredentialElement(ctx context.Context, channelID int, ex
 		if !updated {
 			return &CodexCredentialPersistenceError{err: errors.New("codex credential changed during refresh")}
 		}
+		persisted = true
 		refreshed = key
 		return nil
 	})

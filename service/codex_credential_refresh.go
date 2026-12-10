@@ -137,6 +137,12 @@ func RefreshCodexChannelCredential(ctx context.Context, channelID int, opts Code
 			return ErrCodexCredentialSubjectUnknown
 		}
 
+		migration, err := startCodexMigrationWork(gateCtx, channelID, currentKey, model.CodexMigrationRefresh)
+		if err != nil {
+			return err
+		}
+		persisted := false
+		defer func() { migration.finish(gateCtx, persisted) }()
 		refreshCtx, refreshCancel := context.WithTimeout(gateCtx, 10*time.Second)
 		res, err := RefreshCodexOAuthTokenWithProxy(refreshCtx, currentKey.RefreshToken, current.GetSetting().Proxy)
 		refreshCancel()
@@ -188,6 +194,7 @@ func RefreshCodexChannelCredential(ctx context.Context, channelID int, opts Code
 			return &CodexCredentialPersistenceError{err: errors.New("codex channel credential changed during refresh")}
 		}
 
+		persisted = true
 		current.Key = string(encoded)
 		oauthKey = currentKey
 		channel = current

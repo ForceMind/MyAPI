@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -123,6 +124,9 @@ func runCodexCredentialAutoRefreshOnce() {
 			expectedKey := ch.Key
 			newKey, _, err := RefreshCodexChannelCredential(refreshCtx, ch.Id, CodexCredentialRefreshOptions{ExpectedKey: &expectedKey})
 			cancel()
+			if errors.Is(err, model.ErrCodexMigrationPaused) {
+				continue
+			}
 			if err != nil {
 				logger.LogWarn(ctx, fmt.Sprintf("codex credential auto-refresh: channel_id=%d name=%s refresh failed: %v", ch.Id, ch.Name, err))
 				continue

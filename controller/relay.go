@@ -96,6 +96,8 @@ func writeChatCompletionStreamError(c *gin.Context, clientCtx context.Context, d
 
 func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	common.MarkChatDispatchStage(c, common.ChatDispatchRelaySetup)
+	var trackedRelay *relaycommon.RelayInfo
+	defer func() { service.FinishCodexMigrationRelays(c, trackedRelay) }()
 	defer service.FinishUpstreamAcceptanceRelayOperation(c)
 
 	requestId := c.GetString(common.RequestIdKey)
@@ -193,6 +195,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		return
 	}
 
+	trackedRelay = relayInfo
 	common.MarkChatDispatchStage(c, common.ChatDispatchTokenMetadata)
 	needSensitiveCheck := setting.ShouldCheckPromptSensitive()
 	needCountToken := constant.CountToken

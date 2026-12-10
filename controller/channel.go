@@ -93,9 +93,11 @@ func buildChannelListQuery(group string, statusFilter int, typeFilter int) *gorm
 }
 
 func GetChannelOps(c *gin.Context) {
-	common.ApiSuccess(c, gin.H{
-		"retry_times": common.RetryTimes,
-	})
+	data := gin.H{"retry_times": common.RetryTimes}
+	if c.GetInt("role") == common.RoleRootUser && service.CodexMigrationRuntimeAvailable() {
+		data["codex_migration_enabled"] = true
+	}
+	common.ApiSuccess(c, data)
 }
 
 const (

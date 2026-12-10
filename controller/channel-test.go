@@ -434,8 +434,14 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 
 	requestBody := bytes.NewBuffer(jsonData)
 	c.Request.Body = io.NopCloser(bytes.NewBuffer(jsonData))
+	completedMigrationProbe := false
+	defer func() { service.FinishCodexMigrationChannelTest(c, completedMigrationProbe) }()
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {
+		var migrationErr *types.NewAPIError
+		if errors.As(err, &migrationErr) && migrationErr.GetErrorCode() == types.ErrorCode(service.CodexMigrationDispatchErrorCode) {
+			return testResult{context: c, localErr: err, newAPIError: migrationErr}
+		}
 		return testResult{
 			context:     c,
 			localErr:    err,
@@ -520,6 +526,7 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		Group:            info.UsingGroup,
 		Other:            other,
 	})
+	completedMigrationProbe = true
 	common.SysLog(fmt.Sprintf("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
 	return testResult{
 		context:     c,
@@ -1002,7 +1009,8 @@ func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, test
 	tik := time.Now()
 	result := testChannel(ctx, channel, testUserID, "", "", shouldUseStreamForAutomaticChannelTest(channel))
 	milliseconds := time.Since(tik).Milliseconds()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil ||
+		(result.newAPIError != nil && result.newAPIError.GetErrorCode() == types.ErrorCode(service.CodexMigrationDispatchErrorCode)) {
 		return summary
 	}
 

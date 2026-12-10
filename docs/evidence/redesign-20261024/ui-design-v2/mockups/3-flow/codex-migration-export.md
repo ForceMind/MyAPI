@@ -74,6 +74,8 @@
 第三批的合成入口用 Dashboard Root 会话、同源检查和绑定所选渠道及接收批次的 Passkey 或 2FA 证明，验证预检、暂停、查询、生成与下载。配对 Actions 从目标后台生成合成接收文件后，运行 `GOWORK=off go test ./router -run '^TestCodexMigrationHTTPConsumerFixture
  -count=1`，沿用上方四个环境变量。夹具以 MyAPI 批次 API 返回的 SHA-256 为单独的校验来源，确认与下载的原文件字节完全一致。模型映射与目标一致，要求至少一个有效映射。
 
-初次跨端 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/48491134400) 在生成密文前遇到合成 Root 会话 SID 重复。夹具改为从已存在的真实会话令牌解析身份来签发二次证明，保留原鉴权与回归断言。[第二次配对](https://github.com/ForceMind/MyAPI/actions/runs/48491793694) 已通过会话检查，发现正式资格查询返回的 Base64URL 账号引用不能直接作为门禁所需的 64 位十六进制键。现按已验证的项目账号引用计算专用摘要，供导出及后续选路和刷新共用，保留已有账号级事务门禁。复验时回读最新配对结果。
+初次跨端 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/48491134400) 在生成密文前遇到合成 Root 会话 SID 重复。夹具改为从已存在的真实会话令牌解析身份来签发二次证明，保留原鉴权与回归断言。[第二次配对](https://github.com/ForceMind/MyAPI/actions/runs/48491793694) 已通过会话检查，发现正式资格查询返回的 Base64URL 账号引用不能直接作为门禁所需的 64 位十六进制键。现按已验证的项目账号引用计算专用摘要，供导出及后续选路和刷新共用，保留已有账号级事务门禁。`2df8030d` 的 [完整 MyAPI CI](https://github.com/ForceMind/MyAPI/actions/runs/48492412340) 有 12 个运行作业通过、10 个按条件跳过。固定 MyAPI `2df8030d`、sub2api 基线 `aa5d53fe`、评估补丁 `1b9a2fba` 的 [跨端合成联调](https://github.com/ForceMind/MyAPI/actions/runs/48492530323) 两个作业通过。日志确认目标用实际 MyAPI Root 路由生成的加密包及独立摘要完成接管，并用假 OAuth 刷新同一个 PostgreSQL 账号。
 
-当前 Root 导出路由只由合成夹具装载。网页入口与常规业务选路、OAuth 刷新、已确认的结算信号还要完成接线和验证。需要恢复渠道时，必须采用后端能独立核验的目标回执；未经验证的文件或口头状态只保留暂停。
+第四批正式注册 Full 的 Root 路由和「上游连接」入口，沿用已确认线稿。入口默认关闭。隔离合成环境显式设置 `MYAPI_CODEX_MIGRATION_ENABLED` 和稳定的 `MYAPI_CODEX_MIGRATION_SOURCE_INSTANCE_ID`。普通 Codex 选路跳过暂停身份，最终出站及单凭据和多凭据刷新登记在途记录。账务或刷新持久化结果未知时保留记录并阻止导出。关闭导出开关后，启动仍读取并保护已持久化的暂停。现阶段只在 Actions 验证。任何真实启用前，都要核对每个接流量的实例从启动起已接入跟踪，且旧请求已结束。
+
+本批合成入口仍为 `TestCodexMigrationHTTPConsumerFixture`。它经正常路由注册装载源端，验证 Codex 适配器在出站前拦截、两个刷新入口、未选账号的假上游交互、关闭开关后仍保护暂停、独立摘要和原包重下。结算回归区分已持久结算和待核实状态。没有可由源端独立核验的目标终态证据时，保持暂停。目标签名回执与经证明的逐项恢复另做合成联调，真实移交需要单独批准。

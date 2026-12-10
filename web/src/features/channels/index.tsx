@@ -40,6 +40,7 @@ import { ChannelsDialogs } from './components/channels-dialogs'
 import { ChannelsPrimaryButtons } from './components/channels-primary-buttons'
 import { ChannelsProvider } from './components/channels-provider'
 import { ChannelsTable } from './components/channels-table'
+import { CodexMigrationExportEntry } from './components/dialogs/codex-migration-export-dialog'
 
 const route = getRouteApi('/_authenticated/channels/')
 const WORKSPACES = [
@@ -171,7 +172,12 @@ function ChannelWorkspace(props: { identity: string }) {
   return <>
     <SectionPageLayout fixedContent={false}>
       <SectionPageLayout.Title>{t('Connections')}</SectionPageLayout.Title>
-      <SectionPageLayout.Actions>{active === 'inventory' && <ChannelsPrimaryButtons />}</SectionPageLayout.Actions>
+      <SectionPageLayout.Actions>
+        {active === 'inventory' && <>
+          {isRoot && user && channelOps.data?.data?.codex_migration_enabled && <CodexMigrationExportEntry actorID={user.id} />}
+          <ChannelsPrimaryButtons />
+        </>}
+      </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <div className='min-w-0 space-y-4'>
           <nav aria-label={t('Channel workspace')} className='flex min-w-0 gap-1 overflow-x-auto border-b'>

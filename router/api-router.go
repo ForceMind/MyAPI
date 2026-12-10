@@ -310,6 +310,7 @@ func setAPIRouter(router *gin.Engine, admission *service.MaintenanceAdmission) {
 			ratioSyncRoute.POST("/fetch", controller.FetchUpstreamRatios)
 		}
 		registerChannelRoutes(apiRouter)
+		registerCodexMigrationRoutes(apiRouter)
 		registerAssignedAccessPolicyRoutes(apiRouter)
 		registerAuthzRoutes(apiRouter)
 		registerTokenCredentialRotationRoutes(apiRouter)

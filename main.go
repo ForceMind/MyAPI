@@ -416,6 +416,10 @@ func InitResources() error {
 		return err
 	}
 
+	if _, err := service.InitializeCodexMigration(context.Background(), middleware.CurrentEdition() == middleware.EditionFull); err != nil {
+		return fmt.Errorf("initialize Codex migration: %w", err)
+	}
+
 	model.CheckSetup()
 
 	// Initialize options, should after model.InitDB()

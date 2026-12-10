@@ -30,7 +30,7 @@ type codexMigrationChannel struct {
 func lookupCodexMigrationChannels(ctx context.Context, channelIDs []int, now time.Time) ([]codexMigrationChannel, error) {
 	// This temporary pilot authorizes only these three sources. Re-enabling or
 	// adding a channel does not extend the scope.
-	allowed := []int{1, 2, 3}
+	allowed := codexMigrationPilotChannels
 	if len(channelIDs) == 0 || len(channelIDs) > len(allowed) {
 		return nil, ErrCodexMigrationScope
 	}
