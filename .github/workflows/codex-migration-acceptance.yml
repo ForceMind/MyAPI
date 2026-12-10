@@ -55,7 +55,7 @@ jobs:
           CODEX_MIGRATION_TARGET_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports[5432] }} user=migration_ci password=synthetic-ci-password dbname=migration_ci sslmode=disable
         run: |
           set -euo pipefail
-          go test -mod=mod -tags unit -p 2 -count=1 -timeout=6m -v ./internal/handler/admin -run '^TestCodexMigrationManagementLifecycle$'
+          go test -mod=readonly -tags unit -p 2 -count=1 -timeout=6m -v ./internal/handler/admin -run '^TestCodexMigrationManagementLifecycle$'
 
   target-web:
     name: Compile the sub2api import page

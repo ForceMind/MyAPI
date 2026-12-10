@@ -174,10 +174,10 @@ index 0000000..b6beba2
 +}
 diff --git a/backend/internal/handler/admin/codex_migration_test.go b/backend/internal/handler/admin/codex_migration_test.go
 new file mode 100644
-index 0000000..8e756c6
+index 0000000..68f4f25
 --- /dev/null
 +++ b/backend/internal/handler/admin/codex_migration_test.go
-@@ -0,0 +1,367 @@
+@@ -0,0 +1,391 @@
 +//go:build unit
 +
 +package admin
@@ -430,6 +430,30 @@ index 0000000..8e756c6
 +	require.Empty(t, account.GroupIDs)
 +	require.Equal(t, "fixture-codex-1", account.GetCredential("chatgpt_account_id"))
 +	require.Zero(t, relay.calls.Load())
++
++	_, err = db.ExecContext(ctx, `CREATE FUNCTION migration_fixture_reject_channel_two() RETURNS trigger
++		LANGUAGE plpgsql AS $$ BEGIN
++			IF NEW.channel_id = 2 AND NEW.state = 'taken_over' THEN
++				RAISE EXCEPTION 'synthetic receipt failure';
++			END IF;
++			RETURN NEW;
++		END; $$`)
++	require.NoError(t, err)
++	_, err = db.ExecContext(ctx, `CREATE TRIGGER migration_fixture_reject_receipt
++		BEFORE INSERT ON codex_migration_receipts FOR EACH ROW
++		EXECUTE FUNCTION migration_fixture_reject_channel_two()`)
++	require.NoError(t, err)
++	status, body, err = upload("/commit", request.RequestID, digest, ciphertext, 2)
++	require.NoError(t, err)
++	require.Equal(t, 200, status, string(body))
++	var rolledBack service.CodexMigrationReceipt
++	readData(body, &rolledBack)
++	require.Equal(t, "unknown", rolledBack.Channels[1].State)
++	require.Nil(t, rolledBack.Channels[1].TargetAccount)
++	countAccounts(1)
++	_, err = db.ExecContext(ctx, `DROP TRIGGER migration_fixture_reject_receipt ON codex_migration_receipts`)
++	require.NoError(t, err)
++
 +	status, body, err = upload("/seal", request.RequestID, digest, ciphertext, 2)
 +	require.NoError(t, err)
 +	require.Equal(t, 200, status, string(body))
@@ -781,7 +805,7 @@ index 0000000..1d5f31e
 +}
 diff --git a/backend/internal/service/codex_migration_store.go b/backend/internal/service/codex_migration_store.go
 new file mode 100644
-index 0000000..0e975cc
+index 0000000..e40400e
 --- /dev/null
 +++ b/backend/internal/service/codex_migration_store.go
 @@ -0,0 +1,415 @@
@@ -843,7 +867,7 @@ index 0000000..0e975cc
 +	recipient := identity.Recipient().String()
 +	request = CodexMigrationRequest{
 +		Version: 1, RequestID: uuid.NewString(), Recipient: recipient,
-+		RecipientSHA256: codexMigrationDigest([]byte(recipient)), ExpiresAt: time.Now().UTC().Add(codexMigrationRequestTTL),
++		RecipientSHA256: codexMigrationDigest([]byte(recipient)), ExpiresAt: time.Now().UTC().Truncate(time.Second).Add(codexMigrationRequestTTL),
 +	}
 +	path := filepath.Join(directory, request.RequestID)
 +	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)

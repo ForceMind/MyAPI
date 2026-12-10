@@ -15,3 +15,5 @@ The MyAPI source will be pinned separately when its authenticated HTTP fixture i
 Completion requires both fixed source SHAs, the applied patch identity, a passing frontend and PostgreSQL check, a real MyAPI export test, and an actual sub2api import and fake OAuth refresh of the same target account.
 
 [Initial Actions run](https://github.com/ForceMind/MyAPI/actions/runs/48485733775): the target API passed with real PostgreSQL and fake OAuth. The UI job exposed incorrectly nested locale keys; this follow-up moves them into the existing account namespace and adds a lost-response interaction regression.
+
+[Target acceptance](https://github.com/ForceMind/MyAPI/actions/runs/48486186641): the target UI regression and production build passed, as did PostgreSQL, offline preview, tamper rejection, concurrent retries and fake OAuth. The next run also injects a failure immediately before saving the PostgreSQL receipt to check that the newly created account rolls back.
