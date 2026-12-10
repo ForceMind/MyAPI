@@ -209,10 +209,10 @@ index 058d52f..f39fd5f 100644
  
 diff --git a/backend/internal/server/routes/codex_migration_test.go b/backend/internal/server/routes/codex_migration_test.go
 new file mode 100644
-index 0000000..fc347d8
+index 0000000..14650c3
 --- /dev/null
 +++ b/backend/internal/server/routes/codex_migration_test.go
-@@ -0,0 +1,626 @@
+@@ -0,0 +1,641 @@
 +//go:build unit
 +
 +package routes
@@ -649,6 +649,21 @@ index 0000000..fc347d8
 +	require.NoError(t, err)
 +	require.Equal(t, http.StatusConflict, status)
 +	countAccounts(1)
++
++	// Rows from before signed receipts can be displayed but cannot release MyAPI.
++	_, err = db.ExecContext(ctx, `INSERT INTO codex_migration_receipts
++		(package_id, channel_id, source_instance_id, state, receipt_epoch)
++		VALUES ($1, 2, $2, 'not_taken_over', NULL)`, conflict.PackageID, conflict.SourceInstanceID)
++	require.NoError(t, err)
++	legacyPath := "/codex-migration/receipts/" + conflict.PackageID
++	status, body, err = do("GET", legacyPath, "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, http.StatusOK, status, string(body))
++	readData(body, &conflict)
++	require.Equal(t, "not_taken_over", conflict.Channels[1].State)
++	status, _, err = do("GET", legacyPath+"/signed", "", nil, "")
++	require.NoError(t, err)
++	require.Equal(t, http.StatusConflict, status)
 +
 +	status, _, err = do("POST", fmt.Sprintf("/accounts/%d/refresh", targetID), "", nil, "")
 +	require.NoError(t, err)
