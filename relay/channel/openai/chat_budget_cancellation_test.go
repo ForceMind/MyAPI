@@ -75,8 +75,16 @@ func TestStrictChatCancellationTerminalWriteBoundary(t *testing.T) {
 			info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenAI, UpstreamModelName: model.TokenBudgetOpenAIChatModel}, StrictTokenBudget: true, IsStream: true, DisablePing: true, ShouldIncludeUsage: true, RelayMode: relayconstant.RelayModeChatCompletions, RelayFormat: types.RelayFormatOpenAI}
 			body := "data: " + chatQualifiedResponse(chatQualifiedUsage, true) + "\n\ndata: [DONE]\n\n"
 			usage, apiErr := OaiStreamHandler(c, info, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))})
-			require.Nil(t, apiErr)
 			require.ErrorIs(t, ctx.Err(), context.Canceled)
+			if stage == "pre-cancelled" {
+				require.NotNil(t, apiErr)
+				require.True(t, types.IsSkipRetryError(apiErr))
+				require.Nil(t, usage)
+				assert.Empty(t, writer.Body.String())
+				assert.False(t, c.GetBool("relay_response_completed"))
+				return
+			}
+			require.Nil(t, apiErr)
 			require.NotNil(t, usage.BillingUsage)
 			// Match the service's captured-completion predicate, without using
 			// the final request context to conceal pre-terminal cancellation.

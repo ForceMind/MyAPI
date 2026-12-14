@@ -74,13 +74,14 @@ func TestStrictChatAdapterStreamRequiresTerminalUnambiguousUsage(t *testing.T) {
 	content := `data: {"id":"synthetic","object":"chat.completion.chunk","model":"gpt-6.1-sol","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":null}],"usage":null}` + "\n\n"
 	usage := "data: " + chatQualifiedResponse(chatQualifiedUsage, true) + "\n\n"
 	for _, tc := range []struct {
-		name, body string
-		valid      bool
-		cancel     bool
+		name, body  string
+		valid       bool
+		cancel      bool
+		interrupted bool
 	}{
 		{name: "terminal", body: content + usage + "data: [DONE]\n\n", valid: true},
-		{name: "bare EOF", body: content + usage},
-		{name: "malformed terminator", body: content + usage + "data: [DONE]garbage\n\n"},
+		{name: "bare EOF", interrupted: true, body: content + usage},
+		{name: "malformed terminator", interrupted: true, body: content + usage + "data: [DONE]garbage\n\n"},
 		{name: "repeated usage", body: content + usage + usage + "data: [DONE]\n\n"},
 		{name: "content after usage", body: usage + content + "data: [DONE]\n\n"},
 		{name: "malformed intermediate", body: "data: {bad}\n\n" + usage + "data: [DONE]\n\n"},
@@ -99,6 +100,13 @@ func TestStrictChatAdapterStreamRequiresTerminalUnambiguousUsage(t *testing.T) {
 			}
 			info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenAI, UpstreamModelName: model.TokenBudgetOpenAIChatModel}, StrictTokenBudget: true, IsStream: true, DisablePing: true, RelayMode: relayconstant.RelayModeChatCompletions, RelayFormat: types.RelayFormatOpenAI}
 			response, apiErr := OaiStreamHandler(c, info, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(tc.body))})
+			if tc.cancel || tc.interrupted {
+				require.NotNil(t, apiErr)
+				require.True(t, types.IsSkipRetryError(apiErr))
+				require.Nil(t, response)
+				assert.False(t, c.GetBool("relay_response_completed"))
+				return
+			}
 			require.Nil(t, apiErr)
 			require.NotNil(t, response.BillingUsage)
 			qualified := response.BillingUsage.ChatTextEvidence != nil && info.StreamStatus.EndReason == relaycommon.StreamEndReasonDone && !info.StreamStatus.HasErrors() && c.Request.Context().Err() == nil

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,8 +70,9 @@ func TestChatStreamTerminalCancellationSettlementBothWriters(t *testing.T) {
 		for _, policy := range []string{"ordinary", "tokens", "fee-only"} {
 			strict, feeOnly := policy != "ordinary", policy == "fee-only"
 			for _, endpoint := range []string{"playground", "public-api"} {
-				for _, terminal := range []string{"connected", "cancel-after-done", "done-write-failed", "upstream-eof", "missing-usage"} {
-					if !strict && terminal != "connected" && terminal != "cancel-after-done" {
+				for _, terminal := range []string{"connected", "cancel-after-done", "done-write-failed", "upstream-eof", "upstream-truncated", "missing-usage"} {
+					interrupted := terminal == "upstream-eof" || terminal == "upstream-truncated"
+					if !strict && !interrupted && terminal != "connected" && terminal != "cancel-after-done" {
 						continue
 					}
 					cancelDone, failDone := terminal == "cancel-after-done", terminal == "done-write-failed"
@@ -96,11 +98,20 @@ func TestChatStreamTerminalCancellationSettlementBothWriters(t *testing.T) {
 						channel := &model.Channel{Id: 51, Name: "Synthetic strict", Type: constant.ChannelTypeOpenAI, Key: "synthetic-only", Status: common.ChannelStatusEnabled, Group: "default", Models: playgroundRelayModel, BaseURL: common.GetPointer("https://api.openai.com"), OtherSettings: `{"allow_service_tier":true}`}
 						require.NoError(t, db.Create(channel).Error)
 						require.NoError(t, db.Create(&model.Ability{Group: "default", Model: playgroundRelayModel, ChannelId: channel.Id, Enabled: true, Weight: 1}).Error)
+						var calls atomic.Int32
+						common.RetryTimes = 2
 						client := playgroundStrictTextClient(t, func(w http.ResponseWriter, r *http.Request) {
+							calls.Add(1)
 							w.Header().Set("Content-Type", "text/event-stream")
 							body := terminalSettlementStream
 							if terminal == "upstream-eof" {
 								body = strings.TrimSuffix(body, "data: [DONE]\n\n")
+							}
+							if terminal == "upstream-truncated" {
+								// The connection ends before usage or the declared body length.
+								w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+								frames := strings.Split(body, "\n\n")
+								body = frames[0] + "\n\n" + frames[1] + "\n\n"
 							}
 							if terminal == "missing-usage" {
 								frames := strings.Split(body, "\n\n")
@@ -126,16 +137,27 @@ func TestChatStreamTerminalCancellationSettlementBothWriters(t *testing.T) {
 						}
 						router.ServeHTTP(out, req)
 						require.Equal(t, http.StatusOK, out.Code, out.Body.String())
-						require.True(t, out.attemptedDone)
-						require.Equal(t, !failDone, out.seenDone)
+						require.EqualValues(t, 1, calls.Load())
+						require.Equal(t, !interrupted, out.attemptedDone)
+						require.Equal(t, !interrupted && !failDone, out.seenDone)
+						if interrupted {
+							require.Equal(t, 1, strings.Count(out.Body.String(), `data: {"error":`))
+							require.NotContains(t, out.Body.String(), `"usage":`)
+						}
 						require.Equal(t, cancelDone || failDone, ctx.Err() != nil)
 						require.Contains(t, out.Body.String(), "Complete answer")
 						var entries []model.Log
 						require.NoError(t, db.Where("request_id = ?", "stream-terminal-cancel").Find(&entries).Error)
 						require.Len(t, entries, 1)
-						pending := strict && (failDone || terminal == "upstream-eof" || terminal == "missing-usage")
+						pending := interrupted || strict && (failDone || terminal == "missing-usage")
 						if pending {
 							require.Equal(t, "usage_pending_review", entries[0].Content)
+							if interrupted {
+								require.Contains(t, entries[0].Other, `"review_persisted":true`)
+								require.Contains(t, entries[0].Other, `"actual_quota":null`)
+								require.NoError(t, db.First(user, user.Id).Error)
+								require.Less(t, user.Quota, int64(1000000))
+							}
 						} else {
 							require.Equal(t, model.LogTypeConsume, entries[0].Type)
 							require.Equal(t, expectedQuota, entries[0].Quota)

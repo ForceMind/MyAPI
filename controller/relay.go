@@ -130,7 +130,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if newAPIError != nil {
 			sensitive := common.SensitiveRequestDiagnostics(c)
 			committedSSE := c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream")
-			chatCompletions := relayFormat == types.RelayFormatOpenAI && c.FullPath() == "/v1/chat/completions"
+			chatCompletions := relayFormat == types.RelayFormatOpenAI && (c.FullPath() == "/v1/chat/completions" || c.FullPath() == "/pg/chat/completions")
 			chatTerminalError := chatCompletions && committedSSE
 			displayError := newAPIError
 			if sensitive || chatTerminalError {

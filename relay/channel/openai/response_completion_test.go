@@ -36,14 +36,17 @@ func TestChatResponseCompletionMarkerRequiresFinishedDeliveredStream(t *testing.
 	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
 
 	for _, tc := range []struct {
-		name      string
-		body      string
-		completed bool
+		name        string
+		body        string
+		completed   bool
+		interrupted bool
 	}{
 		{name: "finished stream", body: "data: " + completionContentChunk + "\n\ndata: " + completionFinishChunk + "\n\ndata: [DONE]\n\n", completed: true},
-		{name: "malformed terminator", body: "data: " + completionContentChunk + "\n\ndata: " + completionFinishChunk + "\n\ndata: [DONE]garbage\n\n"},
+		{name: "malformed terminator", interrupted: true, body: "data: " + completionContentChunk + "\n\ndata: " + completionFinishChunk + "\n\ndata: [DONE]garbage\n\n"},
 		{name: "missing finish reason", body: "data: " + completionContentChunk + "\n\ndata: [DONE]\n\n"},
-		{name: "eof without done", body: "data: " + completionContentChunk + "\n\ndata: " + completionFinishChunk + "\n\n"},
+		{name: "empty stream", interrupted: true},
+		{name: "eof after content", interrupted: true, body: "data: " + completionContentChunk + "\n\n"},
+		{name: "eof without done", interrupted: true, body: "data: " + completionContentChunk + "\n\ndata: " + completionFinishChunk + "\n\n"},
 		{name: "error envelope", body: "data: " + completionContentChunk + "\n\ndata: {\"error\":{\"type\":\"server_error\",\"message\":\"upstream failed\"}}\n\ndata: [DONE]\n\n"},
 		{name: "parse failure", body: "data: {bad}\n\ndata: [DONE]\n\n"},
 	} {
@@ -57,6 +60,16 @@ func TestChatResponseCompletionMarkerRequiresFinishedDeliveredStream(t *testing.
 				Header:     http.Header{"Content-Type": {"text/event-stream"}},
 				Body:       io.NopCloser(strings.NewReader(tc.body)),
 			})
+			if tc.interrupted {
+				require.NotNil(t, apiErr)
+				assert.Equal(t, http.StatusBadGateway, apiErr.StatusCode)
+				assert.True(t, types.IsSkipRetryError(apiErr))
+				assert.Nil(t, usage)
+				assert.False(t, ctx.GetBool("relay_response_completed"))
+				assert.NotContains(t, recorder.Body.String(), "[DONE]")
+				assert.NotContains(t, recorder.Body.String(), `"usage"`)
+				return
+			}
 			require.Nil(t, apiErr)
 			require.NotNil(t, usage)
 			require.NotNil(t, usage.BillingUsage)

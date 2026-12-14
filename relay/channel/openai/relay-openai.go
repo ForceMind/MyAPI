@@ -247,6 +247,14 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		return nil, sensitiveStreamError
 	}
 
+	// A transport EOF is not a Chat terminator. Leave the dispatch open for
+	// the existing usage review finalizer, even if a usage chunk arrived.
+	if info.RelayMode == relayconstant.RelayModeChatCompletions && info.RelayFormat == types.RelayFormatOpenAI &&
+		(!c.GetBool(helper.ContextKeyExactStreamTerminator) || info.StreamStatus == nil ||
+			info.StreamStatus.EndReason != relaycommon.StreamEndReasonDone || (c.Request != nil && c.Request.Context().Err() != nil)) {
+		return nil, sensitiveOpenAIProtocolError(fmt.Errorf("incomplete upstream Chat stream"), resp.StatusCode)
+	}
+
 	// Keep the existing terminal boundary: Chat's last chunk, or the audio
 	// protocol's penultimate usage. Arbitrary intermediate usage is not final.
 	usageStreamData = lastStreamData
