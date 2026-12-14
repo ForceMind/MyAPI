@@ -106,7 +106,52 @@ function renderColumns(props: ColumnsViewProps) {
   )
 }
 
+function CallHeaders(props: { personalDesktop: boolean }) {
+  const columns = useColumnsByCategory('common', true, props.personalDesktop)
+  const table = useReactTable({ data: [CALL], columns, getCoreRowModel: getCoreRowModel() })
+  return (
+    <table>
+      <thead>
+        {table.getHeaderGroups().map((group) => (
+          <tr key={group.id}>
+            {group.headers.map((header) => (
+              <th key={header.id}>{flexRender(header.column.columnDef.header, header.getContext())}</th>
+            ))}
+          </tr>
+        ))}
+      </thead>
+    </table>
+  )
+}
+
 describe('usage log column evidence', () => {
+  test.each([
+    {
+      personalDesktop: true,
+      showCosts: false,
+      expected: ['Time', 'Request ID', 'Model', 'Details', 'Token', 'Business result / HTTP', 'Usage evidence', 'Settlement', 'Timing'],
+    },
+    {
+      personalDesktop: false,
+      showCosts: false,
+      expected: ['Time', 'Request ID', 'Model', 'Token', 'Business result / HTTP', 'Usage evidence', 'Settlement', 'Timing', 'Details'],
+    },
+    {
+      personalDesktop: false,
+      showCosts: true,
+      expected: ['Time', 'Request ID', 'Model', 'Token', 'Business result / HTTP', 'Usage evidence', 'Settlement', 'Cost', 'Timing', 'Details'],
+    },
+  ])('common headers preserve the approved order (personal desktop $personalDesktop, costs $showCosts)', ({ personalDesktop, showCosts, expected }) => {
+    render(
+      <UsageLogsProvider showCosts={showCosts}>
+        <CallHeaders personalDesktop={personalDesktop} />
+      </UsageLogsProvider>
+    )
+    const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
+    expect(headers.slice(0, expected.length)).toEqual(expected)
+    expect(headers.filter((name) => name === 'Details')).toHaveLength(1)
+  })
+
   test('a completed HTTP request with missing usage keeps settlement pending', () => {
     renderColumns({
       category: 'common',

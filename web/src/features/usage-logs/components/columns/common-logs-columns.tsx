@@ -291,7 +291,10 @@ function buildTypeDetailSegments(
   return segments
 }
 
-export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
+export function useCommonLogsColumns(
+  isAdmin: boolean,
+  personalDesktop = false
+): ColumnDef<UsageLog>[] {
   const { t } = useTranslation()
   const showCosts = useLogMoneyVisibility()
   const columns: ColumnDef<UsageLog>[] = [
@@ -925,13 +928,14 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
     'created_at',
     'request_id',
     'model_name',
+    ...(personalDesktop ? ['content'] : []),
     'token_name',
     'request_result',
     'prompt_tokens',
     'settlement',
     'quota',
     'use_time',
-    'content',
+    ...(personalDesktop ? [] : ['content']),
   ]
   const columnId = (column: ColumnDef<UsageLog>) =>
     column.id ?? ('accessorKey' in column ? String(column.accessorKey) : '')

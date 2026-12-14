@@ -33,6 +33,7 @@ import { getLogPageCount, normalizeLogPagination } from '@/lib/log-pagination'
 import { ErrorState } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks'
+import { usePersonalWorkbenchMode } from '@/hooks/use-personal-workbench-mode'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { CONSOLE_MOBILE_QUERY } from '@/lib/console-layout'
 import { cn } from '@/lib/utils'
@@ -200,7 +201,8 @@ function UsageLogsTableContent({ logCategory }: UsageLogsTableProps) {
   const logs = currentData?.items || []
   const totalPages = getLogPageCount(currentData?.total, pagination.pageSize)
   const total = totalPages === null ? undefined : currentData?.total
-  const columns = useColumnsByCategory(logCategory, isAdmin)
+  const personal = usePersonalWorkbenchMode()
+  const columns = useColumnsByCategory(logCategory, isAdmin, personal && !isMobile)
   const isLoadingData = isLoading || isPlaceholderData || (isFetching && !data)
   const errorMessage =
     error instanceof Error ? error.message : t('Failed to load logs')
