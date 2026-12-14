@@ -20,7 +20,9 @@
 
 [0ca6e2e 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49267464183) 12 项通过、10 项跳过。1280px 个人调用记录的详情超出可视区，已批准仅将个人桌面“详情”移至“模型”后，商业模式和手机卡片不变。[554de17 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49272818330) 11 项成功、1 项失败、10 项跳过。列测试 11 例通过，额外的状态读取导致 `list-pagination` 10 例失败。改由页面传入已读取的模式，保留接口与分页断言。[c399d6e 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49279876778) 12 项成功、10 项跳过，分页 19 例及列测试 11 例全部通过。
 
-[c399d6e 浏览器合验](https://github.com/ForceMind/MyAPI/actions/runs/49285481551) 12 项成功、1 项失败、9 项跳过。个人控制台 20 个场景通过，含 7 个 1280px 场景，个人“详情”无需横向滚动。前端作业仍有两个旧入口超时。桌面 Key 初开与两次重载均从行菜单进入用量预算，额度池按“Refresh saved observations”刷新。保留重载不重复写入、金额精度、阈值、超时恢复和手机路径断言，待同提交合验。
+[c399d6e 浏览器合验](https://github.com/ForceMind/MyAPI/actions/runs/49285481551) 12 项成功、1 项失败、9 项跳过。个人控制台 20 个场景通过，含 7 个 1280px 场景，个人“详情”无需横向滚动。前端作业仍有两个旧入口超时。桌面 Key 初开与两次重载均从行菜单进入用量预算，额度池按“Refresh saved observations”刷新。保留重载不重复写入、金额精度、阈值、超时恢复和手机路径断言。
+
+[762763f 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49292968862) 12 项成功、10 项跳过。[同提交 Chromium](https://github.com/ForceMind/MyAPI/actions/runs/49301598353) 12 项成功、1 项失败、9 项跳过。工作台和控制台已通过。仅额度流程失败，320×900 保存按钮底边 854px 超出内容区底边 823px。固定外框滚动距离为零，脚本改在 `token-budget-dialog.tsx` 的 `Usage budget task` 区域滚轮到底，继续核对 320×900、320×640 两个尺寸的完整可见性、三点命中、真实点击和写入次数。
 
 仅在 dev 推进，构建和测试均在 GitHub Actions，使用合成数据。未授权生产操作、真实上游或发布。
 

@@ -257,16 +257,18 @@ export async function checkTokenBudgetBrowser({ page, origin, output, label, fix
     await dialog.screenshot({ path: resolve(output, `account-threshold-${width}.png`) })
   }
   async function reachBudgetFooter() {
+    // Save scrolls with the form. Close stays in the fixed dialog footer.
+    const task = dialog.getByRole('region', { name: label('Usage budget task'), exact: true })
     for (let step = 0; step < 40; step++) {
-      const remaining = await dialog.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)
+      const remaining = await task.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)
       if (remaining <= 1) break
-      const bounds = await dialog.boundingBox()
-      assert(bounds, 'budget dialog has layout bounds')
+      const bounds = await task.boundingBox()
+      assert(bounds, 'budget form has layout bounds')
       await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
       await page.mouse.wheel(0, Math.min(400, remaining))
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
     }
-    assert(await dialog.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop <= 1), 'native wheel reaches the bottom of the budget dialog')
+    assert(await task.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop <= 1), 'native wheel reaches the bottom of the budget form')
     // The text Close precedes the corner icon Close in the popup DOM.
     const controls = [dialog.getByRole('button', { name: label('Save'), exact: true }), dialog.getByRole('button', { name: label('Close'), exact: true }).first()]
     const geometry = []
@@ -320,7 +322,7 @@ export async function checkTokenBudgetBrowser({ page, origin, output, label, fix
   assert.equal(fixture.writes.length, 5, 'closing through the mobile footer does not resubmit the budget')
   await page.reload({ waitUntil: 'networkidle' })
   // Below 1024px a Key card opens the Key's page; its scope tab holds the
-  // budget action that the desktop row shows inline (design direction 3).
+  // budget action found in the desktop row menu.
   await page.locator('[data-inspect-id="1"]').first().click()
   const inspector = page.getByTestId('key-page')
   await inspector.getByRole('tab', { name: label('Scope and shares'), exact: true }).click()
