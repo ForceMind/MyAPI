@@ -1062,7 +1062,7 @@ async function populated(scenario) {
       if (scenario.language === 'en' && scenario.width === 320 && scenario.theme === 'light') {
         const poolPath = '/api/subscription-share/pools/7/usage'
         const section = page.getByTestId('pool-usage-7')
-        const refresh = section.getByRole('button', { name: tr('Refresh', scenario.language), exact: true })
+        const refresh = section.getByRole('button', { name: tr('Refresh saved observations', scenario.language), exact: true })
         for (const mode of ['baseline_pending', 'baseline_unknown', 'inconsistent', 'zero-share', 'hang', 'error']) {
           scenario.poolUsageMode = mode
           await refresh.click()

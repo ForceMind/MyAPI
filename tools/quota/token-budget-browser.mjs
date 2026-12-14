@@ -64,9 +64,13 @@ export function tokenBudgetBrowserFixture() {
 }
 
 export async function checkTokenBudgetBrowser({ page, origin, output, label, fixture }) {
+  const openBudgetMenu = async () => {
+    await page.getByRole('button', { name: label('Open menu'), exact: true }).click()
+    await page.getByRole('menuitem', { name: label('Usage budgets'), exact: true }).click()
+  }
   const open = async () => {
     await page.goto(`${origin}/keys`, { waitUntil: 'networkidle' })
-    await page.getByRole('button', { name: label('API Key usage budgets'), exact: true }).click()
+    await openBudgetMenu()
     return page.getByRole('dialog')
   }
   const expandManualRecovery = async (dialog) => {
@@ -170,7 +174,7 @@ export async function checkTokenBudgetBrowser({ page, origin, output, label, fix
   await dialog.getByRole('button', { name: label('Save'), exact: true }).waitFor()
   assert.equal(fixture.writes.length, 2)
   await page.reload({ waitUntil: 'networkidle' })
-  await page.getByRole('button', { name: label('API Key usage budgets'), exact: true }).click()
+  await openBudgetMenu()
   await page.getByRole('dialog').getByRole('button', { name: label('Save'), exact: true }).waitFor()
   assert.equal(fixture.writes.length, 2, 'reload never resubmits a recovery')
   dialog = page.getByRole('dialog')
@@ -210,7 +214,7 @@ export async function checkTokenBudgetBrowser({ page, origin, output, label, fix
   await dialog.getByRole('button', { name: label('Save'), exact: true }).waitFor()
   assert.equal(fixture.writes.length, 4)
   await page.reload({ waitUntil: 'networkidle' })
-  await page.getByRole('button', { name: label('API Key usage budgets'), exact: true }).click()
+  await openBudgetMenu()
   await page.getByRole('dialog').getByText(tiny, { exact: true }).waitFor()
   assert.equal(fixture.writes.length, 4, 'fee recovery is not resubmitted by reload')
   dialog = page.getByRole('dialog')

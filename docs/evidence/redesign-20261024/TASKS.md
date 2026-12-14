@@ -14,7 +14,13 @@
 | P2 迁移并发 | 现有三库作业覆盖暂停与转发竞争、迟到回调及顺序冲突。 | 同账号并发刷新须仅一次获准、另一请求返回忙，释放后能重入。[dac2993 三库日志](https://github.com/ForceMind/MyAPI/actions/runs/49214708309/job/151402325638) 已逐库核对 `concurrent_refresh_for_one_account` 通过，SQLite 沿用单写连接配置。 |
 | P2 版本和部署 | 下方 beta.78 原包与两平台后端资格不能外推当前版本。 | 新原包需绑定源码，隔离恢复及停服后核对用量。Desktop GUI、安装器、Windows ACL、签名与发布需要相应环境和授权。 |
 
-2026-12-14 复验批次。`usage-logs-table.tsx` 在 1280×600 下只剩 29px，详情无法点击。保留桌面表格最小高度，外层允许滚动，移动端仍随内容展开。继续核对菜单、诊断状态、模型回读和权限恢复。备份门禁新增故障类型核对，保留原文件状态断言。仅手动 Chromium 作业按批准调整超时，前端 50 分钟、凭据 35 分钟，等同提交构建最多 15 分钟。[507a733 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49240228993) 12 项成功、10 项跳过，备份故障注入第 41 例通过。[浏览器复验](https://github.com/ForceMind/MyAPI/actions/runs/49245365775) 12 项成功、1 项失败、9 项跳过。凭据全组、个人维护、模型操作区、授权事件、通用 UI 和连接流程已通过。额度与路由仍需先滚动工具栏露出表格，工作台核对表格定位片段，个人控制台展开保存的 SSE 事件。[dd951e8 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49252559709) 12 项通过、10 项跳过，[同提交手动复验](https://github.com/ForceMind/MyAPI/actions/runs/49258841074) 12 项成功、1 项失败、9 项跳过。路由、用量核对与保存的 SSE 事件已走通。320px 价格来源面板在视区外时改在页面中部滚动；个人工作台核对 WHAM 专用错误、展开 Key 分配并保持上游账号与 Key 返回上下文。[0ca6e2e 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49267464183) 12 项通过、10 项跳过。1280px 个人调用记录的详情超出可视区，已批准仅将个人桌面“详情”移至“模型”后，商业模式和手机卡片不变。[554de17 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49272818330) 11 项成功、1 项失败、10 项跳过。列测试 11 例通过，额外的状态读取导致 `list-pagination` 10 例失败。改由页面传入已读取的模式，保留接口与分页断言，待合验。
+2026-12-14 复验批次。`usage-logs-table.tsx` 在 1280×600 下只剩 29px，详情无法点击。保留桌面表格最小高度，外层允许滚动，移动端仍随内容展开。继续核对菜单、诊断状态、模型回读和权限恢复。备份门禁新增故障类型核对，保留原文件状态断言。仅手动 Chromium 作业按批准调整超时，前端 50 分钟、凭据 35 分钟，等同提交构建最多 15 分钟。[507a733 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49240228993) 12 项成功、10 项跳过，备份故障注入第 41 例通过。[浏览器复验](https://github.com/ForceMind/MyAPI/actions/runs/49245365775) 12 项成功、1 项失败、9 项跳过。凭据全组、个人维护、模型操作区、授权事件、通用 UI 和连接流程已通过。额度与路由仍需先滚动工具栏露出表格，工作台核对表格定位片段，个人控制台展开保存的 SSE 事件。
+
+[dd951e8 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49252559709) 12 项通过、10 项跳过，[同提交手动复验](https://github.com/ForceMind/MyAPI/actions/runs/49258841074) 12 项成功、1 项失败、9 项跳过。路由、用量核对与保存的 SSE 事件已走通。320px 价格来源面板在视区外时改在页面中部滚动；个人工作台核对 WHAM 专用错误、展开 Key 分配并保持上游账号与 Key 返回上下文。
+
+[0ca6e2e 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49267464183) 12 项通过、10 项跳过。1280px 个人调用记录的详情超出可视区，已批准仅将个人桌面“详情”移至“模型”后，商业模式和手机卡片不变。[554de17 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49272818330) 11 项成功、1 项失败、10 项跳过。列测试 11 例通过，额外的状态读取导致 `list-pagination` 10 例失败。改由页面传入已读取的模式，保留接口与分页断言。[c399d6e 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49279876778) 12 项成功、10 项跳过，分页 19 例及列测试 11 例全部通过。
+
+[c399d6e 浏览器合验](https://github.com/ForceMind/MyAPI/actions/runs/49285481551) 12 项成功、1 项失败、9 项跳过。个人控制台 20 个场景通过，含 7 个 1280px 场景，个人“详情”无需横向滚动。前端作业仍有两个旧入口超时。桌面 Key 初开与两次重载均从行菜单进入用量预算，额度池按“Refresh saved observations”刷新。保留重载不重复写入、金额精度、阈值、超时恢复和手机路径断言，待同提交合验。
 
 仅在 dev 推进，构建和测试均在 GitHub Actions，使用合成数据。未授权生产操作、真实上游或发布。
 
