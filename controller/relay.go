@@ -707,7 +707,7 @@ func RelayTask(c *gin.Context) {
 	var result *relay.TaskSubmitResult
 	var taskErr *taskdto.TaskError
 	defer func() {
-		if taskErr != nil && relayInfo.Billing != nil {
+		if taskErr != nil && taskErr.Code != relay.TaskSubmissionOutcomeUnknownCode && relayInfo.Billing != nil {
 			if refundErr := relayInfo.Billing.Refund(c); refundErr != nil {
 				logBillingRefundFailure(c, "task", refundErr)
 			}
@@ -762,6 +762,13 @@ func RelayTask(c *gin.Context) {
 		result, taskErr = relay.RelayTaskSubmit(c, relayInfo)
 		if taskErr == nil {
 			break
+		}
+		if taskErr.Code == relay.TaskSubmissionOutcomeUnknownCode {
+			if session, ok := relayInfo.Billing.(*service.BillingSession); ok {
+				if holdErr := session.HoldUnknownUsage(c.Request.Context(), "missing", `{"request_outcome":"unknown","usage_outcome":"unknown"}`); holdErr != nil {
+					logger.LogError(c, "task submission reconciliation persistence requires attention: "+holdErr.Error())
+				}
+			}
 		}
 		if relayInfo.TokenCredentialDispatchAdmissionID != "" {
 			if admissionErr := service.MarkTokenCredentialDispatchAdmissionUnknown(c.Request.Context(), relayInfo, "provider_outcome_unknown"); admissionErr != nil {
@@ -850,7 +857,7 @@ func shouldRetryTaskRelay(c *gin.Context, channelId int, taskErr *taskdto.TaskEr
 	if taskErr == nil {
 		return false
 	}
-	if dispatchAdmissionID != "" {
+	if dispatchAdmissionID != "" || taskErr.Code == relay.TaskSubmissionOutcomeUnknownCode {
 		return false
 	}
 	if service.ShouldSkipRetryAfterChannelAffinityFailure(c) {

@@ -259,7 +259,14 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	if err := service.BeginTokenCredentialDispatchAdmission(c.Request.Context(), info, model.TokenCredentialDispatchAdmissionKindLegacyTask); err != nil {
 		return nil, service.TaskErrorWrapperLocal(errors.New(i18n.T(c, i18n.MsgInvalidParams)), "relay_eligibility_changed", http.StatusForbidden)
 	}
+	request := c.Request
+	dispatchCtx, mayHaveSent := service.WithLegacyTaskDispatchEvidence(request.Context())
+	c.Request = request.WithContext(dispatchCtx)
 	resp, err := adaptor.DoRequest(c, info, requestBody)
+	c.Request = request
+	if (err != nil || resp == nil) && mayHaveSent() {
+		return nil, legacyTaskSubmissionUnknown(c)
+	}
 	if err != nil {
 		return nil, service.TaskErrorWrapper(err, "do_request_failed", http.StatusInternalServerError)
 	}
@@ -271,7 +278,15 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, legacyTaskSubmitHTTPStatusError(resp)
+		statusErr := legacyTaskSubmitHTTPStatusError(resp)
+		switch resp.StatusCode {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
+			http.StatusMethodNotAllowed, http.StatusRequestEntityTooLarge, http.StatusRequestURITooLong,
+			http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity, http.StatusTooManyRequests:
+			return nil, statusErr
+		default:
+			return nil, legacyTaskSubmissionUnknown(c)
+		}
 	}
 
 	// 10. 返回 OtherRatios 给下游（header 必须在 DoResponse 写 body 之前设置）
@@ -284,8 +299,8 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 
 	// 11. 解析响应
 	upstreamTaskID, taskData, taskErr := resolveLegacyTaskSubmitResponse(c, adaptor, resp, info)
-	if taskErr != nil {
-		return nil, taskErr
+	if taskErr != nil || upstreamTaskID == "" {
+		return nil, legacyTaskSubmissionUnknown(c)
 	}
 
 	// 11. 提交后计费调整：让适配器根据上游实际返回调整 OtherRatios
@@ -305,6 +320,18 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		Platform:       platform,
 		Quota:          finalQuota,
 	}, nil
+}
+
+// TaskSubmissionOutcomeUnknownCode identifies a legacy task submission that
+// may have been accepted upstream without a usable task ID.
+const TaskSubmissionOutcomeUnknownCode = "task_submission_outcome_unknown"
+
+func legacyTaskSubmissionUnknown(c *gin.Context) *dto.TaskError {
+	return service.TaskErrorWrapper(
+		errors.New(i18n.T(c, i18n.MsgTextUsageDispatchPending)),
+		TaskSubmissionOutcomeUnknownCode,
+		http.StatusBadGateway,
+	)
 }
 
 // legacyTaskSubmitResponseAdapter is the narrow gate-off response boundary.
@@ -336,11 +363,9 @@ func ResolveLegacyTaskSubmitResponse(c *gin.Context, adaptor channel.TaskAdaptor
 	return resolveLegacyTaskSubmitResponse(isolatedCtx, adaptor, resp, info)
 }
 
-// legacyTaskSubmitHTTPStatusError is the compatibility boundary for the
-// gate-off dispatcher. Until durable submission consumes parser results, every
-// non-200 response keeps its existing retry/status semantics while this helper
-// closes a bounded body and never exposes upstream content through a client
-// error or channel-error log.
+// legacyTaskSubmitHTTPStatusError preserves the upstream status while closing
+// a bounded body without exposing provider content. Callers decide whether
+// that status confirms a refusal or requires reconciliation.
 func legacyTaskSubmitHTTPStatusError(resp *http.Response) *dto.TaskError {
 	statusCode := http.StatusBadGateway
 	if resp != nil && resp.StatusCode >= 100 && resp.StatusCode <= 599 {

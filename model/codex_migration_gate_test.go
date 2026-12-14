@@ -121,6 +121,33 @@ func TestCodexMigrationGateConfiguredDatabases(t *testing.T) {
 				id  string
 				err error
 			}
+			t.Run("concurrent refresh for one account", func(t *testing.T) {
+				ready := make(chan struct{})
+				results := make(chan admissionResult, 2)
+				for i := 0; i < 2; i++ {
+					go func() {
+						<-ready
+						id, err := StartCodexMigrationOperation(ctx, db, three, CodexMigrationRefresh)
+						results <- admissionResult{id: id, err: err}
+					}()
+				}
+				close(ready)
+				winner, blocked := <-results, <-results
+				if winner.err != nil {
+					winner, blocked = blocked, winner
+				}
+				require.NoError(t, winner.err)
+				require.NotEmpty(t, winner.id)
+				require.ErrorIs(t, blocked.err, ErrCodexMigrationRefreshBusy)
+				assert.Empty(t, blocked.id)
+				require.NoError(t, FinishCodexMigrationOperation(ctx, db, three, winner.id, true))
+
+				next, err := StartCodexMigrationOperation(ctx, db, three, CodexMigrationRefresh)
+				require.NoError(t, err)
+				require.NotEqual(t, winner.id, next)
+				require.NoError(t, FinishCodexMigrationOperation(ctx, db, three, next, true))
+			})
+
 			admission := make(chan admissionResult, 1)
 			racePackage := "8fb999d0-316c-4ee2-a74a-bb0cce8f24f6"
 			go func() {

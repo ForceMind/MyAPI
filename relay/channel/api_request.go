@@ -639,6 +639,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		}
 	} else {
 		timing := common2.StartChatGenerationHTTP(c)
+		if info.TaskRelayInfo != nil {
+			service.TrackLegacyTaskDispatch(&relayClient, req)
+		}
 		resp, err = relayClient.Do(req)
 		if timing != nil {
 			timing.FinishChatGenerationHTTP(err == nil && resp != nil)
