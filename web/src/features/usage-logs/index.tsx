@@ -61,7 +61,7 @@ const SECTION_META: Record<UsageLogsSectionId, { titleKey: string }> = {
   },
 }
 
-function UsageLogsContent() {
+function UsageLogsContent(props: { personal: boolean }) {
   const { t } = useTranslation()
   const isMobile = useMediaQuery(CONSOLE_MOBILE_QUERY)
   const params = route.useParams()
@@ -207,7 +207,7 @@ function UsageLogsContent() {
                 </div>
               )}
             <div className='min-h-0 flex-1'>
-              <UsageLogsTable logCategory={activeCategory} />
+              <UsageLogsTable logCategory={activeCategory} personal={props.personal} />
             </div>
           </div>
         </SectionPageLayout.Content>
@@ -250,7 +250,7 @@ export function UsageLogs() {
       returnState.capture(logId, scope)
       rememberFocus('data-usage-request-link', logId)
     }}>
-      <UsageLogsContent />
+      <UsageLogsContent personal={funding.ready && funding.capabilities.mode === 'disabled'} />
     </UsageLogsProvider>
   )
 }

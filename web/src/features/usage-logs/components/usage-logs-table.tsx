@@ -33,7 +33,6 @@ import { getLogPageCount, normalizeLogPagination } from '@/lib/log-pagination'
 import { ErrorState } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks'
-import { usePersonalWorkbenchMode } from '@/hooks/use-personal-workbench-mode'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { CONSOLE_MOBILE_QUERY } from '@/lib/console-layout'
 import { cn } from '@/lib/utils'
@@ -84,6 +83,7 @@ function deserializeLogTypeFilter(value: unknown): unknown[] {
 
 interface UsageLogsTableProps {
   logCategory: LogCategory
+  personal?: boolean
 }
 
 export function UsageLogsTable(props: UsageLogsTableProps) {
@@ -93,7 +93,7 @@ export function UsageLogsTable(props: UsageLogsTableProps) {
   return <UsageLogsTableContent key={JSON.stringify([props.logCategory, userId, sessionId, isAdminView])} {...props} />
 }
 
-function UsageLogsTableContent({ logCategory }: UsageLogsTableProps) {
+function UsageLogsTableContent({ logCategory, personal = false }: UsageLogsTableProps) {
   const { t } = useTranslation()
   const { isAdminView: isAdmin } = useLogsViewScope()
   const isMobile = useMediaQuery(CONSOLE_MOBILE_QUERY)
@@ -201,7 +201,6 @@ function UsageLogsTableContent({ logCategory }: UsageLogsTableProps) {
   const logs = currentData?.items || []
   const totalPages = getLogPageCount(currentData?.total, pagination.pageSize)
   const total = totalPages === null ? undefined : currentData?.total
-  const personal = usePersonalWorkbenchMode()
   const columns = useColumnsByCategory(logCategory, isAdmin, personal && !isMobile)
   const isLoadingData = isLoading || isPlaceholderData || (isFetching && !data)
   const errorMessage =
