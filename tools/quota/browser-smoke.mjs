@@ -189,7 +189,7 @@ try {
       return { x: rect.x, y: rect.y, width: rect.width, bottom: rect.bottom, viewportWidth: innerWidth, viewportHeight: innerHeight, bounds, fullyVisible, hitTop, hitCenter, hitBottom, hitLeft, hitRight, reachable: fullyVisible && hitTop && hitCenter && hitBottom && hitLeft && hitRight, horizontal }
     })
   }
-  async function reachSourceControl(locator) {
+  async function reachSourceControl(locator, { insideLogTable = false } = {}) {
     await locator.waitFor({ state: 'visible' })
     let geometry
     for (let step = 0; step < 50; step++) {
@@ -201,8 +201,13 @@ try {
       } else {
         const centerY = (geometry.y + geometry.bottom) / 2
         const visibleCenterY = (Math.max(0, geometry.bounds.top) + Math.min(geometry.viewportHeight, geometry.bounds.bottom)) / 2
-        const wheelX = Math.min(geometry.bounds.right - 8, Math.max(geometry.bounds.left + 8, geometry.x + geometry.width / 2))
-        await page.mouse.move(wheelX, Math.min(geometry.viewportHeight - 40, Math.max(40, visibleCenterY)))
+        if (insideLogTable && geometry.bounds.top < geometry.bounds.bottom) {
+          const wheelX = Math.min(geometry.bounds.right - 8, Math.max(geometry.bounds.left + 8, geometry.x + geometry.width / 2))
+          await page.mouse.move(wheelX, visibleCenterY)
+        } else {
+          // An offscreen pricing panel must scroll via the page, above mobile navigation.
+          await page.mouse.move(Math.min(geometry.viewportWidth - 40, Math.max(40, geometry.x + geometry.width / 2)), geometry.viewportHeight / 2)
+        }
         // A top-covered control must move down, even when its y is positive.
         // Center-directed wheel deltas avoid bouncing across a sticky header.
         await page.mouse.wheel(0, Math.max(-220, Math.min(220, centerY - visibleCenterY)) || -1)
@@ -472,7 +477,7 @@ try {
   // The request's details open as its own page (design direction 3).
   const unknownDetails = unknownRow.getByTitle(label('Click to view full details'))
   await revealLogTable(page, unknownDetails)
-  await reachSourceControl(unknownDetails)
+  await reachSourceControl(unknownDetails, { insideLogTable: true })
   await unknownDetails.click()
   await page.getByTestId('request-page').getByRole('tab', { name: label('Diagnosis'), exact: true }).click()
   const reviewDialog = page.getByTestId('request-page').filter({ has: page.getByRole('button', { name: label('Advanced: manual reconciliation'), exact: true }) })

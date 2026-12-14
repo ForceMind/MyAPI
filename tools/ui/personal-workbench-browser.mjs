@@ -922,7 +922,17 @@ async function openKeyInspector(page, value) {
   return inspector
 }
 
+async function showPoolAllocations(page, scenario) {
+  const toggle = page.getByTestId('pool-key-allocations').getByRole('button', {
+    name: tr('Key allocations ({{count}})', scenario.language).replace('{{count}}', '3'),
+    exact: true,
+  })
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
+  await page.getByTestId('pool-key-23').waitFor({ state: 'visible' })
+}
+
 async function screenshotPoolUsage(page, scenario, suffix) {
+  await showPoolAllocations(page, scenario)
   await page.getByTestId('pool-usage-summary').evaluate((element) => element.scrollIntoView({ block: 'start', behavior: 'instant' }))
   await screenshot(page, scenario, `${suffix}-pool-summary`)
   const rows = page.getByTestId('pool-key-allocations').locator('li')
@@ -1038,7 +1048,7 @@ async function populated(scenario) {
       assert.equal(await page.getByRole('combobox', { name: tr('Select an API Key', scenario.language), exact: true }).getAttribute('aria-describedby'), await selectedKeyName.getAttribute('id'), 'The Key picker describes its exact selected identity')
       assert(await selectedKeyName.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), 'The selected Key name wraps without horizontal clipping')
       if (scenario.role === 100) {
-      await page.getByTestId('pool-key-23').waitFor({ state: 'visible' })
+      await showPoolAllocations(page, scenario)
       const points = (value) => tr('{{value}} percentage points', scenario.language).replace('{{value}}', new Intl.NumberFormat(browserLocales[scenario.language], { maximumFractionDigits: 6 }).format(value))
       assert.equal(await page.getByTestId('pool-estimated-total').innerText(), points(15), 'The local estimate is the complete Key sum')
       assert.equal(await page.getByTestId('pool-initial-baseline').innerText(), points(35), 'The immutable initial cycle observation stays separate')
@@ -1060,6 +1070,7 @@ async function populated(scenario) {
             await page.getByTestId('pool-usage-error').waitFor({ state: 'visible', timeout: 20000 })
             assert.equal(await page.getByTestId('pool-decomposition-bar').count(), 0, 'An API failure does not retain a misleading successful chart')
           } else if (mode === 'zero-share') {
+            await showPoolAllocations(page, scenario)
             await page.getByTestId('pool-key-22').getByText(tr('Deleted', scenario.language), { exact: true }).waitFor()
             assert.equal(await page.getByTestId('pool-key-22').getByTestId('allocation-estimated-usage').innerText(), points(7), 'Deleted zero-share Keys retain prior estimates')
             assert.equal(await page.getByTestId('pool-key-22').getByTestId('allocation-used-within-share').innerText(), tr('Unknown', scenario.language), 'Zero share never divides by zero')
@@ -1104,6 +1115,7 @@ async function populated(scenario) {
         assert.equal(await newPicker.inputValue(), '', 'A new session does not inherit a prior selected Key')
         assert.equal(reads.get(poolPath), beforeCandidate, 'A new session reads no pool before an explicit Key selection')
         await newPicker.selectOption('23')
+        await showPoolAllocations(page, scenario)
         await page.getByTestId('pool-key-21').getByText('Synthetic new session Key', { exact: true }).waitFor()
         assert.equal(await page.getByTestId('pool-key-21').getByText(safeKeys[0].name, { exact: true }).count(), 0, 'Old session allocation names do not populate the new view')
         await screenshot(page, scenario, 'pool-session-isolated')
@@ -1111,7 +1123,7 @@ async function populated(scenario) {
         const managementRead = page.waitForResponse((response) => new URL(response.url()).pathname === poolPath && response.request().method() === 'GET' && response.status() === 200)
         const manage = page.getByTestId('pool-key-allocations').getByText(tr('Manage Key shares', scenario.language), { exact: true })
         const managementUrl = new URL(await manage.getAttribute('href'), origin)
-        const expectedContext = { connection: { connection: 1 }, pool: 7 }
+        const expectedContext = { connection: { connection: 1, upstreamReturn: { channelId: 1, keyId: 23 } }, pool: 7 }
         assert.equal(managementUrl.pathname, '/keys', 'Pool management targets the associated Key workspace')
         assert.deepEqual(JSON.parse(managementUrl.searchParams.get('connectionContext')), expectedContext, 'Pool management preserves saved connection and pool identity')
         await manage.focus()
@@ -1119,6 +1131,7 @@ async function populated(scenario) {
         await page.keyboard.press('Enter')
         await page.waitForURL((url) => url.pathname === '/keys' && url.searchParams.has('connectionContext'))
         await managementRead
+        await showPoolAllocations(page, scenario)
         await page.getByRole('heading', { name: `${tr('Associated Key shares', scenario.language)} · #1`, exact: true }).waitFor()
         await page.getByTestId('pool-key-21').getByText('Synthetic new session Key', { exact: true }).waitFor()
         assert.deepEqual(JSON.parse(new URL(page.url()).searchParams.get('connectionContext')), expectedContext, 'Keyboard navigation retains the scoped relationship')
@@ -1241,10 +1254,10 @@ async function inspectWindowStates(scenario) {
     await page.goBack()
     await page.getByTestId('overview').waitFor()
     await page.goto(`${origin}/upstream-accounts`, { waitUntil: 'networkidle' })
-    await page.getByText(tr('Usage sample failed', scenario.language), { exact: true }).waitFor()
-    await page.getByText(tr('Window reporting unsupported', scenario.language), { exact: true }).waitFor()
-    const snapshotReads = reads.get('/api/channel/quota/changes')
     const windows = page.getByTestId('native-window-card')
+    await windows.getByText(tr('WHAM usage sample failed', scenario.language), { exact: true }).waitFor()
+    await windows.getByText(tr('Window reporting unsupported', scenario.language), { exact: true }).waitFor()
+    const snapshotReads = reads.get('/api/channel/quota/changes')
     assert.equal(await windows.count(), 2, 'The failed and unsupported account windows remain separate')
     assert.equal(await windows.getByRole('link', { name: tr('View channel history', scenario.language), exact: true }).first().getAttribute('href'), '/channels?quotaChannelId=7', 'History locates the original channel identity')
     await screenshot(page, scenario, 'failed-and-unsupported')
