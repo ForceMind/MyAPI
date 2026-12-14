@@ -37,7 +37,13 @@ try {
   browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] })
   for (const [language, languageCode] of Object.entries(languages)) {
     const translations = JSON.parse(readFileSync(resolve(repo, `web/src/i18n/locales/${language}.json`), 'utf8')).translation
-    const t = key => { assert(translations[key], `Missing ${language} key: ${key}`); return translations[key] }
+    const displayed = language === 'zh' || language === 'en' ? translations
+      : JSON.parse(readFileSync(resolve(repo, 'web/src/i18n/locales/en.json'), 'utf8')).translation
+    const t = key => {
+      assert(translations[key], `Missing ${language} key: ${key}`)
+      assert(displayed[key], `Missing display translation: ${key}`)
+      return displayed[key]
+    }
     for (const width of [320, 1280]) {
       for (const role of [100, 1]) {
         const name = `subscription-share-${language}-${width}-${role === 100 ? 'root' : 'owner'}`

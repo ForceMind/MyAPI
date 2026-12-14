@@ -16,7 +16,7 @@ const version = readFileSync(resolve(repo, 'VERSION'), 'utf8').trim()
 const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
 const codes = { en: 'en', zh: 'zhCN', 'zh-TW': 'zhTW', fr: 'fr', ja: 'ja', ru: 'ru', vi: 'vi' }
 const translations = Object.fromEntries(Object.keys(codes).map(lang => [lang, JSON.parse(readFileSync(resolve(repo, `web/src/i18n/locales/${lang}.json`))).translation]))
-const report = { head, version, workflowHead: process.env.GITHUB_SHA || null, scope: 'Platform call records and additive Token/cache statistics: scope, filters, known subtotals, unknown usage, explicit cached zero, empty range, retry, seven languages and PC/mobile. Synthetic APIs only; no providers or production.', result: 'running', journeys: [], tokenStatistics: [], screenshots: [], errors: [] }
+const report = { head, version, workflowHead: process.env.GITHUB_SHA || null, scope: 'Platform call records and additive Token/cache statistics: scope, filters, known subtotals, unknown usage, explicit cached zero, empty range, retry, seven language preferences, Chinese/English display and PC/mobile. Synthetic APIs only; no providers or production.', result: 'running', journeys: [], tokenStatistics: [], screenshots: [], errors: [] }
 const persist = () => writeFileSync(resolve(output, 'personal-console-qualification.json'), JSON.stringify(report, null, 2))
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' }
 const server = createServer((request, response) => {
@@ -38,9 +38,11 @@ try {
   cases.push(...[390, 768, 1024, 1440].map(width => ({ language: 'zh', width })))
   for (const item of cases) {
     const mobile = item.width < 1024
+    const displayedLanguage = item.language === 'zh' ? 'zh' : 'en'
     const t = key => {
       assert(translations[item.language][key], `Missing ${item.language} key ${key}`)
-      return translations[item.language][key]
+      assert(translations[displayedLanguage][key], `Missing ${displayedLanguage} key ${key}`)
+      return translations[displayedLanguage][key]
     }
     const context = await browser.newContext({ viewport: { width: item.width, height: 960 }, reducedMotion: 'reduce', colorScheme: 'light', serviceWorkers: 'block' })
     const fixture = createUIFixture({ role: 100, language: codes[item.language], longText: item.language === 'fr' })

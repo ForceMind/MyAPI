@@ -15,7 +15,7 @@ const root = resolve(repo, 'web/dist')
 const output = resolve(process.env.MYAPI_BROWSER_ARTIFACTS || `${repo}/.local-tests/ui-browser`)
 const languages = { en: 'en', zh: 'zhCN', 'zh-TW': 'zhTW', fr: 'fr', ru: 'ru', ja: 'ja', vi: 'vi' }
 const translations = Object.fromEntries(Object.keys(languages).map(language => [language, JSON.parse(readFileSync(resolve(repo, `web/src/i18n/locales/${language}.json`), 'utf8')).translation]))
-const label = (key, language = 'en') => translations[language][key] || key
+const label = (key, language = 'en') => translations[language === 'zh' ? 'zh' : 'en'][key] || key
 const settings = ['site', 'auth', 'billing', 'models', 'security', 'content', 'operations'].flatMap(family => {
   const source = readFileSync(resolve(repo, `web/src/features/system-settings/${family}/section-registry.tsx`), 'utf8')
   return [...source.matchAll(/\bid:\s*'([^']+)',\s*titleKey:\s*'([^']+)'/g)].map(([, id, title]) => ({ family, id, title, path: `/system-settings/${family}/${id}` }))
@@ -262,6 +262,7 @@ async function checkTextContrast(locator, name, theme) {
 async function openSettlementLog(page, requestId, language = 'en') {
   await page.getByTitle(label('Click to view full details', language), { exact: true }).filter({ hasText: requestId, visible: true }).click()
   const dialog = page.getByTestId('request-page')
+  await dialog.getByRole('tab', { name: label('Diagnosis', language), exact: true }).click()
   const panel = dialog.getByRole('region', { name: label('Usage pending review', language), exact: true })
   await panel.waitFor()
   assert.equal(new URL(page.url()).pathname, `/usage-logs/request/${requestId}`)

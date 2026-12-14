@@ -157,8 +157,9 @@ try {
 
   for (const scenario of scenarios) {
     const t = (key) => {
-      const value = translations[scenario.language]?.[key]
-      assert(value, `Missing ${scenario.language} translation: ${key}`)
+      assert(translations[scenario.language]?.[key], `Missing ${scenario.language} translation: ${key}`)
+      const value = translations[scenario.language === 'zh' ? 'zh' : 'en']?.[key]
+      assert(value, `Missing display translation: ${key}`)
       return value
     }
     const context = await browser.newContext({

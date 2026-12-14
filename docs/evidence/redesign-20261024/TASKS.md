@@ -9,9 +9,9 @@
 | 优先级 | 证据与影响 | 验收、依赖和进度 |
 | --- | --- | --- |
 | P1 原生 Chat SSE | `relay/channel/openai/relay-openai.go` 在扫描提前 EOF 后仍进入成功收尾，客户端会看到 [DONE]。 | [首轮 672f45a](https://github.com/ForceMind/MyAPI/actions/runs/49207899309) 11 项通过，后端两例仅一帧正文后 EOF 被错误改成 HTTP 502。保留原断言，修正首个可透传正文的写出时机，新增客户端在假上游继续前读到首帧的验证。[fe45103 复验](https://github.com/ForceMind/MyAPI/actions/runs/49210466068) 12 项通过、10 项条件跳过，含首轮失败两例。公开 API 与 Playground 的假上游正常结束只结算一次；提前 EOF、短读均只派发一次，已提交的流只有一条终止错误，无成功尾帧。两种额度写入模式、普通及严格预算的未知用量保留待核对。 |
-| P1 旧异步任务 | `controller/relay.go` 的 RelayTask 在没有派发凭据时允许 5xx 重试，`relay/relay_task.go` 将发送后断连映射为 500。 | 已批准并实现，待 CI。假上游收单后断连不重放、不自动退预扣，明确拒绝及发送前失败沿原规则。保留 durable 入口。 |
-| P1 核心浏览器 | `tools/ui/connections-browser.mjs` 缺窗口完整性字段，渠道与路由脚本沿用旧菜单，Key 脚本在正文页等待诊断字段。 | 复用下方 beta.78 失败记录。修合成数据与入口，逐项复验历史模型、凭据目标、权限、保存冲突、正文、SSE 和回退。中英、明暗及宽窄屏以 Actions 实际覆盖为准。 |
-| P2 迁移并发 | 现有三库作业覆盖暂停与转发竞争、迟到回调及顺序冲突。 | 同账号并发刷新须仅一次获准、另一请求返回忙，释放后能重入。已补回归，沿用 SQLite 的单写连接配置，待三库 CI。 |
+| P1 旧异步任务 | `controller/relay.go` 的 RelayTask 在没有派发凭据时允许 5xx 重试，`relay/relay_task.go` 将发送后断连映射为 500。 | [dac2993 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49214708309) 12 项通过、10 项条件跳过。假上游收单后断连不重放、不自动退预扣，明确拒绝及发送前失败沿原规则。保留 durable 入口。 |
+| P1 核心浏览器 | `tools/ui/connections-browser.mjs` 缺窗口完整性字段，渠道与路由脚本沿用旧菜单，Key 脚本在正文页等待诊断字段。 | 复用下方 beta.78 失败记录。已更新合成数据与入口，待常规 CI 后手动 `run_browser=true`，逐项复验历史模型、凭据目标、权限、保存冲突、正文、SSE 和回退。中英、明暗及宽窄屏以 Actions 实际覆盖为准。 |
+| P2 迁移并发 | 现有三库作业覆盖暂停与转发竞争、迟到回调及顺序冲突。 | 同账号并发刷新须仅一次获准、另一请求返回忙，释放后能重入。[dac2993 三库日志](https://github.com/ForceMind/MyAPI/actions/runs/49214708309/job/151402325638) 已逐库核对 `concurrent_refresh_for_one_account` 通过，SQLite 沿用单写连接配置。 |
 | P2 版本和部署 | 下方 beta.78 原包与两平台后端资格不能外推当前版本。 | 新原包需绑定源码，隔离恢复及停服后核对用量。Desktop GUI、安装器、Windows ACL、签名与发布需要相应环境和授权。 |
 
 仅在 dev 推进，构建和测试均在 GitHub Actions，使用合成数据。未授权生产操作、真实上游或发布。

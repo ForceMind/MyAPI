@@ -28,6 +28,19 @@ test('selected-key model discovery includes the success envelope required by the
 
 const url = path => new URL(path, 'http://synthetic.invalid')
 
+test('management lists preserve session roles and reject writes and unconfigured queries', () => {
+  for (const path of ['/api/management/keys', '/api/operations/plans', '/api/operations/instances']) {
+    const root = createUIFixture({ role: 100 })
+    assert.deepEqual(root.response(url(path)).body, { success: true, data: [] })
+    assert(root.response(url(path), 'POST').violation)
+    assert(root.response(url(path + '?extra=1')).violation)
+    assert(createUIFixture({ role: 1 }).response(url(path)).violation)
+    const admin = createUIFixture({ role: 10 }).response(url(path))
+    if (path === '/api/management/keys') assert.deepEqual(admin.body, { success: true, data: [] })
+    else assert.match(admin.violation, /Non-Root/)
+  }
+})
+
 test('unknown GET and every unrequested mutation fail closed rather than returning synthetic success', () => {
   const fixture = createUIFixture()
   for (const [method, path] of [['GET', '/api/data/new-private-endpoint'], ['GET', '/api/unconfigured'], ['POST', '/api/channel'], ['DELETE', '/api/user/self'], ['PUT', '/api/option']]) {

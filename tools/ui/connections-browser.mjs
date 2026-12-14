@@ -38,7 +38,10 @@ try {
   const origin = `http://127.0.0.1:${server.address().port}`
   const { chromium } = await import(process.env.MYAPI_PLAYWRIGHT_MODULE ? pathToFileURL(process.env.MYAPI_PLAYWRIGHT_MODULE).href : 'playwright')
   browser = await chromium.launch({ headless: true })
-  const cases = Object.keys(codes).flatMap(language => [320, 390, 768, 1024, 1280, 1440].map(width => ({ language, width })))
+  const cases = Object.keys(codes).flatMap(language => [320, 390, 768, 1024, 1280, 1440].map(width => ({ language, width, theme: 'light' })))
+  for (const language of ['en', 'zh']) {
+    for (const width of [390, 1280]) cases.push({ language, width, theme: 'dark' })
+  }
   for (const item of cases) {
     const displayedLanguage = item.language === 'zh' ? 'zh' : 'en'
     const dictionary = translations[displayedLanguage]
@@ -46,7 +49,8 @@ try {
     const mobile = item.width < 1024
     const fixture = createUIFixture({ role: 100, language: codes[item.language], personalPolicy: true })
     const associations = createConnectionKeyFixture()
-    const context = await browser.newContext({ viewport: { width: item.width, height: 960 }, reducedMotion: 'reduce', colorScheme: 'light', serviceWorkers: 'block' })
+    const context = await browser.newContext({ viewport: { width: item.width, height: 960 }, reducedMotion: 'reduce', colorScheme: item.theme, serviceWorkers: 'block' })
+    await context.addCookies([{ name: 'vite-ui-theme', value: item.theme, url: origin }])
     await context.addInitScript(language => localStorage.setItem('i18nextLng', language), codes[item.language])
     const errors = [], violations = [], external = [], requests = [], consoleErrors = [], responses = []
     let failDetail = false, empty = false, deny = false
@@ -69,7 +73,11 @@ try {
         // The grid reads its cards' observations at once; a page reads one.
         const ids = (url.searchParams.get('channel_ids') || '').split(',').map(Number)
         assert(ids.length > 0 && ids.every(id => [1, 2].includes(id)), 'Saved observations are scoped by connection ID')
-        return route.fulfill({ json: { success: true, data: { items: ids.includes(2) ? [{ channel_id: 2, name: 'Synthetic subscription connection', metric_type: 'codex_rate_limit', unit: 'percent', status: 'error', observed_at: FIXTURE_TIME / 1000, source: 'codex_wham_usage_primary', window_seconds: 18000, current_available: 45 }] : [] } } })
+        const items = ids.includes(2) ? [{ channel_id: 2, name: 'Synthetic subscription connection', metric_type: 'codex_rate_limit', unit: 'percent', status: 'error', observed_at: FIXTURE_TIME / 1000, source: 'codex_wham_usage_primary', window_seconds: 18000, current_available: 45 }] : []
+        return route.fulfill({ json: { success: true, data: {
+          items, source_complete: true, items_complete: true,
+          total_items: items.length, returned_items: items.length,
+        } } })
       }
       const response = fixture.response(url, request.method())
       if (response.violation) { violations.push(response.violation); return route.fulfill({ status: 503, json: { success: false } }) }
@@ -88,7 +96,7 @@ try {
     })
     const capture = async state => {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No horizontal viewport overflow')
-      const file = `connections-${state}-${item.language}-${item.width}.png`
+      const file = `connections-${state}-${item.language}-${item.width}-${item.theme}.png`
       await page.screenshot({ path: resolve(output, file), animations: 'disabled' })
       report.screenshots.push({ file, state, ...item }); persist()
     }
@@ -98,6 +106,7 @@ try {
       const first = inventory.locator('[data-connection-link="1"]')
       await first.waitFor()
       assert.equal(await page.locator('html').getAttribute('lang'), displayedLanguage === 'zh' ? 'zh-Hans' : 'en', 'Stored language resolves to a supported interface language')
+      assert.equal(await page.locator('html').evaluate(el => el.classList.contains('dark')), item.theme === 'dark')
       assert(requests.some(request => request.path === '/api/channel/search' && request.params.keyword === 'Synthetic' && request.params.p === '2' && request.params.status === 'enabled'))
       await capture('list')
       await first.focus(); await page.keyboard.press('Enter')

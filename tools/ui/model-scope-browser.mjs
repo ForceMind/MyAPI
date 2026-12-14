@@ -189,8 +189,9 @@ try {
 
   for (const item of baseScenarios) {
     const t = (key) => {
-      const value = translations[item.language][key]
-      assert(value, `Missing ${item.language} translation: ${key}`)
+      assert(translations[item.language]?.[key], `Missing ${item.language} translation: ${key}`)
+      const value = translations[item.language === 'zh' ? 'zh' : 'en'][key]
+      assert(value, `Missing display translation: ${key}`)
       return value
     }
     const name = `advanced-model-scope-${item.language}-${item.width}-${item.theme}`
@@ -577,6 +578,12 @@ try {
       `${name}: ${item.initial} backend semantics select ${expectedInitialMode}`
     )
     if (item.initial !== 'blocked') {
+      const saved = dialog.getByRole('button', {
+        name: t('Saved model IDs ({{count}})').replace('{{count}}', '1'),
+        exact: true,
+      })
+      assert.equal(await saved.getAttribute('aria-expanded'), 'false')
+      await saved.click()
       const retainedModelId = dialog.getByText(retainedModel, { exact: true })
       await retainedModelId.waitFor()
       assert.equal(

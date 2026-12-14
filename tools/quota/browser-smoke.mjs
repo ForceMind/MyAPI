@@ -213,7 +213,23 @@ try {
     }
     throw new Error(`Source control unreachable through real scrolling: ${await locator.textContent()}; geometry=${JSON.stringify(geometry)}`)
   }
-  const trend = () => page.getByTestId('quota-history-trend').first()
+  const workspace = page.getByRole('navigation', { name: label('Channel workspace'), exact: true })
+  const inventory = workspace.getByRole('link', { name: label('Channel inventory'), exact: true })
+  const trend = () => page.getByTestId('channel-quota-changes-panel').getByTestId('quota-history-trend')
+  async function openQuotaEvidence() {
+    await workspace.getByRole('link', { name: label('Quota evidence'), exact: true }).click()
+    const panel = page.getByTestId('channel-quota-changes-panel')
+    // The two synthetic windows share a label. Verify the selected series on the wire.
+    const before = historyRequests.length
+    if (page.viewportSize().width >= 1280) {
+      await panel.getByRole('complementary', { name: label('Account window directory') })
+        .getByRole('button').filter({ hasText: 'Shared Codex channel' }).first().click()
+    } else {
+      await panel.getByLabel(label('Detailed series'), { exact: true }).selectOption('1:' + 'a'.repeat(64))
+    }
+    await trend().waitFor({ state: 'visible' })
+    assert(historyRequests.slice(before).some(request => request.series_id === 'a'.repeat(64)), 'the chosen account window is queried by its saved identity')
+  }
   async function checkChart(scope, style) {
     await scope.getByLabel(label('Chart style'), { exact: true }).selectOption(style)
     const chart = scope.getByTestId(`quota-history-chart-${style}`)
@@ -324,20 +340,21 @@ try {
   else process.env.MYAPI_BROWSER_FUNDING_MODE = previousFundingMode
 
   await page.goto(`${origin}/channels`, { waitUntil: 'networkidle' })
-  await trend().waitFor({ state: 'visible' })
+  await openQuotaEvidence()
   await checkControls(trend())
   await trend().screenshot({ path: resolve(output, 'channel-consumption.png') })
 
   // Latest failure must remain visible without discarding valid historical data.
   latestError = true
   await page.reload({ waitUntil: 'networkidle' })
-  await trend().waitFor({ state: 'visible' })
+  await openQuotaEvidence()
   await checkChart(trend(), 'bar')
   assert((await trend().innerText()).includes(label('Latest raw sample')), 'latest status displayed separately')
   await trend().screenshot({ path: resolve(output, 'channel-latest-error.png') })
   latestError = false
   await page.reload({ waitUntil: 'networkidle' })
 
+  await inventory.click()
   // Exercise the existing channel-row entry, rather than a test-only component.
   await page.getByRole('button', { name: label('Open menu'), exact: true }).last().click()
   await page.getByRole('menuitem', { name: label('Query Balance'), exact: true }).click()
@@ -378,8 +395,7 @@ try {
   await page.keyboard.press('Escape')
 
   // Exercise the real Codex channel editor and local-login import wizard.
-  await page.getByRole('button', { name: label('Open menu'), exact: true }).last().click()
-  await page.getByRole('menuitem', { name: label('Edit'), exact: true }).click()
+  await page.getByRole('button', { name: label('Edit'), exact: true }).click()
   const channelEditor = page.getByRole('dialog').filter({ hasText: label('Edit Channel') }).last()
   await channelEditor.waitFor({ state: 'visible' })
   await channelEditor.getByRole('button', { name: label('Import local Codex'), exact: true }).click()
@@ -416,11 +432,12 @@ try {
   for (const viewport of [{ width: 320, height: 740 }, { width: 390, height: 844 }, { width: 1280, height: 600 }]) {
     await page.setViewportSize(viewport)
     await page.goto(`${origin}/channels`, { waitUntil: 'networkidle' })
-    await trend().waitFor({ state: 'visible' })
+    await openQuotaEvidence()
     await checkChart(trend(), 'bar')
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `no page overflow at ${viewport.width}`)
     await showWholeChart(trend(), viewport.height - 80)
     await page.screenshot({ path: resolve(output, `channel-chart-${viewport.width}x${viewport.height}.png`) })
+    await inventory.click()
     const rowMenu = page.getByRole('button', { name: label('Open menu'), exact: true }).last()
     // Real wheel scrolling, not scrollIntoView (which can scroll an
     // overflow:hidden ancestor programmatically and hide a production bug).
@@ -453,6 +470,7 @@ try {
   await unknownRow.getByText(label('Usage pending review'), { exact: true }).waitFor({ state: 'visible' })
   // The request's details open as its own page (design direction 3).
   await unknownRow.getByTitle(label('Click to view full details')).click()
+  await page.getByTestId('request-page').getByRole('tab', { name: label('Diagnosis'), exact: true }).click()
   const reviewDialog = page.getByTestId('request-page').filter({ has: page.getByRole('button', { name: label('Advanced: manual reconciliation'), exact: true }) })
   await reviewDialog.waitFor()
   assert.equal(new URL(page.url()).pathname, '/usage-logs/request/usage-review-fixture')

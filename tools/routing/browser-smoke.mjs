@@ -157,10 +157,9 @@ try {
     await page.screenshot({ path: resolve(output, `${name}.png`), fullPage: true })
   }
   await page.goto(`${origin}/channels`, { waitUntil: 'networkidle' })
-  const menu = page.getByRole('button', { name: label('Open menu'), exact: true }).last()
-  await reach(menu)
-  await menu.click()
-  await page.getByRole('menuitem', { name: label('Edit'), exact: true }).click()
+  const edit = page.getByRole('button', { name: label('Edit'), exact: true })
+  await reach(edit)
+  await edit.click()
   const drawer = page.getByRole('dialog').filter({ hasText: label('Edit Channel') }).last()
   const evidence = drawer.getByRole('region', { name: label('Model discovery evidence'), exact: true })
   const refresh = evidence.getByRole('button', { name: label('Refresh model discovery'), exact: true })
@@ -198,6 +197,8 @@ try {
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 640 })
     await page.goto(`${origin}/channels`, { waitUntil: 'networkidle' })
+    await page.getByRole('navigation', { name: label('Channel workspace') })
+      .getByRole('link', { name: label('Routing Preview'), exact: true }).click()
     await page.getByLabel(label('Routing preview model'), { exact: true }).fill('public-model')
     await page.getByLabel(label('Routing preview request path'), { exact: true }).fill('/v1/responses')
     await page.getByRole('button', { name: label('Preview routing'), exact: true }).click()

@@ -38,7 +38,7 @@ const ownerReads = new Set([
   '/api/user/topup/info', '/api/user/topup/self', '/api/user/aff', '/api/subscription/self',
   '/api/user/prompt-learning', '/api/user/prompt-learning/versions', '/api/user/prompt-learning/runs',
 ])
-const rootPrefixes = ['/api/option', '/api/system-info', '/api/system-task', '/api/quota-writer', '/api/ratio_sync', '/api/custom-oauth-provider', '/api/performance']
+const rootPrefixes = ['/api/operations', '/api/option', '/api/system-info', '/api/system-task', '/api/quota-writer', '/api/ratio_sync', '/api/custom-oauth-provider', '/api/performance']
 
 export function createUIFixture({ role = 100, language = 'en', setupComplete = true, sidebar = false, longText = false, playgroundDisabled = false, pricingEnabled = false, settlementReviews = false, personalPolicy = false, unrepresentableKeyTotal = false, commercialShell = false } = {}) {
   // quotaFixtures accepts time through Date.now. Override only during its
@@ -208,6 +208,12 @@ export function createUIFixture({ role = 100, language = 'en', setupComplete = t
         case '/api/models': case '/api/models/search': body = ok({ ...page([{ id: 1, model_name: 'synthetic-text-model', description: LONG_NAME, status: 1, sync_official: 0, created_time: now - 600, updated_time: now, name_rule: 0, bound_channels: [], enable_groups: ['default'] }]), vendor_counts: {} }); break
         case '/api/vendors': case '/api/vendors/search': body = ok(page([])); break
         case '/api/models/missing': body = ok([]); break
+        case '/api/management/keys':
+        case '/api/operations/instances':
+        case '/api/operations/plans':
+          if (url.search) return { violation: `Unexpected list query: ${path}` }
+          body = ok([])
+          break
         case '/api/system-info/instances': body = ok([{ node_name: 'synthetic-node', status: 'online', stale_after_seconds: 60, started_at: now - 600, last_seen_at: now, info: { schema_version: 1, node: { name: 'synthetic-node' }, runtime: { version: 'synthetic-ui-fixture', goos: 'linux', goarch: 'amd64', started_at: now - 600 } } }]); break
         case '/api/system-task/list': body = ok([]); break
         case '/api/system-task/current': body = ok(null); break

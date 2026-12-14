@@ -539,6 +539,9 @@ try {
   await capture('loaded')
 
   stage = 'select-target'
+  const configuration = dialog.getByRole('button', { name: t('Migration configuration'), exact: true })
+  requireThat((await configuration.getAttribute('aria-expanded')) === 'false', 'CONFIGURATION_COLLAPSED')
+  await configuration.click()
   const target = dialog.getByRole('combobox', {
     name: t('Target Codex account'),
   })

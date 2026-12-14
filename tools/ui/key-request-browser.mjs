@@ -18,11 +18,15 @@ try {
   const origin = `http://127.0.0.1:${server.address().port}`
   const { chromium } = await import(process.env.MYAPI_PLAYWRIGHT_MODULE ? pathToFileURL(process.env.MYAPI_PLAYWRIGHT_MODULE).href : 'playwright')
   browser = await chromium.launch({ headless: true })
-  for (const { language, width } of [{ language: 'en', width: 1280 }, { language: 'zh', width: 390 }, { language: 'ru', width: 320 }]) {
+  const cases = ['en', 'zh'].flatMap(language => [390, 1280].flatMap(width =>
+    ['light', 'dark'].map(theme => ({ language, width, theme }))))
+  cases.push({ language: 'ru', width: 320, theme: 'light' })
+  for (const { language, width, theme } of cases) {
     const displayedLanguage = language === 'zh' ? 'zh' : 'en'
     const translations = JSON.parse(readFileSync(resolve(repo, `web/src/i18n/locales/${displayedLanguage}.json`))).translation
     const t = key => { assert(translations[key], `Missing ${displayedLanguage}: ${key}`); return translations[key] }
-    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
+    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', colorScheme: theme, serviceWorkers: 'block' })
+    await context.addCookies([{ name: 'vite-ui-theme', value: theme, url: origin }])
     await context.addInitScript(lang => localStorage.setItem('i18nextLng', lang), language === 'zh' ? 'zhCN' : language)
     const external = [], writes = [], pageErrors = [], screenshots = []
     const start = fixture.requests.length
@@ -37,7 +41,7 @@ try {
     page.on('pageerror', error => pageErrors.push(error.message))
     const capture = async state => {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Viewport overflow ${language} ${width} ${state}`)
-      const file = `key-request-${state}-${language}-${width}.png`
+      const file = `key-request-${state}-${language}-${width}-${theme}.png`
       await page.screenshot({ path: resolve(output, file), animations: 'disabled' })
       screenshots.push(file)
     }
@@ -47,6 +51,7 @@ try {
     const keyPage = page.getByTestId('key-page')
     const rows = keyPage.locator('[data-request-row]')
     const request = page.getByTestId('request-page')
+    const diagnosis = request.getByRole('tab', { name: t('Diagnosis'), exact: true })
     const keyName = 'Synthetic same-name Key · 合成同名 Key'
     const param = name => new URL(page.url()).searchParams.get(name)
     const pathname = () => new URL(page.url()).pathname
@@ -73,6 +78,7 @@ try {
     try {
       await page.goto(`${origin}/keys?filter=Synthetic`, { waitUntil: 'networkidle' })
       assert.equal(await page.locator('html').getAttribute('lang'), displayedLanguage === 'zh' ? 'zh-Hans' : 'en', 'Stored language resolves to a supported interface language')
+      assert.equal(await page.locator('html').evaluate(el => el.classList.contains('dark')), theme === 'dark')
       if (!phone) {
         // The row's request action grows with its wrapped label, keeps every
         // word whole and overlaps nothing else in the actions cell.
@@ -96,6 +102,9 @@ try {
       assert.equal(await rows.count(), 4)
       await capture('key-requests')
       await openRequest(0, 'SYNTHETIC-CONTEXT-ERROR')
+      assert.equal(await request.getByRole('tab', { name: t('Body'), exact: true }).getAttribute('aria-selected'), 'true')
+      await diagnosis.click()
+      await page.waitForURL(url => url.searchParams.get('tab') === 'detail')
       await request.getByText(t('Estimated input Tokens'), { exact: true }).waitFor()
       await request.getByText(t('Input exceeds the upstream context window. Shorten the input and try again.'), { exact: true }).waitFor()
       await capture('request-diagnosis')
@@ -123,6 +132,7 @@ try {
       await capture('missing-body')
       await backToKey('98')
       await openRequest(3, 'SYNTHETIC-PREFLIGHT-REJECTED')
+      await diagnosis.click()
       await request.getByText(t('Blocked before upstream'), { exact: true }).waitFor()
       await request.getByText(t('Configured input limit'), { exact: true }).waitFor()
       await capture('preflight-rejected')
@@ -172,6 +182,7 @@ try {
       // A pasted Request ID (earlier link form) opens its page directly.
       await page.goto(`${origin}/usage-logs/common?requestId=SYNTHETIC-PREFLIGHT-REJECTED&inspect=request`, { waitUntil: 'networkidle' })
       await request.getByText('SYNTHETIC-PREFLIGHT-REJECTED', { exact: true }).first().waitFor()
+      await diagnosis.click()
       await request.getByText(t('Blocked before upstream'), { exact: true }).waitFor()
       assert.equal(pathname(), '/usage-logs/request/SYNTHETIC-PREFLIGHT-REJECTED')
       await capture('direct-request')
@@ -180,11 +191,11 @@ try {
       assert(reads.some(item => item.path === '/api/log' && item.request_id === 'SYNTHETIC-PREFLIGHT-REJECTED'), 'The Request ID is looked up exactly')
       assert(!reads.some(item => /\/key$/.test(item.path)), 'No secret Key retrieval')
       assert.deepEqual(writes, []); assert.deepEqual(external, []); assert.deepEqual(pageErrors, [])
-      report.journeys.push({ language, displayedLanguage, width, result: 'passed', checks: ['key-row-opens-key-page', 'visible-key-id-scope', 'same-name-and-legacy-exclusion', 'request-diagnosis', 'http200-sse-error-body-tab', 'sse-tab-raw', 'completed-with-usage-not-provided', 'missing-body', 'back-one-level-with-focus', 'stable-id-list-and-stat', 'pagination', 'return-filter-and-focus', 'close-returns-focus', 'legacy-keyId-link', 'legacy-inspect-request-link', 'request-id-direct-open', 'no-external-or-write-or-secret-requests'], screenshots })
+      report.journeys.push({ language, displayedLanguage, width, theme, result: 'passed', checks: ['key-row-opens-key-page', 'visible-key-id-scope', 'same-name-and-legacy-exclusion', 'request-diagnosis', 'http200-sse-error-body-tab', 'sse-tab-raw', 'completed-with-usage-not-provided', 'missing-body', 'back-one-level-with-focus', 'stable-id-list-and-stat', 'pagination', 'return-filter-and-focus', 'close-returns-focus', 'legacy-keyId-link', 'legacy-inspect-request-link', 'request-id-direct-open', 'no-external-or-write-or-secret-requests'], screenshots })
       persist()
     } catch (error) {
-      await page.screenshot({ path: resolve(output, `key-request-failure-${language}-${width}.png`) }).catch(() => {})
-      report.journeys.push({ language, displayedLanguage, width, result: 'failed', error: error.message, pageErrors, external, writes, screenshots }); persist(); throw error
+      await page.screenshot({ path: resolve(output, `key-request-failure-${language}-${width}-${theme}.png`) }).catch(() => {})
+      report.journeys.push({ language, displayedLanguage, width, theme, result: 'failed', error: error.message, pageErrors, external, writes, screenshots }); persist(); throw error
     } finally { await context.close() }
   }
   report.result = 'passed'; persist()
