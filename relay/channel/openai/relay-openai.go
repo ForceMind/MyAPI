@@ -109,15 +109,15 @@ type chatResponseCompletionEvidence struct {
 	invalid         bool
 }
 
-func (e *chatResponseCompletionEvidence) observe(data []byte, upstreamStatus int) {
+func (e *chatResponseCompletionEvidence) observe(data []byte, upstreamStatus int) (plainText bool) {
 	if sensitiveOpenAIResponseError(data, upstreamStatus) != nil {
 		e.invalid = true
-		return
+		return false
 	}
 	var response dto.ChatCompletionsStreamResponse
 	if err := common.Unmarshal(data, &response); err != nil {
 		e.invalid = true
-		return
+		return false
 	}
 	if e.seenChoices == nil {
 		e.seenChoices = make(map[int]struct{})
@@ -129,6 +129,12 @@ func (e *chatResponseCompletionEvidence) observe(data []byte, upstreamStatus int
 			e.finishedChoices[choice.Index] = struct{}{}
 		}
 	}
+	if e.invalid || response.Object != "chat.completion.chunk" || response.Usage != nil || len(response.Choices) != 1 {
+		return false
+	}
+	choice := response.Choices[0]
+	return choice.FinishReason == nil && choice.Logprobs == nil && choice.Delta.GetContentString() != "" &&
+		choice.Delta.ReasoningContent == nil && choice.Delta.Reasoning == nil && len(choice.Delta.ToolCalls) == 0
 }
 
 func (e *chatResponseCompletionEvidence) complete() bool {
@@ -191,6 +197,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	var toolCount int
 	var usage = &dto.Usage{}
 	var lastStreamData string
+	var firstTextSent, lastSent, lastPlainText bool
 	var usageStreamData string
 	var secondLastStreamData string
 	seenStreamToolCalls := make(map[string]struct{})
@@ -199,7 +206,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	var sensitiveStreamError *types.NewAPIError
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
-		if lastStreamData != "" {
+		if lastStreamData != "" && !lastSent {
 			if err := HandleStreamFormat(c, info, lastStreamData, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent); err != nil {
 				if common.SensitiveRequestDiagnostics(c) {
 					logger.LogError(c, "error handling stream format: "+err.Error())
@@ -211,7 +218,8 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		}
 		if len(data) > 0 {
 			if info.RelayMode == relayconstant.RelayModeChatCompletions {
-				completionEvidence.observe(common.StringToByteSlice(data), resp.StatusCode)
+				lastPlainText = completionEvidence.observe(common.StringToByteSlice(data), resp.StatusCode) &&
+					info.RelayFormat == types.RelayFormatOpenAI && !info.ChannelSetting.ForceFormat && !info.ChannelSetting.ThinkingToContent
 			}
 			if common.SensitiveRequestDiagnostics(c) {
 				if sensitiveStreamError = sensitiveOpenAIResponseError(common.StringToByteSlice(data), resp.StatusCode); sensitiveStreamError != nil {
@@ -227,6 +235,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			}
 			secondLastStreamData = lastStreamData
 			lastStreamData = data
+			lastSent = false
 			collectStreamFunctionCallNames(data, seenStreamToolCalls, &streamFunctionCallNames)
 			if err := processTokenData(info.RelayMode, data, &responseTextBuilder, &toolCount); err != nil {
 				logger.LogError(c, "error processing stream token data: "+err.Error())
@@ -237,6 +246,13 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 					return
 				}
 				sr.Error(err)
+			} else if lastPlainText && !firstTextSent {
+				// Keep the chunk for usage and completion evidence, but don't
+				// wait for another event before flushing the first text.
+				firstTextSent, lastSent = true, true
+				if err := HandleStreamFormat(c, info, data, false, false); err != nil {
+					sr.Error(err)
+				}
 			}
 		}
 	})
@@ -252,6 +268,12 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	if info.RelayMode == relayconstant.RelayModeChatCompletions && info.RelayFormat == types.RelayFormatOpenAI &&
 		(!c.GetBool(helper.ContextKeyExactStreamTerminator) || info.StreamStatus == nil ||
 			info.StreamStatus.EndReason != relaycommon.StreamEndReasonDone || (c.Request != nil && c.Request.Context().Err() != nil)) {
+		// Preserve a complete buffered text delta, never a provisional usage tail.
+		if lastPlainText && !lastSent {
+			if err := HandleStreamFormat(c, info, lastStreamData, false, false); err != nil {
+				info.StreamStatus.RecordError(err.Error())
+			}
+		}
 		return nil, sensitiveOpenAIProtocolError(fmt.Errorf("incomplete upstream Chat stream"), resp.StatusCode)
 	}
 
@@ -282,7 +304,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	}
 
 	if info.RelayFormat == types.RelayFormatOpenAI {
-		if shouldSendLastResp {
+		if shouldSendLastResp && !lastSent {
 			if err := sendStreamData(c, info, lastStreamData, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent); err != nil {
 				completionEvidence.invalid = true
 			}

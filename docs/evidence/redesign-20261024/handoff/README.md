@@ -4,7 +4,7 @@
 
 ### 2026-12-13 · dev 原生 Chat 断流
 
-从 [当前任务清单](../TASKS.md#当前任务清单) 接手。首批候选由 OpenAI Chat 适配器判定精确终止符和扫描状态，异常中断交回已有派发收尾，公开 API 与 Playground 共用流内错误输出。验收入口为 `controller/stream_terminal_settlement_test.go` 和 `relay/channel/openai`，待候选自身 Actions。后续为旧任务防重放和浏览器回归。保护原检出的分叉和草稿，禁止将历史部署状态当作当前读数。
+从 [当前任务清单](../TASKS.md#当前任务清单) 接手。首批候选由 OpenAI Chat 适配器判定精确终止符和扫描状态，异常中断交回已有派发收尾，公开 API 与 Playground 共用流内错误输出。验收入口为 `controller/stream_terminal_settlement_test.go` 和 `relay/channel/openai`，首轮 `672f45a` 单帧断流回归失败。复验候选仅提前写出首个可透传的纯文本帧，控制帧、转换和用量尾帧沿用旧流程。该改动不证明生产延迟收益。后续为旧任务防重放和浏览器回归。保护原检出的分叉和草稿，禁止将历史部署状态当作当前读数。
 
 ### 2026-12-09 · Codex Chat 选路回归
 

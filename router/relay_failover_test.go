@@ -242,6 +242,11 @@ func TestRelayFailoverActualDispatch(t *testing.T) {
 			require.EqualValues(t, test.wantB, calls[1].Load(), response.Body.String())
 			require.Zero(t, calls[2].Load(), "third group must not bypass total attempt bound")
 			require.Equal(t, test.wantStatus, response.Code, response.Body.String())
+			if test.partial {
+				require.Contains(t, response.Body.String(), `"content":"partial"`)
+				require.Equal(t, 1, strings.Count(response.Body.String(), `data: {"error":`))
+				require.NotContains(t, response.Body.String(), "[DONE]")
+			}
 			require.Equal(t, test.wantStatus == 200 && !test.partial, affinityEligible, "only confirmed successful completion may update affinity")
 			require.NoError(t, db.First(&token, token.Id).Error)
 			if test.fixed && (test.status == 503 || test.disconnect || test.deadline) {

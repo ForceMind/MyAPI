@@ -6,10 +6,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ForceMind/MyAPI/constant"
 	relaycommon "github.com/ForceMind/MyAPI/relay/common"
 	relayconstant "github.com/ForceMind/MyAPI/relay/constant"
+	"github.com/ForceMind/MyAPI/relaykit/dto"
 	"github.com/ForceMind/MyAPI/relaykit/types"
 	"github.com/ForceMind/MyAPI/service"
 	"github.com/gin-gonic/gin"
@@ -27,6 +29,88 @@ func completionTestRelayInfo() *relaycommon.RelayInfo {
 		DisablePing: true,
 		RelayMode:   relayconstant.RelayModeChatCompletions,
 		RelayFormat: types.RelayFormatOpenAI,
+	}
+}
+
+func TestNativeChatFlushesFirstTextBeforeNextUpstreamEvent(t *testing.T) {
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	const role = `data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant"}}]}` + "\n\n"
+	const text = "data: " + completionContentChunk + "\n\n"
+	const finish = "data: " + completionFinishChunk + "\n\n"
+	const reported = `data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}` + "\n\n"
+	const done = "data: [DONE]\n\n"
+	for _, tc := range []struct {
+		name, prefix, tail, expected string
+		includeUsage                bool
+	}{
+		{"filter usage", "", finish + reported + done, finish + done, false},
+		{"preserve role and usage", role, finish + reported + done, finish + reported + done, true},
+		{"text is final data", "", done, done, false},
+		{"interrupted after text", "", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader, upstream := io.Pipe()
+			type result struct {
+				usage *dto.Usage
+				err   *types.NewAPIError
+			}
+			resultCh := make(chan result, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				c, _ := gin.CreateTestContext(w)
+				c.Request = r
+				info := completionTestRelayInfo()
+				info.ShouldIncludeUsage = tc.includeUsage
+				usage, apiErr := OaiStreamHandler(c, info, &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"text/event-stream"}},
+					Body:       io.NopCloser(io.MultiReader(strings.NewReader(tc.prefix+text), reader)),
+				})
+				resultCh <- result{usage, apiErr}
+			}))
+			defer server.Close()
+			defer upstream.Close()
+			defer reader.Close()
+
+			client := server.Client()
+			client.Timeout = 5 * time.Second
+			resp, err := client.Post(server.URL+"/v1/chat/completions", "application/json", nil)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			// The upstream pipe remains open and empty until the client has
+			// actually read the entire first text event, including its boundary.
+			first := make([]byte, len(tc.prefix+text))
+			_, err = io.ReadFull(resp.Body, first)
+			require.NoError(t, err)
+			require.Equal(t, tc.prefix+text, string(first))
+			if tc.tail != "" {
+				_, err = io.WriteString(upstream, tc.tail)
+				require.NoError(t, err)
+			}
+			require.NoError(t, upstream.Close())
+			rest, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, string(rest))
+
+			got := <-resultCh
+			if tc.tail == "" {
+				require.NotNil(t, got.err)
+				assert.True(t, types.IsSkipRetryError(got.err))
+				assert.Nil(t, got.usage)
+				return
+			}
+			require.Nil(t, got.err)
+			require.NotNil(t, got.usage)
+			require.NotNil(t, got.usage.BillingUsage)
+			if tc.tail == done {
+				assert.True(t, got.usage.BillingUsage.Estimated)
+			} else {
+				assert.Equal(t, 5, got.usage.TotalTokens)
+				assert.False(t, got.usage.BillingUsage.Estimated)
+			}
+		})
 	}
 }
 
