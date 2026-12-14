@@ -7,7 +7,9 @@
 以 `d4b60a0` 接续下方两份首次失败记录。先查明 Linux 停服观测和 Full 清理选择各自失败的条件，再按证据决定修复。仅 dev，Actions 合成验证，不访问生产。后续按下方剩余验收与依赖推进。
 
 - 原始失败分别缺少 `stopped_scan` 的模式及错误码、清理回执的失败条件。脚本补充受限错误码，区分删除授权、归档变化、恢复引用、受保护的中间备份、计划状态、候选与保留集合。保留原断言，不重试清理。
-- 待 Actions 验证的假设：`writer_guard.py` 两次检查之间描述符消失又被复用，可使两类扫描都返回 `PROC_SCAN_RACE`。用真实 Linux 描述符定点复用验证；再以相同错误注入中间备份，核对恢复引用和最新备份都保留、无可删项。合成路径不能反推历史原因。未修改产品逻辑。
+- [Linux 回归](https://github.com/ForceMind/MyAPI/actions/runs/49350493461/job/151870140016) 第 8、9、46 例已通过。已验证的充分条件为 `writer_guard.py` 两次检查之间描述符消失又被复用，可使两类扫描都返回 `PROC_SCAN_RACE`。用真实 Linux 描述符定点复用验证；再以相同错误注入中间备份，核对恢复引用和最新备份都保留、无可删项。合成路径不能反推历史原因。未修改产品逻辑。
+- `269be52` [常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49350493461) 12 项成功、10 项跳过。[备份验收](https://github.com/ForceMind/MyAPI/actions/runs/49358410584) 14 项成功、9 项跳过，Full 和 Lite 首轮均只删中间一份，保留两份，停服后合成调整仍在，恢复端请求数为零。历史触发因素未确定，后续若再现以细分失败码继续。
+- [269be52 Full 原包](https://github.com/ForceMind/MyAPI/actions/runs/49365549881) API 20 项通过，包含真实临时 SQLite 的重启、恢复、受限用户、合成账务和同源静态资源。`rehearse_codex_sync_full_cutover.py` 绑定该原包和构建记录，待 Actions 核对镜像身份、排空、长流、停服备份和账务。沿用历史固定基线 `d14371a`，不将其视作当前线上状态。
 
 ### 2026-12-13 · dev 代码复核与验收
 

@@ -1,4 +1,4 @@
-"""Rehearse the Codex routing fix against the Full image in service."""
+"""Rehearse the relay candidate against the pinned historical Full image."""
 
 from contextlib import ExitStack
 import json
@@ -28,17 +28,17 @@ IN_SERVICE = Bundle(
 )
 
 CANDIDATE = Bundle(
-    version="codex-routing-fix",
-    artifact=16276156204,
-    build_record=16276071281,
-    run="48288895748",
-    source="8b7db61d2aa7016eacad018597587abc52230adf",
-    tree="c78bd0fc83cc1f9b8192330824ab95b1ddb9313e",
-    zip_hash="0cdfc0f29ee5eaa54cea6db20c73ea2a6381bd1043e0b37f17c57a2fc15fdfb5",
-    record_hash="36fd20f87046e4b665428879fa09b107169aace0190948f7513795aebc81ac08",
-    bundle_manifest_hash="c18a37a3a7946b508757cfeb86c4d70ad00dc120a6b958a713f244381d3c6eff",
-    buildx_manifest="sha256:ec9ef9edad312ad54063fafdf711e68250ac60d0719cee5d4e0d695c41f1964d",
-    config="sha256:5fedc0a990b52df5e11fa06ca981e595e677c5b09119cd62bf2ce31f170b17ba",
+    version="relay-269be52",
+    artifact=16798810874,
+    build_record=16798745936,
+    run="49365549881",
+    source="269be5290039b195d9e79bc8d20feb561eb30fb5",
+    tree="6deda83359eae183c3c1ead7b767f3800b9e73ec",
+    zip_hash="5f5ab4d7a397c250a2234095737a6aad271709afe1b2be2ecd484b286e82ba0d",
+    record_hash="39fb5887afec7e2ce0d049abe560473c651b7e356e553996f0fee9a58f2a7bec",
+    bundle_manifest_hash="4d27dd2fa68c7f670f9d7cee19f368a5d57c84aaabd1bd4b52822ee61f36c736",
+    buildx_manifest="sha256:41efc279ca6c441b9db3de75a9217e66c2c1ce5b2357ff5f33185181a1bca8f0",
+    config="sha256:b037213c1efe222a776f6f900ee28ada82ff5b8a7869b50d76290f28127808f4",
 )
 
 
