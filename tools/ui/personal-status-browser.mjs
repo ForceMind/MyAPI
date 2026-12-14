@@ -234,7 +234,7 @@ async function verifyUsers(page, scenario) {
     assert(text.includes(`${tr('Revenue', scenario.language)}:`), 'Commercial Users retains revenue')
   } else {
     await page.getByText(tr('Policy status unknown', scenario.language), { exact: true }).waitFor()
-    await page.getByText('59', { exact: true }).waitFor()
+    await page.getByText('59', { exact: true }).filter({ visible: true }).waitFor()
     assert.equal(await page.getByRole('progressbar').count(), 0)
     const text = await body()
     for (const amount of amounts) assert(!text.includes(amount), `Unconfirmed funding hides ${amount}`)
@@ -254,7 +254,7 @@ async function verifyLogs(page, scenario) {
     await row.getByTitle(tr('Click to view full details', scenario.language), { exact: true }).click()
     const detail = page.getByTestId('request-page')
     await detail.getByRole('tab', { name: tr('Diagnosis', scenario.language), exact: true }).click()
-    await detail.getByText(tr(index < 2 ? 'Request succeeded' : 'Request failed', scenario.language), { exact: true }).first().waitFor()
+    await detail.getByText(tr(index < 2 ? 'Upstream completed' : 'Request failed', scenario.language), { exact: true }).first().waitFor()
     if (index === 1) {
       // Explicit upstream-reported zero is valid evidence, never Unknown.
       assert.equal(await detail.getByText(tr('Unknown', scenario.language), { exact: true }).count(), 0)

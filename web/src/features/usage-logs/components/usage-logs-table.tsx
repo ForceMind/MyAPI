@@ -261,6 +261,10 @@ function UsageLogsTableContent({ logCategory }: UsageLogsTableProps) {
       // height inside the scrollable page, leaving only the filter toolbar
       // visible. Keep the bounded flex viewport for desktop only.
       fixedHeight={!isMobile}
+      // Let tall filters and pagination scroll instead of compressing the
+      // table body behind its sticky header on short desktop viewports.
+      className={isMobile ? undefined : 'overflow-y-auto'}
+      tableClassName={isMobile ? undefined : 'min-h-56'}
       emptyTitle={isError ? t('Failed to load logs') : t('No Logs Found')}
       emptyDescription={
         isError

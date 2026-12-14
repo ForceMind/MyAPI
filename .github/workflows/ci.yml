@@ -797,7 +797,7 @@ jobs:
     # credential candidate 38902455293; keep all checks and their deadlines.
     # f83f027d needed 29m27s with the 42 connection locale/width journeys.
     # Preserve every assertion and per-action deadline with bounded job margin.
-    timeout-minutes: 35
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.run_browser && 50 || 35 }}
     defaults:
       run:
         working-directory: web
@@ -1601,7 +1601,7 @@ jobs:
     name: Isolated credential maintenance browser and real API
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.run_browser && (github.event.action != 'closed' || github.event.pull_request.merged == true) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     permissions:
       contents: read
       actions: read
@@ -1627,18 +1627,19 @@ jobs:
         with:
           node-version: '22'
       - name: Wait for this run's exact production build
+        timeout-minutes: 15
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for credential_attempt in $(seq 1 60); do
+          for credential_attempt in $(seq 1 180); do
             credential_artifact_ready="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq ".artifacts | any(.name == \"myapi-console-build-$GITHUB_SHA\" and .expired == false)")"
             if [ "$credential_artifact_ready" = true ]; then
               exit 0
             fi
             sleep 5
           done
-          echo 'This run did not produce the expected frontend build within five minutes.' >&2
+          echo 'This run did not produce the expected frontend build within fifteen minutes.' >&2
           exit 1
       - name: Download this run's exact production build
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1

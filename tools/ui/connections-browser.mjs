@@ -223,7 +223,7 @@ try {
       assert.equal(new URL(page.url()).searchParams.get('page'), '2')
       await inventory.locator('[data-connection-link="2"]').click()
       await detail.getByRole('heading', { name: 'Synthetic subscription connection', exact: true }).waitFor()
-      await detail.getByText(t('Usage sample failed'), { exact: true }).waitFor()
+      await detail.getByText(t('WHAM usage sample failed'), { exact: true }).waitFor()
       assert.equal(await detail.getByText('55%', { exact: true }).count(), 0, 'Failed observations do not invent current usage')
       await capture('failed-observation')
       if ((item.language === 'en' && item.width === 1280) || (item.language === 'zh' && item.width === 390)) {

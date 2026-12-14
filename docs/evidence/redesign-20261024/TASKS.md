@@ -10,9 +10,11 @@
 | --- | --- | --- |
 | P1 原生 Chat SSE | `relay/channel/openai/relay-openai.go` 在扫描提前 EOF 后仍进入成功收尾，客户端会看到 [DONE]。 | [首轮 672f45a](https://github.com/ForceMind/MyAPI/actions/runs/49207899309) 11 项通过，后端两例仅一帧正文后 EOF 被错误改成 HTTP 502。保留原断言，修正首个可透传正文的写出时机，新增客户端在假上游继续前读到首帧的验证。[fe45103 复验](https://github.com/ForceMind/MyAPI/actions/runs/49210466068) 12 项通过、10 项条件跳过，含首轮失败两例。公开 API 与 Playground 的假上游正常结束只结算一次；提前 EOF、短读均只派发一次，已提交的流只有一条终止错误，无成功尾帧。两种额度写入模式、普通及严格预算的未知用量保留待核对。 |
 | P1 旧异步任务 | `controller/relay.go` 的 RelayTask 在没有派发凭据时允许 5xx 重试，`relay/relay_task.go` 将发送后断连映射为 500。 | [dac2993 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49214708309) 12 项通过、10 项条件跳过。假上游收单后断连不重放、不自动退预扣，明确拒绝及发送前失败沿原规则。保留 durable 入口。 |
-| P1 核心浏览器 | `tools/ui/connections-browser.mjs` 缺窗口完整性字段，渠道与路由脚本沿用旧菜单，Key 脚本在正文页等待诊断字段。 | 复用下方 beta.78 失败记录。已更新合成数据与入口，[0ba66c3 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49219806797) 12 项成功、10 项条件跳过，[同提交 Chromium](https://github.com/ForceMind/MyAPI/actions/runs/49224757021) 11 项通过、2 项失败、9 项跳过。Key 请求详情 9 场景通过（中英 × 390/1280 × 明暗及俄语偏好回退）。[凭据单项复验](https://github.com/ForceMind/MyAPI/actions/runs/49224757021/job/151447597645) 通过维护、轮换及两组 SQLite API，菜单未读密钥而旧断言要求一次。改为严格零读取。修正 320px 模型弹窗底部留白及验收脚本的入口、可见性和语言判断，待复验。 |
+| P1 核心浏览器 | `tools/ui/connections-browser.mjs` 缺窗口完整性字段，渠道与路由脚本沿用旧菜单，Key 脚本在正文页等待诊断字段。 | 复用下方 beta.78 失败记录。已更新合成数据与入口，[0ba66c3 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49219806797) 12 项成功、10 项条件跳过，[同提交 Chromium](https://github.com/ForceMind/MyAPI/actions/runs/49224757021) 11 项通过、2 项失败、9 项跳过。Key 请求详情 9 场景通过（中英 × 390/1280 × 明暗及俄语偏好回退）。[凭据单项复验](https://github.com/ForceMind/MyAPI/actions/runs/49224757021/job/151447597645) 通过维护、轮换及两组 SQLite API，菜单未读密钥而旧断言要求一次。改为严格零读取。修正 320px 模型弹窗底部留白及验收脚本的入口、可见性和语言判断。[e43637b 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49229522097) 12 项通过、10 项跳过。[同提交浏览器复验](https://github.com/ForceMind/MyAPI/actions/runs/49234008679) 前端超时，凭据单项复验五组流程全通过，备份故障注入未观察到标记撤销。 |
 | P2 迁移并发 | 现有三库作业覆盖暂停与转发竞争、迟到回调及顺序冲突。 | 同账号并发刷新须仅一次获准、另一请求返回忙，释放后能重入。[dac2993 三库日志](https://github.com/ForceMind/MyAPI/actions/runs/49214708309/job/151402325638) 已逐库核对 `concurrent_refresh_for_one_account` 通过，SQLite 沿用单写连接配置。 |
 | P2 版本和部署 | 下方 beta.78 原包与两平台后端资格不能外推当前版本。 | 新原包需绑定源码，隔离恢复及停服后核对用量。Desktop GUI、安装器、Windows ACL、签名与发布需要相应环境和授权。 |
+
+2026-12-14 复验批次。`usage-logs-table.tsx` 在 1280×600 下只剩 29px，详情无法点击。保留桌面表格最小高度，外层允许滚动，移动端仍随内容展开。继续核对菜单、诊断状态、模型回读和权限恢复。备份门禁新增故障类型核对，保留原文件状态断言。仅手动 Chromium 作业按批准调整超时，前端 50 分钟、凭据 35 分钟，等同提交构建最多 15 分钟。待两轮 CI。
 
 仅在 dev 推进，构建和测试均在 GitHub Actions，使用合成数据。未授权生产操作、真实上游或发布。
 

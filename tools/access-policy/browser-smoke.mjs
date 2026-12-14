@@ -157,6 +157,9 @@ try {
   for (const width of [320, 1280]) await screenshot('owner-access-revoked', width, dialog)
   keyPolicy.enabled = true; keyPolicy.revision++ // Simulate another administrator restoring the saved scope.
   await dialog.getByRole('button', { name: label('Refresh'), exact: true }).click()
+  const available = dialog.getByRole('button', { name: label('Available models ({{count}})').replace('{{count}}', '1'), exact: true })
+  assert.equal(await available.getAttribute('aria-expanded'), 'false')
+  await available.click()
   await dialog.getByText(label('Available'), { exact: true }).waitFor()
   await assertTextContrast(
     dialog.getByText(label('Available'), { exact: true }),

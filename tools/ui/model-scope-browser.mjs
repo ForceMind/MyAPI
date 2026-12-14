@@ -780,10 +780,14 @@ try {
         })
         await reload.focus()
         await page.keyboard.press('Enter')
-        await dialog
-          .getByText('gpt-5-codex', { exact: true })
-          .first()
-          .waitFor({ state: 'visible' })
+        const restored = dialog.getByRole('button', {
+          name: t('Saved model IDs ({{count}})').replace('{{count}}', '2'),
+          exact: true,
+        })
+        await reload.waitFor({ state: 'hidden' })
+        if (await restored.getAttribute('aria-expanded') === 'false') await restored.click()
+        await dialog.getByText('gpt-5-codex', { exact: true }).filter({ visible: true }).first().waitFor()
+        await dialog.getByText(retainedModel, { exact: true }).filter({ visible: true }).first().waitFor()
         await dialog
           .getByRole('button', { name: t('Cancel'), exact: true })
           .click()

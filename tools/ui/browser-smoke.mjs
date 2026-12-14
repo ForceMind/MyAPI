@@ -765,7 +765,7 @@ try {
       await page.getByText('synthetic-key', { exact: true }).first().waitFor()
 
       for (const key of ['Remaining quota', 'Used quota']) {
-        const componentLabelText = `${label(key)}${width < 768 ? ':' : ''}`
+        const componentLabelText = label(key)
         const componentLabel = page.getByText(componentLabelText, { exact: true }).filter({ visible: true }).first()
         await componentLabel.waitFor()
         const componentText = (await componentLabel.locator('..').innerText())
@@ -775,7 +775,7 @@ try {
         assert(!componentText.includes(label('Unavailable')), `${width}px ${key} component remains exact`)
       }
 
-      const totalLabel = `${label('Total quota')}${width < 768 ? ':' : ''}`
+      const totalLabel = label('Total quota')
       const totalLabelLocator = page.getByText(totalLabel, { exact: true }).filter({ visible: true }).first()
       await totalLabelLocator.waitFor()
       const totalText = (await totalLabelLocator.locator('..').innerText()).replace(/\s+/g, ' ').trim()

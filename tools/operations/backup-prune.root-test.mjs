@@ -204,6 +204,7 @@ os.fsync=sync;os.unlink=unlink;sys.stdin=io.StringIO(json.dumps(request));space[
     const failed = await call(request, driver, [kind])
     assert.notEqual(failed.status, 0)
     assert.equal(failed.value.deleted, undefined)
+    assert.equal(failed.value.error, 'BUNDLE_OPERATION_UNAVAILABLE', `${kind}: unexpected refusal before the injected OS error`)
     await assert.rejects(lstat(path.join(local.target.directory, 'COMMITTED')), { code: 'ENOENT' })
     const partial = await snapshot(local.target.directory)
     const retried = await call(request)

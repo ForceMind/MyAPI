@@ -48,14 +48,16 @@ vi.mock('@/components/data-table', () => ({
     emptyDescription?: ReactNode
     emptyAction?: ReactNode
     fixedHeight?: boolean
+    className?: string
+    tableClassName?: string
     mobile?: ReactNode
   }) => (
-    <div data-testid='data-table-page'>
+    <div data-testid='data-table-page' className={props.className}>
       {props.fixedHeight === false ? (
         props.mobile
       ) : (
         <>
-          <div>{props.emptyTitle}</div>
+          <div className={props.tableClassName}>{props.emptyTitle}</div>
           <div>{props.emptyDescription}</div>
           {props.emptyAction}
         </>
@@ -144,6 +146,14 @@ describe('usage logs table error state', () => {
     vi.mocked(useMediaQuery).mockReturnValue(false)
   })
 
+  test('desktop keeps scrollable space for rows when filters fill the viewport', () => {
+    mockQuery()
+    render(<UsageLogsTable logCategory='common' />)
+
+    expect(screen.getByTestId('data-table-page')).toHaveClass('overflow-y-auto')
+    expect(screen.getByText('Failed to load logs')).toHaveClass('min-h-56')
+  })
+
   test('shows a non-401 load error and retries from the desktop empty state', () => {
     const refetch = mockQuery()
 
@@ -171,6 +181,7 @@ describe('usage logs table error state', () => {
     vi.mocked(useMediaQuery).mockReturnValue(true)
 
     render(<UsageLogsTable logCategory='common' />)
+    expect(screen.getByTestId('data-table-page')).not.toHaveClass('overflow-y-auto')
 
     expect(screen.getByText('Failed to load logs')).toBeInTheDocument()
     expect(screen.getByText('upstream unavailable')).toBeInTheDocument()
