@@ -54,6 +54,7 @@ async function fixture(t) {
     const selected = path.basename(input.archive_dir)
     assert.ok(observations.has(selected))
     const mode = writerModes.get(selected)
+    if (mode === 'race') throw new OperationsError('PROC_SCAN_RACE', 409)
     if (mode === 'throw') throw new OperationsError('HELPER_FAILED', 503)
     if (mode === 'unknown' || mode === 'blocked') return { schema_version: 1, action: 'archive_scan', status: mode, code: 'SYNTHETIC_USAGE_NOT_CLEAR' }
     const root = await lstat(input.archive_dir, { bigint: true })
@@ -115,6 +116,20 @@ test('catalog retains old directories, corrupt backups and every restore-referen
       await f.unchangedSource()
     })
   }
+})
+
+test('a scan race on the sole middle candidate protects it alongside the restored archive', async t => {
+  const f = await fixture(t)
+  await f.restoreReference('succeeded')
+  f.writerModes.set(id(2), 'race')
+  const plan = await f.engine.preparePrune('primary', id(3), { keepCount: 1 })
+  assert.equal(plan.state, 'no_changes')
+  assert.equal(plan.deletion_authorized, false)
+  assert.deepEqual(plan.selection.protectedIds, [id(1), id(2)])
+  assert.deepEqual(plan.selection.candidateIds, [])
+  assert.deepEqual([...plan.selection.retainedIds].sort(), [id(1), id(2), id(3)])
+  assert.equal(f.helperCalls.some(value => value.action === 'bundle_prune'), false)
+  await f.unchangedSource()
 })
 
 test('unknown, blocked and failed process observations protect an archive without invented zero usage', async t => {

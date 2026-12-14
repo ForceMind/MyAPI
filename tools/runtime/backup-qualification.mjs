@@ -699,9 +699,13 @@ export async function runBackupQualification(env = process.env) {
           keepAll.selection.candidateIds.length === 0 && JSON.stringify(archiveState()) === JSON.stringify(allArchives), 'B4_PRUNE_DEFAULT_CHANGED_ARCHIVES')
         stage = 'prune-plan'
         const prune = cli('backup-prune', ['--after-backup', thirdId, '--keep-count', '1'])
-        demand(prune.state === 'prepared' && prune.deletion_authorized === false && JSON.stringify(prune.selection.candidateIds) === JSON.stringify([secondId]) &&
-          JSON.stringify([...prune.selection.retainedIds].sort()) === JSON.stringify([firstId, thirdId].sort()) &&
-          prune.selection.protectedIds.includes(firstId) && JSON.stringify(archiveState()) === JSON.stringify(allArchives), 'B4_PRUNE_SELECTION_MISMATCH')
+        demand(prune.deletion_authorized === false, 'B4_PRUNE_PLAN_AUTHORIZED')
+        demand(JSON.stringify(archiveState()) === JSON.stringify(allArchives), 'B4_PRUNE_PLAN_CHANGED_ARCHIVES')
+        demand(prune.selection.protectedIds.includes(firstId), 'B4_PRUNE_RESTORE_REFERENCE_UNPROTECTED')
+        demand(!prune.selection.protectedIds.includes(secondId), 'B4_PRUNE_MIDDLE_PROTECTED')
+        demand(prune.state === 'prepared', 'B4_PRUNE_PLAN_NOT_PREPARED')
+        demand(JSON.stringify(prune.selection.candidateIds) === JSON.stringify([secondId]), 'B4_PRUNE_CANDIDATE_MISMATCH')
+        demand(JSON.stringify([...prune.selection.retainedIds].sort()) === JSON.stringify([firstId, thirdId].sort()), 'B4_PRUNE_RETAINED_MISMATCH')
         const wrong = (prune.digest[0] === '0' ? '1' : '0') + prune.digest.slice(1)
         cli('backup-prune', ['--after-backup', thirdId, '--keep-count', '1', '--confirm', prune.id + ':' + wrong], 'PLAN_CONFIRMATION_INVALID')
         demand(JSON.stringify(archiveState()) === JSON.stringify(allArchives), 'B4_PRUNE_WRONG_DIGEST_CHANGED_ARCHIVES')

@@ -316,6 +316,48 @@ print(json.dumps({"unsupported": unsupported, "nested": nested, "cross": cross})
   assert.equal(result.cross.code, 'NESTED_SOURCE_FILESYSTEM')
 })
 
+test('a descriptor reused between proc observations leaves both scans unknown', async t => {
+  const value = await fixture(t)
+  const source = await hold(t, value, sourceProgram, [value.rootfs])
+  const running = guard({ action: 'bind_running', data_dir: value.archive, host_pid: source.pid })
+  assert.equal(running.status, 'observed')
+  await source.close()
+  const results = pure(String.raw`
+pid = os.getpid()
+real_stat = os.stat
+# Restrict this fault injection to the helper's own task. Exercise real proc
+# lookups, closing the descriptor for the first stat and reusing its number
+# before the guard checks whether it actually disappeared.
+def run(request):
+    fd = os.open(os.devnull, os.O_RDONLY)
+    target = f"/proc/{pid}/task/{pid}/fd/{fd}"
+    observations = 0
+    def changing_stat(path, *args, **kwargs):
+        nonlocal observations
+        if path == target:
+            observations += 1
+            if observations == 1:
+                os.close(fd)
+                try:
+                    return real_stat(path)
+                finally:
+                    os.dup2(0, fd)
+        return real_stat(path, *args, **kwargs)
+    try:
+        with patch.object(guard, "visible_ids", return_value=[pid]), patch.object(guard.os, "stat", side_effect=changing_stat):
+            result = capture(lambda: guard.observe(request))
+        return [observations, result]
+    finally:
+        os.close(fd)
+print(json.dumps([run(request) for request in input]))
+`, [
+    { action: 'stopped_scan', data_dir: value.archive, binding: running.binding },
+    { action: 'archive_scan', archive_dir: value.archive },
+  ])
+  assert.equal(results.length, 2)
+  for (const result of results) assert.deepEqual(result, [2, { status: 'unknown', code: 'PROC_SCAN_RACE' }])
+})
+
 test('source stopped_scan still allows readonly FD and private readonly mappings', async t => {
   const value = await fixture(t)
   const source = await hold(t, value, sourceProgram, [value.rootfs])
@@ -325,7 +367,7 @@ test('source stopped_scan still allows readonly FD and private readonly mappings
   for (const mode of ['ro', 'private-map']) {
     const child = await hold(t, value, holderProgram, [value.archive, mode])
     const stopped = guard({ action: 'stopped_scan', data_dir: value.archive, binding: running.binding })
-    assert.equal(stopped.status, 'observed')
+    assert.equal(stopped.status, 'observed', `${mode}: ${/^[A-Z][A-Z0-9_]{0,79}$/.test(stopped.code) ? stopped.code : 'UNCLASSIFIED'}`)
     assert.deepEqual(stopped.binding, running.binding)
     assert.equal(stopped.evidence.old_generation_gone, true)
     assert.equal(Object.hasOwn(stopped.evidence, 'archive_mappings'), false)
