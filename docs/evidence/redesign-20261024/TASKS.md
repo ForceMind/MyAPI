@@ -6,13 +6,17 @@
 
 本轮以 `de1d7169` 为起点。[完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48521743288) 12 项成功、10 项条件跳过。双端签名回执沿用 [MyAPI 与 sub2api 合成验证](https://github.com/ForceMind/MyAPI/actions/runs/48529955046)。原检出有未提交内容及本地独有提交，本轮在同一远端的隔离 dev 检出进行。下方旧版本与生产描述仅为当时记录。
 
+**12 月 14 日验收结论**　应用候选 `0.2.0-beta.79` / `faa5c8ac2493997a321089800fc7a0b40d1cff22` 已通过[常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49310149352)、[Chromium](https://github.com/ForceMind/MyAPI/actions/runs/49318203813)和[三版本非浏览器验收](https://github.com/ForceMind/MyAPI/actions/runs/49328099958)。三次分别为 12、13、16 项成功，10、9、8 项条件跳过。后两次各复验一项，初次失败见下文。保留三库回归及 `relaykit` 目录下的 `GOWORK=off go build ./...`。
+
 | 优先级 | 证据与影响 | 验收、依赖和进度 |
 | --- | --- | --- |
 | P1 原生 Chat SSE | `relay/channel/openai/relay-openai.go` 在扫描提前 EOF 后仍进入成功收尾，客户端会看到 [DONE]。 | [首轮 672f45a](https://github.com/ForceMind/MyAPI/actions/runs/49207899309) 11 项通过，后端两例仅一帧正文后 EOF 被错误改成 HTTP 502。保留原断言，修正首个可透传正文的写出时机，新增客户端在假上游继续前读到首帧的验证。[fe45103 复验](https://github.com/ForceMind/MyAPI/actions/runs/49210466068) 12 项通过、10 项条件跳过，含首轮失败两例。公开 API 与 Playground 的假上游正常结束只结算一次；提前 EOF、短读均只派发一次，已提交的流只有一条终止错误，无成功尾帧。两种额度写入模式、普通及严格预算的未知用量保留待核对。 |
 | P1 旧异步任务 | `controller/relay.go` 的 RelayTask 在没有派发凭据时允许 5xx 重试，`relay/relay_task.go` 将发送后断连映射为 500。 | [dac2993 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49214708309) 12 项通过、10 项条件跳过。假上游收单后断连不重放、不自动退预扣，明确拒绝及发送前失败沿原规则。保留 durable 入口。 |
 | P1 核心浏览器 | `tools/ui/connections-browser.mjs` 缺窗口完整性字段，渠道与路由脚本沿用旧菜单，Key 脚本在正文页等待诊断字段。 | 复用下方 beta.78 失败记录。已更新合成数据与入口，[0ba66c3 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49219806797) 12 项成功、10 项条件跳过，[同提交 Chromium](https://github.com/ForceMind/MyAPI/actions/runs/49224757021) 11 项通过、2 项失败、9 项跳过。Key 请求详情 9 场景通过（中英 × 390/1280 × 明暗及俄语偏好回退）。[凭据单项复验](https://github.com/ForceMind/MyAPI/actions/runs/49224757021/job/151447597645) 通过维护、轮换及两组 SQLite API，菜单未读密钥而旧断言要求一次。改为严格零读取。修正 320px 模型弹窗底部留白及验收脚本的入口、可见性和语言判断。[e43637b 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49229522097) 12 项通过、10 项跳过。[同提交浏览器复验](https://github.com/ForceMind/MyAPI/actions/runs/49234008679) 前端超时，凭据单项复验五组流程全通过，备份故障注入未观察到标记撤销。 |
-| P2 迁移并发 | 现有三库作业覆盖暂停与转发竞争、迟到回调及顺序冲突。 | 同账号并发刷新须仅一次获准、另一请求返回忙，释放后能重入。[dac2993 三库日志](https://github.com/ForceMind/MyAPI/actions/runs/49214708309/job/151402325638) 已逐库核对 `concurrent_refresh_for_one_account` 通过，SQLite 沿用单写连接配置。 |
-| P2 版本和部署 | 下方 beta.78 原包与两平台后端资格不能外推当前版本。 | 新原包需绑定源码，隔离恢复及停服后核对用量。Desktop GUI、安装器、Windows ACL、签名与发布需要相应环境和授权。 |
+| P2 迁移并发 | `model/codex_migration_gate_test.go:124` 补同账号互斥。现有三库作业覆盖暂停与转发竞争、迟到回调及顺序冲突。 | 同账号并发刷新须仅一次获准、另一请求返回忙，释放后能重入。[dac2993 三库日志](https://github.com/ForceMind/MyAPI/actions/runs/49214708309/job/151402325638) 已逐库核对 `concurrent_refresh_for_one_account` 通过，SQLite 沿用单写连接配置。 |
+| P2 版本和部署 | `tools/runtime/backup-qualification.mjs` 与 `tools/desktop/qualify-backend.mjs` 按源码和运行身份验收。 | 当前候选已通过下方三版本隔离验收。发布原包、实际安装与线上仍需各自证据。 |
+
+#### 12 月 14 日浏览器与部署工具复验
 
 2026-12-14 复验批次。`usage-logs-table.tsx` 在 1280×600 下只剩 29px，详情无法点击。保留桌面表格最小高度，外层允许滚动，移动端仍随内容展开。继续核对菜单、诊断状态、模型回读和权限恢复。备份门禁新增故障类型核对，保留原文件状态断言。仅手动 Chromium 作业按批准调整超时，前端 50 分钟、凭据 35 分钟，等同提交构建最多 15 分钟。[507a733 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49240228993) 12 项成功、10 项跳过，备份故障注入第 41 例通过。[浏览器复验](https://github.com/ForceMind/MyAPI/actions/runs/49245365775) 12 项成功、1 项失败、9 项跳过。凭据全组、个人维护、模型操作区、授权事件、通用 UI 和连接流程已通过。额度与路由仍需先滚动工具栏露出表格，工作台核对表格定位片段，个人控制台展开保存的 SSE 事件。
 
@@ -23,6 +27,21 @@
 [c399d6e 浏览器合验](https://github.com/ForceMind/MyAPI/actions/runs/49285481551) 12 项成功、1 项失败、9 项跳过。个人控制台 20 个场景通过，含 7 个 1280px 场景，个人“详情”无需横向滚动。前端作业仍有两个旧入口超时。桌面 Key 初开与两次重载均从行菜单进入用量预算，额度池按“Refresh saved observations”刷新。保留重载不重复写入、金额精度、阈值、超时恢复和手机路径断言。
 
 [762763f 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49292968862) 12 项成功、10 项跳过。[同提交 Chromium](https://github.com/ForceMind/MyAPI/actions/runs/49301598353) 12 项成功、1 项失败、9 项跳过。工作台和控制台已通过。仅额度流程失败，320×900 保存按钮底边 854px 超出内容区底边 823px。固定外框滚动距离为零，脚本改在 `token-budget-dialog.tsx` 的 `Usage budget task` 区域滚轮到底，继续核对 320×900、320×640 两个尺寸的完整可见性、三点命中、真实点击和写入次数。
+
+[faa5c8a 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49310149352) 12 项成功、10 项条件跳过。[Chromium 前端](https://github.com/ForceMind/MyAPI/actions/runs/49318203813/job/151753900194) 已通过额度、个人控制台与工作台、通用界面、维护、权限事件和路由，隔离凭据作业也通过。手动运行首轮 12 项成功、1 项失败、9 项跳过。[Linux 备份第 8 例](https://github.com/ForceMind/MyAPI/actions/runs/49318203813/job/151753900541) 在 `tools/operations/archive-usage.root-test.mjs:328` 预期只读句柄或私有只读映射可得到 observed，实际为 unknown，未输出细分原因码。同 SHA 常规 CI 通过该例，保持失败即拒绝的逻辑和原断言，单独复验失败作业。[复验日志](https://github.com/ForceMind/MyAPI/actions/runs/49318203813/job/151784343767) 第 8、41 例均通过，[手动合验](https://github.com/ForceMind/MyAPI/actions/runs/49318203813) 最终 13 项成功、9 项条件跳过。两次历史异常的根因均未证实。
+
+三版本沿用同一候选 `faa5c8ac2493997a321089800fc7a0b40d1cff22`。用现有 `ci.yml` 的 `run_backup_qualification` 与 `run_desktop_backend_qualification` 核对 Full、Lite 的隔离恢复、停服与账务，以及 macOS、Windows 后端权限、单次派发和持久化。
+
+- [Full 首次运行](https://github.com/ForceMind/MyAPI/actions/runs/49328099958/job/151789405548) 在 `tools/runtime/backup-qualification.mjs:702–704` 报 `B4_PRUNE_SELECTION_MISMATCH`，未进入删除确认。`tools/operations/backup-engine.mjs:266–271` 会在归档占用无法确认时保护该份备份。汇总错误不能确定是哪项条件失败，未改选择或删除逻辑。
+- [Full 单项复验](https://github.com/ForceMind/MyAPI/actions/runs/49328099958/job/151818509747) 与 [Lite（lan）](https://github.com/ForceMind/MyAPI/actions/runs/49328099958/job/151789405072) 均通过。每版 SQLite 原端 2 次合成请求、恢复端 0 次，只删除获确认的中间备份，保留恢复引用和最新备份，正常停服后 17 单位合成调整仍可核对。
+- [macOS arm64](https://github.com/ForceMind/MyAPI/actions/runs/49328099958/job/151789405211) 和 [Windows x64](https://github.com/ForceMind/MyAPI/actions/runs/49328099958/job/151801192027) 的 Desktop 后端已通过。普通用户不能读取管理员请求正文与渠道列表。每平台一次假上游、15 单位消费，用户、Key 和日志只计一次。正常退出后统计落盘，同一 SQLite 重启不重放。
+#### 剩余验收与依赖
+
+| 优先级 | 证据边界及影响 | 验证方法与通过条件 |
+| --- | --- | --- |
+| 发布前必验 | [发行合同](../../RELEASE_MANIFEST.md) 的历史验签与临时构建无法证明正式原包可信或可切换。 | 经专项确认后按[运维交接](handoff/OPERATIONS.md)核对目标环境、源码和原包摘要、实际签名及可信身份。用该原包隔离演练，停服后完整性、外键、独立备份与最新账务均须一致。 |
+| 桌面发行前必验 | `tools/desktop/qualify-backend.mjs` 未启动 Electron，不能证明安装、窗口或 Windows ACL。 | 取得安装及 GUI 验收授权后在相应平台核对安装、启动、退出和重开，普通账号不能越权读取私有数据或改变受保护文件，退出后账务持久化且重开不重放。 |
+| 线上效果待观测 | `relay/channel/openai/response_completion_test.go:35` 证明首帧不等第二帧，不能推算公网延迟或缓存命中率。 | 获准后按 [PLAN_PHASE2](PLAN_PHASE2.md) 从自然样本关联入口、首正文与用量记录，按同口径核对阶段延迟与缓存用量。缺少可关联样本时保留未知。 |
 
 仅在 dev 推进，构建和测试均在 GitHub Actions，使用合成数据。未授权生产操作、真实上游或发布。
 
