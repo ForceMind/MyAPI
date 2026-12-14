@@ -469,7 +469,9 @@ try {
   const unknownRow = page.getByRole('row').filter({ has: page.getByText('fixture-unknown', { exact: true }) })
   await unknownRow.getByText(label('Usage pending review'), { exact: true }).waitFor({ state: 'visible' })
   // The request's details open as its own page (design direction 3).
-  await unknownRow.getByTitle(label('Click to view full details')).click()
+  const unknownDetails = unknownRow.getByTitle(label('Click to view full details'))
+  await reachSourceControl(unknownDetails)
+  await unknownDetails.click()
   await page.getByTestId('request-page').getByRole('tab', { name: label('Diagnosis'), exact: true }).click()
   const reviewDialog = page.getByTestId('request-page').filter({ has: page.getByRole('button', { name: label('Advanced: manual reconciliation'), exact: true }) })
   await reviewDialog.waitFor()

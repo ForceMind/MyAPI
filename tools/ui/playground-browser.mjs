@@ -204,7 +204,7 @@ try {
     const name = `chat-attachments-${language}-${width}`
     activeJourney = name
     activeStep = 'load composer and select key'
-    const label = key => translation[language][key] || key
+    const label = key => translation[language === 'zh' ? 'zh' : 'en'][key] || key
     // Keep the existing management log dialog and its metadata contract here.
     // The personal console has a separate call-log and missing-usage journey.
     const fixture = createUIFixture({ role: 1, language: locales[language], commercialShell: true })
@@ -577,10 +577,11 @@ try {
     // Request ID shows in its heading area and in the saved record.
     await page.getByTitle(label('Click to view full details'), { exact: true }).click()
     const usageDetails = page.getByTestId('request-page')
-    await usageDetails.getByText(secondaryName, { exact: true }).first().waitFor()
+    const selectedKey = usageDetails.getByText(`${secondaryName} (#22)`, { exact: true })
+    await selectedKey.waitFor()
     await usageDetails.getByText('synthetic-playground-key-22', { exact: true }).first().waitFor()
     assert.equal(new URL(page.url()).pathname, '/usage-logs/request/synthetic-playground-key-22')
-    await usageDetails.getByText(secondaryName, { exact: true }).first().scrollIntoViewIfNeeded()
+    await selectedKey.scrollIntoViewIfNeeded()
     assert.equal(sent.length, 6, 'inspection and navigation cannot replay a canceled or restored chat')
     const usageName = `${name}-selected-key-usage.png`
     await page.screenshot({ path: resolve(output, usageName), fullPage: true }); report.screenshots.push(usageName)

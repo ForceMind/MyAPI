@@ -138,7 +138,8 @@ try {
   for (const width of [320, 1280]) await screenshot('assigned-key-revoked', width, dialog)
   await dialog.getByRole('button', { name: label('Close'), exact: true }).click()
   await page.goto(`${origin}/channels`, { waitUntil: 'networkidle' })
-  await page.getByRole('button', { name: label('Show events'), exact: true }).click()
+  await page.getByRole('navigation', { name: label('Channel workspace'), exact: true })
+    .getByRole('link', { name: label('All channel events'), exact: true }).click()
   const events = page.locator('#quota-events-panel'); await events.getByText(label('Quota recovered'), { exact: true }).last().waitFor()
   for (const width of [320, 1280]) { await page.setViewportSize({ width, height: 900 }); await events.scrollIntoViewIfNeeded(); await screenshot('account-window-events', width, events) }
   await events.getByRole('combobox').selectOption('exhausted')

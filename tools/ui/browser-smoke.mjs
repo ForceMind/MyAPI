@@ -569,16 +569,28 @@ try {
     await open(page, '/channels')
     const initialURL = page.url()
     const model = page.getByLabel(label('Routing preview model'), { exact: true })
-    await page.getByRole('navigation', { name: label('On this page'), exact: true }).locator('a[href="#channel-routing"]').click()
-    await page.waitForFunction(() => document.activeElement?.id === 'channel-routing')
+    const workspace = page.getByRole('navigation', { name: label('Channel workspace'), exact: true })
+    const routing = workspace.getByRole('link', { name: label('Routing Preview'), exact: true })
+    await routing.click()
+    await page.waitForFunction(() => document.activeElement?.matches('#channel-routing h2'))
     await model.fill('synthetic-unsaved-preview')
     for (const target of ['channel-inventory', 'channel-evidence', 'channel-routing']) {
-      await page.getByRole('navigation', { name: label('On this page'), exact: true }).locator(`a[href="#${target}"]`).click()
-      await page.waitForFunction(id => document.activeElement?.id === id, target)
-      assert.equal(page.url(), initialURL, 'task links preserve URL and browser history')
+      await workspace.locator(`a[href$="#${target}"]`).click()
+      await page.waitForURL(url => url.hash === '#' + target)
+      if (target === 'channel-inventory') {
+        assert.equal(await routing.evaluate(link => document.activeElement === link), true, 'inventory restores the originating control')
+      } else {
+        await page.waitForFunction(id => document.activeElement?.matches('#' + id + ' h2'), target)
+      }
+      assert.equal(page.url(), initialURL + '#' + target, 'workspace links change only the selected fragment')
     }
     assert.equal(await model.inputValue(), 'synthetic-unsaved-preview', 'task navigation does not remount or discard in-progress preview input')
     await screenshot(page, 'channel-task-routing-320')
+    await page.goBack()
+    await page.waitForURL(url => url.hash === '#channel-evidence')
+    await page.goForward()
+    await page.waitForURL(url => url.hash === '#channel-routing')
+    assert.equal(await model.inputValue(), 'synthetic-unsaved-preview')
     await open(page, '/channels?quotaChannelId=1')
     const evidence = await page.locator('#channel-evidence').boundingBox()
     const main = await page.locator('main#content').boundingBox()
@@ -786,10 +798,17 @@ try {
         assert(quotaLayout.contained, 'desktop quota values remain inside the quota cell')
         assert(quotaLayout.separate, 'desktop quota values do not overlap the access profile')
 
-        const budgetLayout = await page.getByRole('button', { name: label('API Key usage budgets'), exact: true }).filter({ visible: true }).first().evaluate(button => {
-          const cell = button.closest('td[data-column-id="actions"]')
+        const trigger = page.getByRole('button', { name: label('Open menu'), exact: true }).first()
+        assert(await trigger.evaluate(button => {
+          const cell = button.closest('td[data-column-id="actions"]')?.getBoundingClientRect()
+          const box = button.getBoundingClientRect()
+          return cell && box.left >= cell.left - 1 && box.right <= Math.min(cell.right, innerWidth) + 1
+        }), 'desktop budget menu trigger stays in its visible actions cell')
+        await trigger.click()
+        const budgetLayout = await page.getByRole('menuitem', { name: label('Usage budgets'), exact: true }).evaluate(button => {
+          const cell = button.closest('[role="menu"]')
           const wrapper = button.parentElement
-          const labelElement = button.querySelector('span')
+          const labelElement = button
           const textNode = Array.from(labelElement?.childNodes ?? []).find(node => node.nodeType === Node.TEXT_NODE)
           const buttonBox = button.getBoundingClientRect()
           const cellBox = cell?.getBoundingClientRect()
@@ -840,6 +859,7 @@ try {
             },
           }
         })
+        await page.keyboard.press('Escape')
         report.keyActionLayouts.push({ journey: journeyName, viewportWidth: width, ...budgetLayout })
         assert(budgetLayout.contained, 'desktop usage budgets action remains inside its visible actions boundary')
         assert(budgetLayout.readable, 'desktop usage budgets label wraps without clipping')
@@ -1125,7 +1145,7 @@ try {
       await open(page, `/pricing${search}`, { shell: false, title: label('Model Square'), expectedPath: '/pricing' })
       await page.getByRole('heading', { level: 3, name: 'synthetic-text-model', exact: true }).waitFor()
       await screenshot(page, `pricing-enabled-card-${width}`, { shell: false })
-      await page.getByRole('button', { name: label('Details'), exact: true }).click()
+      await page.getByRole('button', { name: label('View model {{model}}').replace('{{model}}', 'synthetic-text-model'), exact: true }).click()
       const drawer = page.getByRole('dialog', { name: 'synthetic-text-model', exact: true })
       await drawer.waitFor()
       await drawer.getByRole('heading', { level: 1, name: 'synthetic-text-model', exact: true }).waitFor()
@@ -1375,8 +1395,7 @@ try {
       await dialog.waitFor({ state: 'hidden' })
       await settled(page)
       if (width === 1280) assert.equal(await entry.evaluate(element => element === document.activeElement), true, 'keyboard policy entry regains focus after dismissal')
-      // Below 1024px a Key card opens the Key's page; its scope tab holds
-      // the budget and edit actions that the desktop row shows inline.
+      // The desktop budget action lives in the Key row menu. Mobile uses the scope tab.
       const phone = width < 1024
       const inspector = page.getByTestId('key-page')
       if (phone) {
@@ -1385,9 +1404,9 @@ try {
       }
       const budgetEntry = phone
         ? inspector.getByRole('button', { name: label('Usage budgets', language), exact: true })
-        : page.getByRole('button', { name: label('API Key usage budgets', language), exact: true })
-      await budgetEntry.getByText(label('Usage budgets', language), { exact: true }).waitFor()
+        : page.getByRole('button', { name: label('Open menu', language), exact: true })
       await budgetEntry.click()
+      if (!phone) await page.getByRole('menuitem', { name: label('Usage budgets', language), exact: true }).click()
       const budget = page.getByRole('dialog', { name: label('API Key usage budgets', language), exact: true })
       await budget.getByRole('region', { name: label('Budget types and scope', language), exact: true }).waitFor()
       await assertPersonalHeadingClear(budget, `budget-title-${language}-${width}`)
@@ -1401,7 +1420,7 @@ try {
       await settled(page)
       assert.equal(await budgetEntry.evaluate(element => element === document.activeElement), true, 'Escape restores the selected Key budget action focus')
       const editEntry = phone
-        ? inspector.getByRole('button', { name: label('Edit Key', language), exact: true })
+        ? inspector.getByRole('button', { name: label('Edit', language), exact: true })
         : page.getByRole('button', { name: label('Edit', language), exact: true })
       await editEntry.click()
       const drawer = page.getByRole('dialog', { name: label('Update API Key', language), exact: true })

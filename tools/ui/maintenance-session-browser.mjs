@@ -549,15 +549,15 @@ try {
         assert.deepEqual(pageErrors, [])
         assert.equal(
           secretReads,
-          action === 'budget' ? 0 : 1,
-          'Only the existing action-menu reveal may read the synthetic Key'
+          0,
+          'Budget, assignment and delete actions must never retrieve Key material'
         )
         assert.equal(
           await page
             .getByText('sk-synthetic-maintenance-only', { exact: false })
             .count(),
           0,
-          'Menu-fetched synthetic secret is never displayed'
+          'Synthetic secret is never displayed'
         )
         report.journeys.push({
           name,

@@ -193,9 +193,12 @@ function translation(language) {
       'utf8'
     )
   ).translation
+  const displayed = language === 'zh' || language === 'en' ? translations
+    : JSON.parse(readFileSync(resolve(repo, 'web/src/i18n/locales/en.json'), 'utf8')).translation
   return (key) => {
     assert(translations[key], `Missing ${language} key: ${key}`)
-    return translations[key]
+    assert(displayed[key], `Missing display translation: ${key}`)
+    return displayed[key]
   }
 }
 

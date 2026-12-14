@@ -703,6 +703,10 @@ try {
             }
           )}`
         )
+        if (await action.isEnabled()) assert(await action.evaluate((element) => {
+          const rect = element.getBoundingClientRect()
+          return element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+        }), `${name}: the footer action receives a tap at its visible center`)
         actionGeometry.push(box)
       }
       await capture('mobile-actions')

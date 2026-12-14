@@ -65,7 +65,9 @@ const tr = (key, language) => {
     typeof value === 'string' && value.trim(),
     `Missing ${language} translation: ${key}`
   )
-  return value
+  const displayed = translations[language === 'zh' ? 'zh' : 'en']?.[key]
+  assert(typeof displayed === 'string' && displayed.trim(), `Missing display translation: ${key}`)
+  return displayed
 }
 
 for (const key of [

@@ -21,7 +21,9 @@ const translations = Object.fromEntries(Object.keys(languageCodes).map(language 
 const tr = (key, language) => {
   const value = translations[language]?.[key]
   assert(typeof value === 'string' && value.trim(), `Missing ${language} translation: ${key}`)
-  return value
+  const displayed = translations[language === 'zh' ? 'zh' : 'en']?.[key]
+  assert(typeof displayed === 'string' && displayed.trim(), `Missing display translation: ${key}`)
+  return displayed
 }
 for (const key of ['No-wallet policy active', 'Stored user allowance remains in effect', 'Policy status unknown', 'Call logs', 'Request succeeded', 'Request failed', 'Usage not provided', 'Usage reported', 'Unknown']) {
   for (const language of Object.keys(languageCodes)) tr(key, language)
@@ -218,7 +220,7 @@ async function verifyUsers(page, scenario) {
   if (scenario.kind === 'personal') {
     for (const [key, count] of [['No-wallet policy active', 17], ['Stored user allowance remains in effect', 23], ['Policy status unknown', 31]]) {
       await page.getByText(tr(key, scenario.language), { exact: true }).waitFor()
-      await page.getByText(String(count), { exact: true }).waitFor()
+      await page.getByText(String(count), { exact: true }).filter({ visible: true }).waitFor()
     }
     assert.equal(await page.getByRole('progressbar').count(), 0)
     const text = await body()
@@ -251,6 +253,7 @@ async function verifyLogs(page, scenario) {
     // The request's details open as its own page (design direction 3).
     await row.getByTitle(tr('Click to view full details', scenario.language), { exact: true }).click()
     const detail = page.getByTestId('request-page')
+    await detail.getByRole('tab', { name: tr('Diagnosis', scenario.language), exact: true }).click()
     await detail.getByText(tr(index < 2 ? 'Request succeeded' : 'Request failed', scenario.language), { exact: true }).first().waitFor()
     if (index === 1) {
       // Explicit upstream-reported zero is valid evidence, never Unknown.

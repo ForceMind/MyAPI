@@ -667,7 +667,7 @@ function ModelScopeSession(props: ModelScopeSessionProps) {
         )}
 
         </section>
-        <DialogFooter role='group' aria-label={t('Actions')} className='m-0 shrink-0 flex-row flex-wrap justify-end rounded-none px-4 py-4 sm:px-6'>
+        <DialogFooter role='group' aria-label={t('Actions')} className='m-0 shrink-0 flex-row flex-wrap justify-end rounded-none px-4 py-4 max-sm:pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-6'>
           <Button
             type='button'
             variant='outline'

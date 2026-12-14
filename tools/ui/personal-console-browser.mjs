@@ -162,13 +162,8 @@ try {
       report.tokenStatistics.push({ ...item, mode: statisticsMode, values, result: 'passed' })
       assert(queries.some(query => query.path === '/api/log' && query.params.model_name === 'synthetic-text-model'), 'Admin scope and model filter reach backend')
       assert.equal(await page.getByRole('columnheader', { name: t('Cost'), exact: true }).count(), 0)
-      let filterScope = page.getByRole('main')
-      if (mobile) {
-        await page.getByRole('button', { name: new RegExp(`^${t('Filter')}`) }).click()
-        filterScope = page.getByRole('dialog', { name: t('Filter'), exact: true })
-      } else {
-        await page.getByRole('button', { name: t('Expand'), exact: true }).click()
-      }
+      // Request ID is pinned on both layouts, outside the advanced filter dialog.
+      const filterScope = page.getByRole('main')
       await filterScope.getByPlaceholder(t('Request ID'), { exact: true }).fill('REQ-SYNTHETIC-')
       await Promise.all([
         page.waitForResponse(response => /\/api\/log\?/.test(response.url()) && new URL(response.url()).searchParams.get('request_id') === 'REQ-SYNTHETIC-'),
@@ -188,6 +183,7 @@ try {
       // The request's details open as its own page (design direction 3).
       await page.getByTitle(t('Click to view full details'), { exact: true }).first().click()
       const detail = page.getByTestId('request-page')
+      await detail.getByRole('tab', { name: t('Diagnosis'), exact: true }).click()
       await detail.getByText(t('Request succeeded'), { exact: true }).first().waitFor()
       assert.equal(new URL(page.url()).pathname, '/usage-logs/request/REQ-SYNTHETIC-521')
       assert(await detail.getByText(t('Request succeeded'), { exact: true }).count(), 'Missing usage remains successful')

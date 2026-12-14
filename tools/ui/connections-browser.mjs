@@ -143,6 +143,9 @@ try {
       await capture('key-pools')
       await savedPool.click()
       const allocations = page.getByTestId('pool-key-allocations')
+      const summary = allocations.getByRole('button', { name: t('Key allocations ({{count}})').replace('{{count}}', '2'), exact: true })
+      assert.equal(await summary.getAttribute('aria-expanded'), 'false')
+      await summary.click()
       await allocations.getByTestId('pool-key-21').waitFor()
       const keyLink = id => allocations.getByRole('link', { name: t('Key #{{id}}').replace('{{id}}', String(id)), exact: true })
       assert.notEqual(await keyLink(21).getAttribute('href'), await keyLink(22).getAttribute('href'), 'Same-name Keys retain different stable identities')
@@ -171,21 +174,19 @@ try {
         assert.deepEqual(JSON.parse(href.searchParams.get('connectionContext')), expectedContext, 'Visible return retains connection filter/page, pool page, pool and Key')
       }
       await assertKeyReturn()
-      let filterArea = logsMain
+      const filterArea = logsMain
       if (mobile) {
         await logsMain.getByRole('button', { name: t('Filter'), exact: false }).click()
-        filterArea = page.getByRole('dialog', { name: t('Filter'), exact: true })
-        await filterArea.waitFor()
+        const advanced = page.getByRole('dialog', { name: t('Filter'), exact: true })
+        await advanced.waitFor()
+        assert.equal(await advanced.getByPlaceholder(t('Model Name'), { exact: true }).count(), 0)
+        await page.keyboard.press('Escape')
+        await advanced.waitFor({ state: 'hidden' })
       }
       await filterArea.getByPlaceholder(t('Model Name'), { exact: true }).fill('synthetic-text-model')
       await filterArea.getByRole('button', { name: t('Search'), exact: true }).click()
       await page.waitForURL(url => url.searchParams.get('model') === 'synthetic-text-model')
       await assertKeyReturn()
-      if (mobile) {
-        await logsMain.getByRole('button', { name: t('Filter'), exact: false }).click()
-        filterArea = page.getByRole('dialog', { name: t('Filter'), exact: true })
-        await filterArea.waitFor()
-      }
       await filterArea.getByRole('button', { name: t('Reset'), exact: true }).click()
       await page.waitForURL(url => !url.searchParams.has('model') && !url.searchParams.has('channel'))
       await assertKeyReturn()

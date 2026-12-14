@@ -41,7 +41,7 @@ try {
   ]
   for (const options of [...layouts, ...flows]) {
     const { width, language = 'en', theme = 'light', database = 'sqlite', scenario = 'layout' } = options
-    const dictionary = JSON.parse(readFileSync(new URL(`../../web/src/i18n/locales/${language}.json`, import.meta.url), 'utf8')).translation
+    const dictionary = JSON.parse(readFileSync(new URL(`../../web/src/i18n/locales/${language === 'zh' ? 'zh' : 'en'}.json`, import.meta.url), 'utf8')).translation
     const label = key => dictionary[key] || key
     const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', colorScheme: theme, serviceWorkers: 'block' })
     const fixture = createUIFixture({ role: 100, language: languages[language] })
