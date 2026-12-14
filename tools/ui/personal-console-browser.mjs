@@ -192,7 +192,11 @@ try {
       await capture('detail')
       // The saved raw response is under the page's SSE tab.
       await detail.getByRole('tab', { name: 'SSE', exact: true }).click()
-      await detail.getByText('SYNTHETIC-SAVED-RESPONSE', { exact: false }).first().waitFor()
+      const events = detail.getByRole('list', { name: t('Saved SSE event preview'), exact: true })
+      const event = events.getByRole('listitem').first()
+      await event.locator('summary').click()
+      await event.getByText('SYNTHETIC-SAVED-RESPONSE', { exact: false }).waitFor()
+      await detail.getByText('SYNTHETIC-SAVED-RESPONSE', { exact: false }).last().waitFor()
       await capture('saved-content')
       await page.goBack()
       await detail.waitFor({ state: 'hidden' })

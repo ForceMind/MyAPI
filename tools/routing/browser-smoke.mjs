@@ -5,7 +5,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 
 import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { quotaFixtures } from '../quota/browser-fixtures.mjs'
+import { quotaFixtures, revealLogTable } from '../quota/browser-fixtures.mjs'
 
 // Retained administration forms use the commercial shell; personal pages have dedicated journeys.
 process.env.MYAPI_BROWSER_FUNDING_MODE = 'enabled'
@@ -220,6 +220,7 @@ try {
     await page.setViewportSize({ width, height: 640 })
     await page.goto(`${origin}/usage-logs/common`, { waitUntil: 'networkidle' })
     const openDetails = page.getByTitle(label('Click to view full details')).first()
+    await revealLogTable(page, openDetails)
     await reach(openDetails)
     await openDetails.click()
     const details = page.getByRole('dialog').filter({ hasText: label('Actual route evidence') })

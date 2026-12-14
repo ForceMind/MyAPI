@@ -1,5 +1,33 @@
 // Explicit synthetic fixtures for browser regression only. No production data,
 // usable credentials, or upstream calls are used by this harness.
+// The logs toolbar can take up almost the entire viewport on a short desktop.
+// Wheel over the toolbar first, then let each journey reach the actual cell
+// inside the table. Never set a scroll offset or bypass the hit tests.
+export async function revealLogTable(page, details) {
+  await details.waitFor({ state: 'visible' })
+  const wheel = await details.evaluate(element => {
+    const table = element.closest('table')
+    if (!table) return null
+    const top = table.getBoundingClientRect().top
+    for (let node = table.parentElement; node; node = node.parentElement) {
+      const rect = node.getBoundingClientRect()
+      if (rect.top >= top - 1 || !/^(auto|scroll)$/.test(getComputedStyle(node).overflowY)) continue
+      const remaining = node.scrollHeight - node.clientHeight - node.scrollTop
+      if (remaining <= 1) continue
+      return {
+        x: rect.left + rect.width / 2,
+        y: (Math.max(0, rect.top) + Math.min(innerHeight, top, rect.bottom)) / 2,
+        delta: Math.min(remaining, top - rect.top),
+      }
+    }
+    return null
+  })
+  if (!wheel) return
+  await page.mouse.move(wheel.x, wheel.y)
+  await page.mouse.wheel(0, wheel.delta)
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+}
+
 export function quotaFixtures({ latestError = false, currentUsageMissing = false, currentUsagePercent = 15 } = {}) {
   const now = Math.floor(Date.now() / 1000)
   const start = now - 600

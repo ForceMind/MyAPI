@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { quotaFixtures } from './browser-fixtures.mjs'
+import { quotaFixtures, revealLogTable } from './browser-fixtures.mjs'
 import { tokenBudgetBrowserFixture, checkTokenBudgetBrowser } from './token-budget-browser.mjs'
 import { pendingUsageReviewBrowserFixture, checkPendingUsageReviewBrowser } from './pending-usage-review-browser.mjs'
 import { userUsagePolicyBrowserFixture, checkUserUsagePolicyBrowser } from './user-usage-policy-browser.mjs'
@@ -199,9 +199,10 @@ try {
         await page.mouse.move(geometry.horizontal.x, geometry.horizontal.y)
         await page.mouse.wheel(geometry.horizontal.delta, 0)
       } else {
-        await page.mouse.move(Math.min(geometry.viewportWidth - 40, Math.max(40, geometry.x + geometry.width / 2)), geometry.viewportHeight / 2)
         const centerY = (geometry.y + geometry.bottom) / 2
         const visibleCenterY = (Math.max(0, geometry.bounds.top) + Math.min(geometry.viewportHeight, geometry.bounds.bottom)) / 2
+        const wheelX = Math.min(geometry.bounds.right - 8, Math.max(geometry.bounds.left + 8, geometry.x + geometry.width / 2))
+        await page.mouse.move(wheelX, Math.min(geometry.viewportHeight - 40, Math.max(40, visibleCenterY)))
         // A top-covered control must move down, even when its y is positive.
         // Center-directed wheel deltas avoid bouncing across a sticky header.
         await page.mouse.wheel(0, Math.max(-220, Math.min(220, centerY - visibleCenterY)) || -1)
@@ -470,6 +471,7 @@ try {
   await unknownRow.getByText(label('Usage pending review'), { exact: true }).waitFor({ state: 'visible' })
   // The request's details open as its own page (design direction 3).
   const unknownDetails = unknownRow.getByTitle(label('Click to view full details'))
+  await revealLogTable(page, unknownDetails)
   await reachSourceControl(unknownDetails)
   await unknownDetails.click()
   await page.getByTestId('request-page').getByRole('tab', { name: label('Diagnosis'), exact: true }).click()
