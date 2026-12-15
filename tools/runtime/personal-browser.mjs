@@ -12,7 +12,7 @@ const stages = new Set(['launch', 'setup', 'setup-session', 'setup-open', 'setup
   'setup-credentials', 'setup-mode', 'setup-review', 'setup-submit', 'setup-response', 'login', 'login-open', 'login-response', 'login-keys', 'document-backoff', 'writer-check', 'fixture-config', 'fixture-config-refresh', 'policy-view', 'policy-refresh',
   'key-create', 'key-create-open', 'key-create-ready', 'key-create-profile', 'key-create-cap',
   'key-create-quota', 'key-create-submit', 'key-create-payload', 'key-create-response', 'key-create-readback', 'key-selection', 'playground-send', 'ledger-check', 'usage-view', 'policy-confirm',
-  'workbench-open', 'workbench-key-selection', 'workbench-playground-open', 'key-handoff-readback',
+  'workbench-open', 'workbench-key-selection', 'workbench-key-row', 'workbench-key-heading', 'workbench-playground-open', 'key-handoff-readback',
   'key-selection-model', 'playground-response', 'playground-complete', 'playground-rejection',
   'usage-open', 'usage-filter', 'usage-list', 'usage-list-visible', 'usage-details-open', 'usage-details-request', 'usage-details-key',
   'policy-user-filter', 'strict-key-filter',
@@ -25,7 +25,7 @@ const codes = new Set(['SCOPE_REJECTED', 'AUTH_UNAVAILABLE', 'BROWSER_FAILED', '
   'HTTP_FAILED', 'LOGIN_FAILED', 'RUNTIME_ERROR', 'BUILD_MISMATCH', 'API_FAILED', 'STATE_MISMATCH',
   'KEY_MISMATCH', 'POLICY_MISMATCH', 'REQUEST_MISMATCH', 'RELAY_MISMATCH', 'LOG_MISMATCH',
   'USAGE_MISMATCH', 'UPSTREAM_MISMATCH', 'WRITER_MISMATCH', 'SCREENSHOT_REJECTED', 'TIMEOUT'])
-const diagnosticCategories = new Set(['asset', 'auth', 'log', 'bootstrap'])
+const diagnosticCategories = new Set(['asset', 'auth', 'log', 'bootstrap', 'key-list', 'key-detail'])
 const browserErrorClasses = new Set(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'ChunkLoadError', 'ImportError', 'other'])
 const ledgerEvidenceKinds = new Set(['invalid-shape', 'not-ready', 'split-read', 'unexpected-count', 'field-mismatch'])
 const rejectionSteps = new Set(['body-read', 'body-unavailable', 'body-parse', 'invalid-json', 'protocol', 'assistant', 'alert', 'description', 'layout', 'terminal'])
@@ -34,6 +34,8 @@ function diagnosticCategory(request, origin) {
   const url = new URL(request.url())
   if (url.origin !== origin) return undefined
   if (['/api/user/login', '/api/user/auth/refresh', '/api/user/logout', '/api/user/self'].includes(url.pathname)) return 'auth'
+  if (/^\/api\/token(?:\/search)?\/?$/.test(url.pathname)) return 'key-list'
+  if (/^\/api\/token\/\d+\/?$/.test(url.pathname)) return 'key-detail'
   if (url.pathname === '/api/log' || url.pathname.startsWith('/api/log/')) return 'log'
   if (['/api/status', '/api/setup'].includes(url.pathname)) return 'bootstrap'
   if (['script', 'stylesheet', 'font', 'image'].includes(request.resourceType?.())) return 'asset'
@@ -152,6 +154,15 @@ async function withBrowser(options, withUpstream, run) {
   } catch (error) {
     failed = true
     const suffix = String(error?.message || '').replace(/^SMOKE_PERSONAL_/, '')
+    // Only a fixed Playwright action and failure class may leave the runner.
+    const action = /^(locator\.(?:click|waitFor|fill|check|selectOption)|page\.(?:waitForURL|waitForResponse)):/.exec(suffix)?.[1]
+    if (action) {
+      const failure = suffix.includes('strict mode violation') ? 'ambiguous'
+        : suffix.includes('intercepts pointer events') ? 'occluded'
+        : suffix.includes('not visible') ? 'hidden'
+        : error.name === 'TimeoutError' ? 'timeout' : 'other'
+      progress(`diagnostic-${action}-${failure}`)
+    }
     // No cause/stack from browser, HTTP client or assertion libraries may escape.
     const safeError = new Error(`SMOKE_PERSONAL_${codes.has(suffix) ? suffix : 'BROWSER_FAILED'}`)
     safeError.stage = stages.has(scope.stage) ? scope.stage : 'launch'
@@ -521,7 +532,9 @@ async function preparePlayground(session, key) {
   session.scope.stage = 'workbench-key-selection'
   await open(session, '/keys')
   const keyPage = page.locator('[data-testid="key-page"]')
+  session.scope.stage = 'workbench-key-row'
   await page.locator(`[data-inspect-id="${key.id}"]`).first().click()
+  session.scope.stage = 'workbench-key-heading'
   await keyPage.getByRole('heading', { level: 1, name: key.name, exact: true }).waitFor()
   requireThat(new URL(page.url()).pathname === `/keys/${key.id}`, 'REQUEST_MISMATCH')
 

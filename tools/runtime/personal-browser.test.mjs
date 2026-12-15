@@ -1461,6 +1461,17 @@ function diagnosticResponse(pathname, status = 429, retryAfter = '17', resourceT
 
 function diagnosticRecords(events) { return events.filter(event => event.event.startsWith('diagnostic-')) }
 
+test('a failed locator reports its operation without the selector or raw browser message', async () => {
+  const events = []
+  const fixture = setupBrowser({ onNavigate() {
+    throw new Error(`locator.click: strict mode violation: ${base.password}`)
+  } })
+  await assert.rejects(browserSetup({ ...base, playwrightModule: fixture.module, onProgress: value => events.push(value) }),
+    { message: 'SMOKE_PERSONAL_BROWSER_FAILED' })
+  assert.deepEqual(diagnosticRecords(events).map(record => record.event), ['diagnostic-locator.click-ambiguous'])
+  assert(!JSON.stringify(events).includes(base.password))
+})
+
 test('first-navigation failures emit only same-origin fixed categories, numeric status and valid Retry-After', async () => {
   const events = []
   const fixture = setupBrowser({ onNavigate(page) {
@@ -1471,6 +1482,8 @@ test('first-navigation failures emit only same-origin fixed categories, numeric 
       ['/api/status', 'fetch', 429, '9999999999999999999999999'],
       ['https://outside.invalid/static/app.js?secret=' + base.password, 'script', 429, '17'],
       ['/api/token/1/key', 'fetch', 403, '17'],
+      ['/api/token/search?keyword=secret-masked-key', 'fetch', 429, '12'],
+      ['/api/token/12345678', 'fetch', 404, '0'],
       ['/static/app.js', 'script', 200, '17'],
       ['/static/app.js', 'script', '429', '17'],
       ['/static/app.js', 'script', 600, '17'],
@@ -1484,6 +1497,8 @@ test('first-navigation failures emit only same-origin fixed categories, numeric 
     { category: 'auth', httpStatus: 503, retryAfter: 0 },
     { category: 'log', httpStatus: 500, retryAfter: undefined },
     { category: 'bootstrap', httpStatus: 429, retryAfter: undefined },
+    { category: 'key-list', httpStatus: 429, retryAfter: 12 },
+    { category: 'key-detail', httpStatus: 404, retryAfter: 0 },
   ])
   assert(records.every(record => record.stage === 'setup-open' && record.event === 'diagnostic-response'))
   for (const record of records) assert.deepEqual(Object.keys(record).sort(), [

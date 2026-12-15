@@ -14,6 +14,8 @@
 | P2 | `deployment-tutorials.yml` 与 `web/scripts/report-i18n.mjs`。 | [教程](https://github.com/ForceMind/MyAPI/actions/runs/49449159824/job/152217995751) 24 条命令通过。[七份词表](https://github.com/ForceMind/MyAPI/actions/runs/49449159824/job/152217995071) 各 8037 键，无缺键、多余键或占位符不匹配。机器检查不证明母语质量。 |
 | P2 | 备份历史失败归因。 | 见下方定点复现。原日志无法区分具体触发条件，待出现带细分错误码的新证据。 |
 
+[04953d9 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49454161812) 12 项成功、10 项跳过。[Docker 复验](https://github.com/ForceMind/MyAPI/actions/runs/49454186283) 4 项成功、2 项失败。两种写入模式仍在选择 Key 时中断。分开记录导航、行点击和详情标题，限制错误分类输出，禁止记录原始浏览器异常。
+
 ### 2026-12-14 · 备份验收异常追查
 
 以 `d4b60a0` 接续下方两份首次失败记录。先查明 Linux 停服观测和 Full 清理选择各自失败的条件，再按证据决定修复。仅 dev，Actions 合成验证，不访问生产。后续按下方剩余验收与依赖推进。
