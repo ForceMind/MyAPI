@@ -377,7 +377,10 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
               assert(parents.includes(value === '10' ? 'Input Tokens' : 'Output Tokens'), 'each visible Token value belongs to its exact label')
               assert.notEqual(corrupt, 'ui-log-detail-tokens')
             }
-            if (value === page.visibleLog?.token_name) assert.notEqual(corrupt, 'ui-log-dialog-key')
+            if (typeof value === 'string' && value.startsWith(page.visibleLog.token_name)) {
+              assert.equal(value, `${page.visibleLog.token_name} (#${page.visibleLog.token_id})`)
+              assert.notEqual(corrupt, 'ui-log-dialog-key')
+            }
           }
           if (kind === 'option' && value === 'smoke-model') assert(page.modelsCache.get(page.selected)?.includes(value), 'the actual model option must exist')
           if (kind === 'text' && parents.includes('Current configuration') &&
