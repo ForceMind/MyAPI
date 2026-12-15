@@ -201,7 +201,11 @@ test.each(['network', 'envelope'] as const)(
 
 function RefreshAfterWrite() {
   const { triggerRefresh } = useApiKeys()
-  return <button onClick={triggerRefresh}>Complete write</button>
+  return (
+    <button type='button' onClick={triggerRefresh}>
+      Complete write
+    </button>
+  )
 }
 
 test('returning to Keys after creation cannot reuse a fresh pre-write empty list', async () => {

@@ -303,7 +303,7 @@ async function open(session, pathname, { forceLoad = false } = {}) {
   // Below 1024px the console uses the mobile composition and its short tab labels.
   const mobile = session.width < 1024
   const navigationLabels = mobile
-    ? { '/dashboard/overview': 'Overview', '/keys': 'Keys', '/usage-logs/common': 'Records' }
+    ? { '/dashboard/overview': 'Overview', '/keys': 'Keys', '/usage-logs/common': 'Requests_section' }
     : { '/dashboard/overview': 'Overview', '/keys': 'API Keys_nav', '/usage-logs/common': 'Requests_nav' }
   if (!forceLoad && session.user && Object.hasOwn(navigationLabels, pathname)) {
     const { page, label } = session
@@ -919,13 +919,11 @@ async function showPersistedUsage(session, key, requestId, options, screenshots)
     const main = session.page.getByRole('main')
     await main.getByRole('heading', { name: session.label('Call records'), exact: true }).waitFor()
     if (session.user.role >= 10) await main.getByRole('tab', { name: session.label('Only Mine'), exact: true }).click()
-    await main.getByRole('combobox').filter({ hasText: /^\d+$/ }).click()
-    await session.page.getByRole('option', { name: '20', exact: true }).click()
-    // An explicit range spans midnight without relying on a removed preset.
-    await main.getByRole('button', { name: /^\d{4}-\d{2}-\d{2}/ }).click()
-    await session.page.getByText(session.label('Start Time'), { exact: true }).locator('..').locator('input').fill('1970-01-02T00:00')
-    await session.page.getByText(session.label('End Time'), { exact: true }).locator('..').locator('input').fill('2099-12-31T23:59')
-    await session.page.getByRole('button', { name: session.label('Confirm'), exact: true }).click()
+    await main.getByRole('combobox', { name: session.label('Rows per page'), exact: true }).selectOption('20')
+    // Include persisted requests even if the session crosses local midnight.
+    await main.getByRole('button', { name: new RegExp('^' + session.label('Date Range') + ':') }).click()
+    await session.page.getByRole('button', { name: session.label('Clear range'), exact: true }).click()
+    await session.page.getByRole('button', { name: session.label('Apply range'), exact: true }).click()
     let filters = main
     if (session.width < 768) {
       await main.getByRole('button', { name: new RegExp('^' + session.label('Filter')) }).click()

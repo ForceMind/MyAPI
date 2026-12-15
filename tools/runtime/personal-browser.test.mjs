@@ -460,8 +460,6 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
             if (usageFailureRole === undefined || usageFailureRole === page.actor.role) assert.notEqual(corrupt, 'ui-log-hidden-filter')
             filterActions.push({ action: 'fill', role: page.actor.role, field: value })
           }
-          if (kind === 'selector' && value === 'input' && parents.includes('Start Time')) page.logStart = text
-          if (kind === 'selector' && value === 'input' && parents.includes('End Time')) page.logEnd = text
           page.fields[value] = text
           if (kind === 'placeholder' && ['Filter by username, name or email...', 'Filter by name...'].includes(value)) {
             const userSearch = value === 'Filter by username, name or email...'
@@ -499,9 +497,9 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
         async inputValue() { return page.selected },
         async isDisabled() { return value === 'API key' && page.selected === '' },
         async selectOption(id) {
-          if (kind === 'combobox' && value === 'Time range' && new URL(page.current).pathname === '/usage-logs/common') {
-            assert.equal(id, 'all', 'persisted call lookup must not depend on crossing local midnight')
-            page.logPeriod = id
+          if (kind === 'combobox' && value === 'Rows per page' && new URL(page.current).pathname === '/usage-logs/common') {
+            assert.equal(id, '20')
+            page.logPageSize = Number(id)
             return
           }
           page.selected = id
@@ -554,13 +552,12 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
               'Key handoff must not send a generation request')
             return
           }
-          if (value === 'Confirm' && kind === 'button' && new URL(page.current).pathname === '/usage-logs/common') {
-            assert.equal(page.logStart, '1970-01-02T00:00')
-            assert.equal(page.logEnd, '2099-12-31T23:59')
+          if (value === 'Clear range' && kind === 'button' && new URL(page.current).pathname === '/usage-logs/common') page.logPeriod = 'cleared'
+          if (value === 'Apply range' && kind === 'button' && new URL(page.current).pathname === '/usage-logs/common') {
+            assert.equal(page.logPeriod, 'cleared')
             page.logPeriod = 'all'
           }
           if (value === 'Only Mine' && kind === 'tab') page.logSelf = true
-          if (value === '20' && kind === 'option' && new URL(page.current).pathname === '/usage-logs/common') page.logPageSize = 20
           if (value === 'Search' && kind === 'button' && new URL(page.current).pathname === '/usage-logs/common') {
             assert.equal(new URL(page.current).pathname, '/usage-logs/common')
             assert(parents.includes(undefined) || parents.includes('Filter'), 'Search belongs to the page or its mobile dialog')
@@ -619,7 +616,7 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
           }
           if (kind === 'link' && parents.some(parent => ['Personal console navigation', 'Mobile console navigation'].includes(parent))) {
             // Desktop sidebar labels (en) and mobile bottom-bar labels (zh).
-            const pathname = { Overview: '/dashboard/overview', 'API Keys': '/keys', Requests: '/usage-logs/common', Keys: '/keys', Records: '/usage-logs/common' }[value]
+            const pathname = { Overview: '/dashboard/overview', 'API Keys': '/keys', Requests: '/usage-logs/common', Keys: '/keys', Requests_section: '/usage-logs/common' }[value]
             assert(pathname, `unexpected console navigation label: ${value}`)
             page.current = base.baseUrl + pathname
             page.logDetailsOpen = false
