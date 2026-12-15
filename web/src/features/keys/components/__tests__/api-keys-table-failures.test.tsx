@@ -19,7 +19,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { apiKeySchema } from '../../types'
-import { ApiKeysProvider } from '../api-keys-provider'
+import { ApiKeysProvider, useApiKeys } from '../api-keys-provider'
 import { ApiKeysTable } from '../api-keys-table'
 
 const item = apiKeySchema.parse({
@@ -198,6 +198,36 @@ test.each(['network', 'envelope'] as const)(
     ).not.toBeInTheDocument()
   }
 )
+
+function RefreshAfterWrite() {
+  const { triggerRefresh } = useApiKeys()
+  return <button onClick={triggerRefresh}>Complete write</button>
+}
+
+test('returning to Keys after creation cannot reuse a fresh pre-write empty list', async () => {
+  const user = userEvent.setup()
+  client.setQueryDefaults(['keys'], { staleTime: Infinity })
+  outcome = 'empty'
+  const first = await renderListRoute({
+    client,
+    path: '/keys/',
+    element: (
+      <ApiKeysProvider>
+        <RefreshAfterWrite />
+        <ApiKeysTable />
+      </ApiKeysProvider>
+    ),
+  })
+  expect(await screen.findByText('No API Keys Found')).toBeVisible()
+  outcome = 'success'
+  await user.click(screen.getByRole('button', { name: 'Complete write' }))
+  expect(await screen.findByText('needle-key')).toBeVisible()
+  first.unmount()
+
+  await renderTable()
+  expect(await screen.findByText('needle-key')).toBeVisible()
+  expect(screen.queryByText('No API Keys Found')).not.toBeInTheDocument()
+})
 
 test('a successful empty response still displays the real empty state', async () => {
   outcome = 'empty'

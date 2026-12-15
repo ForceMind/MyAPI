@@ -16,6 +16,8 @@
 
 [04953d9 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49454161812) 12 项成功、10 项跳过。[Docker 复验](https://github.com/ForceMind/MyAPI/actions/runs/49454186283) 4 项成功、2 项失败。两种写入模式仍在选择 Key 时中断。分开记录导航、行点击和详情标题，限制错误分类输出，禁止记录原始浏览器异常。
 
+[4a8394b 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49459127094) 12 项成功、10 项跳过。[Docker 定位](https://github.com/ForceMind/MyAPI/actions/runs/49459150456) 4 项成功、2 项失败，均已进入列表，`workbench-key-row` 点击超时。`api-keys-provider.tsx` 的刷新编号每次挂载从零开始，`api-keys-table.tsx` 可命中创建前仍有效的列表。刷新后仅清除当前身份下不再使用的列表缓存，回归通过保持旧缓存有效并重新挂载核对新 Key，不更改写入、权限及账务。
+
 ### 2026-12-14 · 备份验收异常追查
 
 以 `d4b60a0` 接续下方两份首次失败记录。先查明 Linux 停服观测和 Full 清理选择各自失败的条件，再按证据决定修复。仅 dev，Actions 合成验证，不访问生产。后续按下方剩余验收与依赖推进。

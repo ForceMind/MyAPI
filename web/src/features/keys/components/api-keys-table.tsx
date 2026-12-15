@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Database01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useLocation } from '@tanstack/react-router'
 import { flexRender, type Row, type RowSelectionState, type Table as TanstackTable } from '@tanstack/react-table'
 import { useEffect, useState, type MouseEvent } from 'react'
@@ -179,6 +179,7 @@ function ApiKeysTableSession() {
   const { t } = useTranslation()
   const mobile = useMediaQuery(CONSOLE_MOBILE_QUERY)
   const { refreshTrigger, openKey, requestFocusId } = useApiKeys()
+  const queryClient = useQueryClient()
   const userId = useAuthStore((state) => state.auth.user?.id ?? null)
   const role = useAuthStore((state) => state.auth.user?.role ?? 0)
   const sid = useAuthStore((state) => state.auth.session?.sid ?? null)
@@ -290,6 +291,17 @@ function ApiKeysTableSession() {
     enabled: userId !== null,
     retry: false,
   })
+
+  // The provider's refresh counter starts at zero on each visit. Discard
+  // earlier lists after a change so returning cannot reuse pre-write rows.
+  useEffect(() => {
+    if (refreshTrigger > 0 && userId !== null) {
+      queryClient.removeQueries({
+        queryKey: ['keys', userId, role, sid],
+        type: 'inactive',
+      })
+    }
+  }, [queryClient, refreshTrigger, userId, role, sid])
 
   const apiKeys = isError || userId === null ? [] : data?.items || []
   const knownTotal = isError || isFetching || userId === null ? undefined : data?.total
