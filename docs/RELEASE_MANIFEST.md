@@ -1,5 +1,22 @@
 # MyAPI 发行制品、安装、切换与更新合同
 
+## 2026-12-15 · GitHub 预发布 v0.2.0-beta.79
+
+[下载原生服务程序和校验文件](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.79) · [三平台构建及发布](https://github.com/ForceMind/MyAPI/actions/runs/49519921536/attempts/2) · [源码](https://github.com/ForceMind/MyAPI/tree/0cab7cd2ac19135b3dbb39aa91e4cf1210618cb5)
+
+下表来自 GitHub Release 的文件元数据。下载后请用同平台的 `checksums-*.txt` 核验。校验和用于检查完整性，不能替代产品签名。已有实例请先备份配置及数据库并阅读[账务预检指南](PENDING_USAGE_RECOVERY_GUIDE.md)。
+
+| 平台 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Linux amd64 | `my-api-0.2.0-beta.79` | `ec1d79c0c06132c541abc7288eee50a320f244dbe1713f2f16abf94360618aad` |
+| Linux arm64 | `my-api-arm64-0.2.0-beta.79` | `57cd566fdde6b8b44fe998b205d766db8ef3c417b796935b1731a66c167de597` |
+| macOS | `my-api-macos-0.2.0-beta.79` | `7033fc72aa05870c57593cbe147152edc2d1fe84bfda7872b9bd324a8fe61808` |
+| Windows | `my-api-0.2.0-beta.79.exe` | `665b056439419b1ce8b07317679c096ad196bcf4153032631c7954a67fbb18bf` |
+
+This GitHub prerelease provides native server executables and checksum files. It does not include Electron installers, signed updates, new Docker images or npm packages.
+
+## 历史设计与信任合同
+
 > 文档状态：P0 设计合同；已有未接入的 schema-1 纯结构校验/新安装选择、未受信 raw-bytes evidence、安装状态输入硬化和 Legacy 画像解析内核，尚未形成受信发行或安装能力。
 >
 > 本文不授权执行 NPM/GHCR 发布、tag 操作、生产升级、修改防火墙/路由器、安装系统服务或清理现有机器文件。

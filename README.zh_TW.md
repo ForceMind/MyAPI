@@ -61,13 +61,17 @@ MyAPI 集中管理渠道、應用程式 API Key、權限與用量，優先服務
 
 ## 版本狀態
 
+[MyAPI v0.2.0-beta.79](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.79) 提供 Linux amd64、Linux arm64、macOS 與 Windows 原生伺服器程式。測試前請核對對應的 SHA-256 校驗碼。程式未簽署，本次不含桌面安裝程式。
+
+### 歷史 Docker 版本
+
 2026-10-09：**[v0.2.0-beta.10 已發布](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.10)**，提供 Full/LAN amd64/arm64 映像，包含累計 beta.4–7 路由/預算/策略、beta.8 UI 及 beta.9 真實 Key 聊天與受限圖片/PDF。見[發布證據](docs/RELEASE_BETA_10.md)。
 
 beta.10 修正結算歸屬/狀態、完整串流結束時的取消及無快取批次設定問題。舊實例升級前請依[帳務預檢指南](docs/PENDING_USAGE_RECOVERY_GUIDE.md)核對，不要更改批次開關繞過檢查。個人核心精簡仍是下一主節點。
 
 beta.10 已通過隔離 CI 安裝/升級檢查，未部署使用者實例。指定 Full 升級、快照恢復與 HTTPS 屬於 [beta.9 歷史記錄](docs/RELEASE_BETA_9.md)；真實 OAuth、窗口重設/429 及帳單對照仍需分別驗收，維持預發布。統一 Lite/Desktop 安裝更新尚未交付。下一主線是[個人模式與 Key 限額](docs/PERSONAL_CORE_DELIVERY_CARD.md)，再逐步精簡結構。
 
-## 安裝已發布版本
+## 安裝 beta.10 Docker 映像
 
 推薦 **Linux Full、固定版本 Docker 映像、SQLite、回環監聽加 HTTPS 反向代理**。
 

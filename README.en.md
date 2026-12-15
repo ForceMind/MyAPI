@@ -67,13 +67,17 @@ Codex percentages are remaining-account/window safety thresholds, not a per-key 
 
 ## Choose a version
 
+[MyAPI v0.2.0-beta.79](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.79) provides native server binaries for Linux amd64, Linux arm64, macOS and Windows. Verify the matching SHA-256 checksum before testing. These binaries are unsigned and do not include desktop installers.
+
+### Earlier Docker release
+
 Status as of 2026-10-09: **[v0.2.0-beta.10](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.10) is published** with Full/LAN amd64/arm64 images. It includes the bounded beta.4–7 routing/budget/policy work, beta.8 UI, and beta.9 explicit-Key chat/image/PDF workflow. See [release evidence](docs/RELEASE_BETA_10.md).
 
 beta.10 corrects settlement ownership/status, completed-stream cancellation and cache-free batch configuration. Before upgrading an existing installation, follow the [accounting preflight guide](docs/PENDING_USAGE_RECOVERY_GUIDE.md); do not bypass it by changing the batch setting. Personal-core simplification remains the next planned milestone.
 
 beta.10 passed isolated CI installation/upgrade checks and has not been deployed to the user’s instance. Target Full deployment, snapshot recovery and HTTPS checks belong to the [historical beta.9 record](docs/RELEASE_BETA_9.md); real-provider OAuth/window reset/429 and bill reconciliation are still separate, limited acceptance items. This remains a prerelease. Unified Lite/Desktop installation/update is not delivered. The next main milestone is [personal mode and understandable Key limits](docs/PERSONAL_CORE_DELIVERY_CARD.md), followed by bounded structural simplification.
 
-## Install the published prerelease
+## Docker installation for beta.10
 
 The recommended starting point is **Full on Linux, using the pinned Docker image and the repository's installer**. This path uses SQLite and binds the application to loopback behind your HTTPS reverse proxy.
 

@@ -61,13 +61,17 @@ Les budgets stricts Token/USD couvrent les chemins Responses natifs officiels qu
 
 ## Versions
 
+[MyAPI v0.2.0-beta.79](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.79) propose des exécutables serveur natifs pour Linux amd64, Linux arm64, macOS et Windows. Vérifiez la somme SHA-256 avant tout essai. Les exécutables ne sont pas signés. Aucun programme d’installation pour ordinateur de bureau n’est fourni.
+
+### Ancienne version Docker
+
 Au 2026-10-09, **[v0.2.0-beta.10 est publiée](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.10)** avec les images Full/LAN amd64/arm64. Elle inclut les fonctions bornées de routage/budget/politique beta.4–7, l’interface beta.8 et le chat beta.9 avec clé explicite et images/PDF limités. Voir les [preuves de publication](docs/RELEASE_BETA_10.md).
 
 beta.10 corrige le statut et la responsabilité du règlement, l’annulation après une réponse complète et la configuration des quotas par lots sans cache. Avant toute mise à niveau, suivez le [guide de vérification comptable](docs/PENDING_USAGE_RECOVERY_GUIDE.md) ; ne contournez pas le contrôle en désactivant le traitement par lots. La simplification du noyau personnel reste la prochaine étape.
 
 beta.10 a passé les contrôles isolés d’installation/mise à niveau en CI et n’a pas été déployée sur l’instance de l’utilisateur. Le déploiement Full ciblé, la restauration et HTTPS relèvent du [bilan historique beta.9](docs/RELEASE_BETA_9.md) ; OAuth réel, fenêtres/429 et factures restent des validations distinctes et limitées. Cette version reste une préversion. L’installation/mise à jour unifiée Lite/Desktop n’est pas livrée. Prochaine étape : [usage personnel et limites des clés](docs/PERSONAL_CORE_DELIVERY_CARD.md), puis simplification structurelle bornée.
 
-## Installer la préversion publiée
+## Installer les images Docker de la bêta 10
 
 Parcours recommandé : **Full sur Linux, image Docker épinglée, SQLite, écoute locale derrière votre proxy HTTPS**.
 

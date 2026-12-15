@@ -61,13 +61,17 @@ MyAPI はモデルサービス接続、アプリ用 API キー、権限、使用
 
 ## バージョン
 
+[MyAPI v0.2.0-beta.79](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.79)では Linux amd64、Linux arm64、macOS、Windows 向けのサーバー実行ファイルを提供します。テスト前に各ファイルの SHA-256 を照合してください。実行ファイルは未署名で、デスクトップ用インストーラーは含まれません。
+
+### 過去の Docker リリース
+
 2026-10-09：**[v0.2.0-beta.10 公開済み](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.10)**。Full/LAN の amd64/arm64 イメージ、beta.4–7 の限定ルーティング・予算・権限、beta.8 UI、beta.9 の実キー選択チャットと限定画像/PDFを含みます。[公開証拠](docs/RELEASE_BETA_10.md)を参照してください。
 
 beta.10 は精算の状態と担当処理、完了したストリームのキャンセル、キャッシュなしの一括処理設定を修正します。既存環境の更新前に[会計設定の事前確認ガイド](docs/PENDING_USAGE_RECOVERY_GUIDE.md)を参照し、一括処理を無効にして確認を回避しないでください。個人利用向けの構造整理は次の計画です。
 
 beta.10 は隔離 CI のインストール・更新検証に合格しましたが、ユーザー環境には配備していません。対象 Full の更新、スナップショット復元、HTTPS は [beta.9 の過去の記録](docs/RELEASE_BETA_9.md)です。実アカウント OAuth、期間リセット/429、請求照合は別途の限定された検証項目です。プレリリースであり、統一 Lite/Desktop インストール・更新は未提供です。次は[個人モードとキー制限](docs/PERSONAL_CORE_DELIVERY_CARD.md)、続いて範囲を絞った構造整理です。
 
-## 公開版のインストール
+## beta.10 の Docker イメージをインストールする
 
 推奨経路は **Linux Full、固定 Docker イメージ、SQLite、HTTPS リバースプロキシ背後のループバック待受**です。
 

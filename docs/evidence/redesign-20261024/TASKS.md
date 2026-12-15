@@ -2,6 +2,10 @@
 
 ## 当前任务清单
 
+### 2026-12-15 · GitHub 预发布
+
+已从通过[完整常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49510639491) 的 dev 提交 `0cab7cd2ac19135b3dbb39aa91e4cf1210618cb5` 发布 [v0.2.0-beta.79](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.79)。首轮 Linux 在安装交叉编译器前遇到微软 APT 源 403。[失败作业复验](https://github.com/ForceMind/MyAPI/actions/runs/49519921536/attempts/2) 未改签名检查，三平台构建与发布均通过。回读 GitHub 标记为公开预发布、非草稿，四个程序及三个校验文件均已上传，元数据见[发行清单](../../RELEASE_MANIFEST.md)。[标签自动打包](https://github.com/ForceMind/MyAPI/actions/runs/49519312933) 两平台成功，桌面发布跳过。本次没有合入 main、更新稳定通道、推送镜像或 npm 包、操作生产。后续仍需单独处理产品签名和可信安装。
+
 ### 当前候选剩余验收（不含桌面实装与生产）
 
 按 [PLAN_PHASE2](PLAN_PHASE2.md) 的 B3、B7、C1–C3 和[发行合同](../../RELEASE_MANIFEST.md)核对。当前应用候选为 `0c868fc`，归档摘要与验收范围见下表后的 2026-12-15 回执。首轮 `ef8196c6f0afdfaf84d6a6ed65b39e41d9d41184` 相对已打包的 `6bdc03d` 仅更新两份记录。旧版已验功能与本次源码的运行证据分开登记。

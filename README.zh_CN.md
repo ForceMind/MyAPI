@@ -67,13 +67,17 @@ Codex 百分比是账户/窗口剩余量的安全阈值，不是共享订阅在�
 
 ## 选择版本
 
+[MyAPI v0.2.0-beta.79](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.79) 提供 Linux amd64、Linux arm64、macOS 和 Windows 原生服务程序。测试前请核对对应的 SHA-256 校验和。程序未签名，本次不含桌面安装包。
+
+### 历史 Docker 版本
+
 截至 2026-10-09，**[v0.2.0-beta.10 已发布](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.10)**，包含 Full/LAN 的 amd64/arm64 镜像，累计交付 beta.4–7 限定路由/预算/策略、beta.8 UI 与 beta.9 真 Key 聊天及受限图片/PDF。见[发布证据](docs/RELEASE_BETA_10.md)。
 
 beta.10 修复结算归属/状态、完整流结束时的取消及无缓存批量配置问题。旧实例升级前请先按[账务预检指南](docs/PENDING_USAGE_RECOVERY_GUIDE.md)核对，不要改批量开关绕过检查。个人核心精简仍是下一主节点。
 
 beta.10 已通过隔离 CI 安装/升级检查，未部署用户实例。指定 Full 升级、快照恢复及目标 HTTPS 属于 [beta.9 历史记录](docs/RELEASE_BETA_9.md)；真实上游 OAuth、窗口重置/429 和账单对照仍是独立且有限的验收，不因此宣称稳定版。统一 Lite/Desktop 安装更新未交付。下一主节点是[个人模式与 Key 限额闭环](docs/PERSONAL_CORE_DELIVERY_CARD.md)，再有界精简结构。
 
-## 安装已发布预览版
+## 安装 beta.10 Docker 镜像
 
 推荐从 **Linux 上的 Full 镜像部署**开始：使用固定版本镜像和仓库安装脚本，默认 SQLite，仅绑定本机回环地址，由自己的 HTTPS 反向代理提供访问。
 

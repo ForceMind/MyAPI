@@ -2,6 +2,10 @@
 
 ## 零、最新交接状态（优先于下文历史阶段描述）
 
+### 2026-12-15 · GitHub 预发布
+
+[beta.79](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.79) 标签指向 `0cab7cd`，与下方 `0c868fc` 候选仅差两份记录。四个原生服务程序及三个校验文件已发布，见[发行清单](../../../RELEASE_MANIFEST.md)。本次没有部署，现网状态仍需单独核对。
+
 ### 候选验收补充
 
 见[当前任务清单](../TASKS.md#当前任务清单)。`0c868fc` 已通过 [Docker 六项](https://github.com/ForceMind/MyAPI/actions/runs/49495995857) 和[双平台候选打包](https://github.com/ForceMind/MyAPI/actions/runs/49499937353)。从 Key 详情进入 Playground 可验证 Full 两种写入模式，归档身份和到期日见同一清单。`ef8196c` 教程、词表和公开验签向量已通过。保留原有签名与发布门禁，桌面实装、生产均排除。
