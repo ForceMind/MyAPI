@@ -24,6 +24,8 @@
 
 [aabf2e7 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49475714803) 原时限下 12 项成功、10 项跳过。[Docker](https://github.com/ForceMind/MyAPI/actions/runs/49475741003) 4 项通过、2 项失败。原 `usage-details-key` 还包含输入、输出用量断言，现将这三项及返回列表分开定位，诊断不输出页面内容。
 
+[34804eb 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49480703660) 12 项通过、10 项跳过。[Docker](https://github.com/ForceMind/MyAPI/actions/runs/49480729537) 4 项通过、2 项失败。两模式均通过 Key 身份，失败在 `usage-details-input`。`request-page.tsx:126,339` 默认显示正文，用量在诊断标签内。脚本显式切换，测试要求打开诊断再分别核对 10 和 5。
+
 ### 2026-12-14 · 备份验收异常追查
 
 以 `d4b60a0` 接续下方两份首次失败记录。先查明 Linux 停服观测和 Full 清理选择各自失败的条件，再按证据决定修复。仅 dev，Actions 合成验证，不访问生产。后续按下方剩余验收与依赖推进。

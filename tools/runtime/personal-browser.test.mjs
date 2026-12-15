@@ -320,6 +320,7 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
     }
     const normalize = (value, kind) => {
       if (context.locale !== 'zh-CN') return value
+      if (value === zh.Diagnosis && kind === 'tab') return 'Diagnosis'
       if (value === zh['Call logs'] && kind === 'main') return 'Call logs'
       if (value === zh['API Key'] && kind === 'textbox') return 'API Key'
       const callPrefix = zh['View call {{id}}'].split('{{id}}')[0]
@@ -374,6 +375,7 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
           if (page.logDetailsOpen && kind === 'text') {
             if (String(value).startsWith('request-private-')) assert.notEqual(corrupt, 'ui-log-dialog-request')
             if (value === '10' || value === '5') {
+              assert.equal(page.diagnosisOpen, true, 'Token breakdown is on Diagnosis, not the default Body tab')
               assert(parents.includes(value === '10' ? 'Input Tokens' : 'Output Tokens'), 'each visible Token value belongs to its exact label')
               assert.notEqual(corrupt, value === '10' ? 'ui-log-detail-tokens' : 'ui-log-detail-output')
             }
@@ -609,6 +611,11 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
             assert(parents.includes(undefined) && parents.includes(page.visibleLog.request_id), 'detail choice belongs to the exact request row')
             if (corrupt === 'ui-log-open') throw new Error(base.password)
             page.logDetailsOpen = true
+            page.diagnosisOpen = false
+          }
+          if (kind === 'tab' && value === 'Diagnosis') {
+            assert.equal(page.logDetailsOpen, true)
+            page.diagnosisOpen = true
           }
           if (kind === 'button' && value === 'Back to call list') {
             assert.equal(context.viewport.width, 320)

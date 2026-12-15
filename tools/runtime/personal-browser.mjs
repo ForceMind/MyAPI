@@ -965,6 +965,7 @@ async function showPersistedUsage(session, key, requestId, options, screenshots)
     session.scope.stage = 'usage-details-key'
     await detail.getByText(`${key.name} (#${key.id})`, { exact: true }).waitFor()
     session.scope.stage = 'usage-details-input'
+    await detail.getByRole('tab', { name: session.label('Diagnosis'), exact: true }).click()
     await detail.getByText(session.label('Input Tokens'), { exact: true }).locator('..').getByText('10', { exact: true }).waitFor()
     session.scope.stage = 'usage-details-output'
     await detail.getByText(session.label('Output Tokens'), { exact: true }).locator('..').getByText('5', { exact: true }).waitFor()
