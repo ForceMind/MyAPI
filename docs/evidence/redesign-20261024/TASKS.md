@@ -4,11 +4,11 @@
 
 ### 当前候选剩余验收（不含桌面实装与生产）
 
-按 [PLAN_PHASE2](PLAN_PHASE2.md) 的 B3、B7、C1–C3 和[发行合同](../../RELEASE_MANIFEST.md)核对。候选 `ef8196c6f0afdfaf84d6a6ed65b39e41d9d41184` 相对已打包的 `6bdc03d` 仅更新两份记录。旧版已验功能与本次源码的运行证据分开登记。
+按 [PLAN_PHASE2](PLAN_PHASE2.md) 的 B3、B7、C1–C3 和[发行合同](../../RELEASE_MANIFEST.md)核对。当前应用候选为 `0c868fc`，归档摘要与验收范围见下表后的 2026-12-15 回执。首轮 `ef8196c6f0afdfaf84d6a6ed65b39e41d9d41184` 相对已打包的 `6bdc03d` 仅更新两份记录。旧版已验功能与本次源码的运行证据分开登记。
 
 | 优先级 | 入口与影响 | 验收及依赖 |
 | --- | --- | --- |
-| P1 | `docker-smoke.yml` 验证镜像及历史账务兼容。 | [Docker 首轮](https://github.com/ForceMind/MyAPI/actions/runs/49449165378) 4 项通过，2 项失败。Lite、独立安装器、旧账务交接已通过。Full 两种写入模式均在 `workbench-key-selection` 等待旧概览控件。`tools/runtime/personal-browser.mjs` 改走 Key 详情进入 Playground，核对 ID、标题和最新可用列表。预算用行菜单，模型范围用详情页，保留账务和不重放断言。 |
+| P1 | `docker-smoke.yml` 验证镜像及历史账务兼容。 | **已通过 [Docker 6/6](https://github.com/ForceMind/MyAPI/actions/runs/49495995857)**。[Docker 首轮](https://github.com/ForceMind/MyAPI/actions/runs/49449165378) 4 项通过，2 项失败。Lite、独立安装器、旧账务交接已通过。Full 两种写入模式均在 `workbench-key-selection` 等待旧概览控件。`tools/runtime/personal-browser.mjs` 改走 Key 详情进入 Playground，核对 ID、标题和最新可用列表。预算用行菜单，模型范围用详情页，保留账务和不重放断言。 |
 | P1 | `ci.yml` 原生升级与恢复。 | [原生及配套专项](https://github.com/ForceMind/MyAPI/actions/runs/49449159824) 18 项成功、6 项条件跳过。系统 Full、系统 Lite 和非特权个人 Lite 生命周期通过，另含系统 Full 中断作业。仅隔离签名材料。 |
 | P1 | `release-trust-qualification.yml` 与正式制品信任。 | [公开向量](https://github.com/ForceMind/MyAPI/actions/runs/49449159824/job/152217995621) 离线验签 2 例接受、5 例拒绝，10 项合同通过。正式签名、可信分发和端到端安装更新需实际可信制品与专项授权。 |
 | P2 | `deployment-tutorials.yml` 与 `web/scripts/report-i18n.mjs`。 | [教程](https://github.com/ForceMind/MyAPI/actions/runs/49449159824/job/152217995751) 24 条命令通过。[七份词表](https://github.com/ForceMind/MyAPI/actions/runs/49449159824/job/152217995071) 各 8037 键，无缺键、多余键或占位符不匹配。机器检查不证明母语质量。 |
@@ -29,6 +29,22 @@
 [17cd383 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49484839328) 12 项通过、10 项跳过。[Docker](https://github.com/ForceMind/MyAPI/actions/runs/49484865977) 4 项通过、2 项失败，两模式走通详情、策略、严格预算拒绝及重载，均在 `model-scope-restrict-candidate` 等待。`model-scope-dialog.tsx:462–511` 中移除按钮在默认折叠的已保存列表内。按现有模型范围浏览器流程展开恰好一个已选模型，再验证移除按钮、保存及恢复。
 
 [573d7c0 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49489977474) 12 项通过、10 项跳过。[Docker](https://github.com/ForceMind/MyAPI/actions/runs/49489995982) 4 项通过、2 项失败。两模式均完成模型范围恢复及不重放核对，在 `build-visible` 加载系统页收到认证类 429、Retry-After 1200。按 `console-header.tsx` 走已登录 Root 的管理菜单进入系统状态，保留普通用户重载、构建标识、错误及次数断言，不修改限流或重试。
+
+**2026-12-15 · 同一候选 `0c868fc36b42c06abc0e0e3bc57c04e6ca6f04d8`**。[常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49495971965) 12 项通过、10 项条件跳过。[Docker](https://github.com/ForceMind/MyAPI/actions/runs/49495995857) 6/6 通过，含 Full 两种写入模式下的真实应用合成调用、用量详情、预算拒绝、模型限制恢复、构建标识，另含历史交接、Lite 和安装器。[候选包](https://github.com/ForceMind/MyAPI/actions/runs/49499937353) macOS 和 Windows 均通过，发布跳过。下表为 Actions 归档元数据，未下载、实装或发布。
+
+| 归档 | ID | SHA-256 | 到期 UTC |
+| --- | --- | --- | --- |
+| full | 16858325861 | `ff30e3b06022b8a7a067c4154f99ea08de1feedd96ecdf23c9d9c790c11cc412` | 2027-01-14T08:20:57Z |
+| lan | 16857539678 | `d7939bed30d6028131e9ac62f288a2fbdc87af2a0603332529ff304531f82dc5` | 2027-01-14T08:22:57Z |
+| windows-build | 16860121110 | `89ac040b3872c6389a8703d361728f747023612b856f1aefc58effddb6009f92` | 2027-03-15T08:42:00Z |
+| macos-build | 16858658800 | `b77b4848decb107f4e8f634418912c7c930aa627e3c021f9f85daea33829b82b` | 2027-03-15T08:42:00Z |
+
+[同提交合验](https://github.com/ForceMind/MyAPI/actions/runs/49502221563) 20 项成功、6 项条件跳过。含 Go 与独立 relaykit、三库、Chromium、隔离凭据、系统 Full 与两类 Lite 原生生命周期、Full 中断、Full/Lite SQLite 备份及隔离恢复、macOS→Windows 无 GUI 后端。当前候选不含正式签名或外部网络视点证明。恢复入口见 [Linux 原生教程](../../NATIVE_LINUX.md) 和下方备份回执。
+
+C2 增量独立静态审查覆盖 `ef8196c..0c868fc`。未发现身份隔离、未知写入重放或账务断言回归。P2 证据边界如下。
+
+- `tools/runtime/personal-browser.mjs:738–749,818` 第二次打开范围会整页加载带筛选的 Key 列表，仍多一次认证初始化。本轮两模式通过，未证实此处触发限流。若再次出现 429，先核对阶段及认证类别。
+- 同文件 `1078–1079,1160–1162` 以浏览器后退核对详情关闭及手机原请求可见。返回筛选、页码、滚动和焦点另有 `platform-workflow.test.tsx` 与 `key-page-url.test.tsx` 组件证据。未将其计作真实应用中逐项点击产品返回入口。
 
 ### 2026-12-14 · 备份验收异常追查
 

@@ -4,7 +4,7 @@
 
 ### 候选验收补充
 
-见[当前任务清单](../TASKS.md#当前任务清单)。`ef8196c` Linux 原生、教程、词表和公开验签向量已通过。Docker Full 两种写入模式需从 Key 详情验证真实应用的 Playground 交接。
+见[当前任务清单](../TASKS.md#当前任务清单)。`0c868fc` 已通过 [Docker 六项](https://github.com/ForceMind/MyAPI/actions/runs/49495995857) 和[双平台候选打包](https://github.com/ForceMind/MyAPI/actions/runs/49499937353)。从 Key 详情进入 Playground 可验证 Full 两种写入模式，归档身份和到期日见同一清单。`ef8196c` 教程、词表和公开验签向量已通过。保留原有签名与发布门禁，桌面实装、生产均排除。
 
 ### 2026-12-14 · 备份复核
 
