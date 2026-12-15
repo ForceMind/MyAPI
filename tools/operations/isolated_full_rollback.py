@@ -52,7 +52,9 @@ def load_original(path):
     cutover.docker("image", "load", "--platform", PLATFORM, "--input", str(path))
     image = json.loads(cutover.docker("image", "inspect", "--format", "{{json .}}", OLD))
     assert image["Id"] == image["Descriptor"]["digest"] == OLD
-    assert image["Config"] == config["config"] and image["RootFS"] == config["rootfs"]
+    assert image["Config"] == config["config"], "Loaded image configuration differs"
+    assert config["rootfs"]["type"] == "layers"
+    assert image["RootFS"] == {"Type": "layers", "Layers": config["rootfs"]["diff_ids"]}, "Loaded RootFS differs"
     print("Verified original", OLD, CONFIG, SOURCE)
 
 

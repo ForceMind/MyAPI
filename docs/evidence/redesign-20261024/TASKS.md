@@ -8,6 +8,8 @@
 
 首轮 [7e18220](https://github.com/ForceMind/MyAPI/actions/runs/49552823751) 只读令牌读取未发布草稿返回 403，未运行镜像。经专项批准，临时取件作业单独具备 contents 写权限，仅调用草稿与资产读取接口，不检出仓库。只读作业生成一次性公钥，取件端加密交接，解密后再核对固定摘要。共享校验器变更同时触发[历史 beta.69 演练](https://github.com/ForceMind/MyAPI/actions/runs/49552823843)，下载旧制品 404，未进入镜像验证。
 
+`7e18220` 和 `742c5ac` 常规 CI 各 12 项成功、10 项条件跳过。[742c5ac 演练](https://github.com/ForceMind/MyAPI/actions/runs/49558619569) 已通过加密交接和在役 OCI 摘要核对。检查器将 Docker RootFS 与 OCI rootfs 直接比较失败，按 Type 和 Layers 对应 type 和 diff_ids 核验，仍要求完整配置与五层顺序一致。
+
 ### 2026-12-15 · GitHub 预发布
 
 已从通过[完整常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49510639491) 的 dev 提交 `0cab7cd2ac19135b3dbb39aa91e4cf1210618cb5` 发布 [v0.2.0-beta.79](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.79)。首轮 Linux 在安装交叉编译器前遇到微软 APT 源 403。[失败作业复验](https://github.com/ForceMind/MyAPI/actions/runs/49519921536/attempts/2) 未改签名检查，三平台构建与发布均通过。回读 GitHub 标记为公开预发布、非草稿，四个程序及三个校验文件均已上传，元数据见[发行清单](../../RELEASE_MANIFEST.md)。[标签自动打包](https://github.com/ForceMind/MyAPI/actions/runs/49519312933) 两平台成功，桌面发布跳过。本次没有合入 main、更新稳定通道、推送镜像或 npm 包、操作生产。后续仍需单独处理产品签名和可信安装。
