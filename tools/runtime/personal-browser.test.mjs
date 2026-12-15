@@ -624,6 +624,14 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
             page.logDetailsOpen = false
             page.closedLogDetails = (page.closedLogDetails || 0) + 1
           }
+          if (kind === 'button' && value === 'Admin' && parents.includes('Personal console navigation')) page.adminMenu = true
+          if (kind === 'menuitem' && value === 'System status') {
+            assert.equal(page.adminMenu, true)
+            page.adminMenu = false
+            page.current = base.baseUrl + '/system-info'
+            onNavigate?.(page)
+            navigations.push({ kind: 'menuitem', locale: context.locale, path: '/system-info' })
+          }
           if (kind === 'link' && parents.some(parent => ['Personal console navigation', 'Mobile console navigation'].includes(parent))) {
             // Desktop sidebar labels (en) and mobile bottom-bar labels (zh).
             const pathname = { Overview: '/dashboard/overview', 'API Keys': '/keys', Requests: '/usage-logs/common', Keys: '/keys', Requests_section: '/usage-logs/common' }[value]
@@ -1209,11 +1217,11 @@ test('personal navigation and explicit maintenance GETs preserve the forced pers
   assert.equal(JSON.stringify(report.frontend).includes(base.password), false)
   assert.equal(JSON.stringify(report.frontend).includes('session-private-'), false)
   assert.deepEqual(fixture.navigations.filter(item => item.kind === 'document').map(item => [item.locale, item.path]), [
-    ['en-US', '/sign-in'], ['en-US', '/keys'], ['zh-CN', '/sign-in'], ['en-US', '/users'], ['zh-CN', '/keys'], ['en-US', '/system-info'],
-  ]) // Maintenance pages have no personal primary navigation item.
+    ['en-US', '/sign-in'], ['en-US', '/keys'], ['zh-CN', '/sign-in'], ['en-US', '/users'], ['zh-CN', '/keys'],
+  ])
   assert.equal(fixture.navigations.filter(item => item.kind === 'link').length, 17)
   assert.deepEqual(fixture.navigations.filter(item => item.path === '/system-info'), [
-    { kind: 'document', locale: 'en-US', path: '/system-info' },
+    { kind: 'menuitem', locale: 'en-US', path: '/system-info' },
   ])
   assert.equal(fixture.navigations.filter(item => item.kind === 'toggle').length, 0)
   assert(fixture.navigations.filter(item => item.kind === 'toggle').every(item => item.locale === 'zh-CN'))

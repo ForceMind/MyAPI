@@ -1233,7 +1233,12 @@ export async function probePersonalBrowserJourney(options = {}) {
     // Capture the application's existing, visible build identifier. Metadata
     // equality above establishes identity but does not prove on-screen display.
     scope.stage = 'build-visible'
-    await open(root, '/system-info')
+    // Stay in the authenticated console. A document load here spends another
+    // auth refresh after the required owner reload above.
+    const navigation = root.page.getByRole('navigation', { name: root.label('Personal console navigation'), exact: true })
+    await navigation.getByRole('button', { name: root.label('Admin_nav'), exact: true }).click()
+    await root.page.getByRole('menuitem', { name: root.label('System status'), exact: true }).click()
+    await root.page.waitForURL(url => url.origin === root.origin && url.pathname === '/system-info')
     await root.page.locator('[data-testid="runtime-build-revision"]').waitFor({ state: 'visible' })
     const visibleBuild = await bounded(scope, () => root.page.evaluate(() => {
       const element = document.querySelector('[data-testid="runtime-build-revision"]')

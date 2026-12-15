@@ -28,6 +28,8 @@
 
 [17cd383 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49484839328) 12 项通过、10 项跳过。[Docker](https://github.com/ForceMind/MyAPI/actions/runs/49484865977) 4 项通过、2 项失败，两模式走通详情、策略、严格预算拒绝及重载，均在 `model-scope-restrict-candidate` 等待。`model-scope-dialog.tsx:462–511` 中移除按钮在默认折叠的已保存列表内。按现有模型范围浏览器流程展开恰好一个已选模型，再验证移除按钮、保存及恢复。
 
+[573d7c0 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49489977474) 12 项通过、10 项跳过。[Docker](https://github.com/ForceMind/MyAPI/actions/runs/49489995982) 4 项通过、2 项失败。两模式均完成模型范围恢复及不重放核对，在 `build-visible` 加载系统页收到认证类 429、Retry-After 1200。按 `console-header.tsx` 走已登录 Root 的管理菜单进入系统状态，保留普通用户重载、构建标识、错误及次数断言，不修改限流或重试。
+
 ### 2026-12-14 · 备份验收异常追查
 
 以 `d4b60a0` 接续下方两份首次失败记录。先查明 Linux 停服观测和 Full 清理选择各自失败的条件，再按证据决定修复。仅 dev，Actions 合成验证，不访问生产。后续按下方剩余验收与依赖推进。
