@@ -2,6 +2,10 @@
 
 ## 当前任务清单
 
+### Full 原镜像升级和回退演练（仅 Actions）
+
+源镜像按[原构建记录](https://github.com/ForceMind/MyAPI/actions/runs/48536865899/job/149118395487)的 OCI、配置、五层和 revision `de1d7169` 识别。历史容器标签已过时。原归档过期，经授权仅用不可变镜像重新导出至临时未发布草稿。候选为 [0c868fc Full](https://github.com/ForceMind/MyAPI/actions/runs/49495995857) 原包。限定 dev 验证镜像、三条合成接管记录、私有同步、排空、停服备份、账务和原库回退。待核验及清理。生产不切换。
+
 ### 2026-12-15 · GitHub 预发布
 
 已从通过[完整常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49510639491) 的 dev 提交 `0cab7cd2ac19135b3dbb39aa91e4cf1210618cb5` 发布 [v0.2.0-beta.79](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.79)。首轮 Linux 在安装交叉编译器前遇到微软 APT 源 403。[失败作业复验](https://github.com/ForceMind/MyAPI/actions/runs/49519921536/attempts/2) 未改签名检查，三平台构建与发布均通过。回读 GitHub 标记为公开预发布、非草稿，四个程序及三个校验文件均已上传，元数据见[发行清单](../../RELEASE_MANIFEST.md)。[标签自动打包](https://github.com/ForceMind/MyAPI/actions/runs/49519312933) 两平台成功，桌面发布跳过。本次没有合入 main、更新稳定通道、推送镜像或 npm 包、操作生产。后续仍需单独处理产品签名和可信安装。

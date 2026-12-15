@@ -47,6 +47,7 @@ class Bundle:
     bundle_manifest_hash: str
     buildx_manifest: str
     config: str
+    personal: bool = False
 
     @property
     def tag(self):
@@ -120,14 +121,21 @@ def verify_image(root, bundle):
         expected = {
             "schemaVersion": 1, "sourceSha": bundle.source, "headSha": bundle.source,
             "treeSha": bundle.tree, "runId": bundle.run, "producerAttempt": "1",
-            "edition": "full", "personal": "0", "platform": PLATFORM,
+            "edition": "full", "personal": "1" if bundle.personal else "0", "platform": PLATFORM,
         }
         assert all(manifest[key] == value for key, value in expected.items()), "Bundle provenance mismatch"
-        assert manifest["images"] == [
+        inventory = [
             {"role": "app", "tag": bundle.tag, "id": bundle.config, "registryRef": None},
             {"role": "bun", "tag": f"myapi-smoke-fixture:bun-full-{bundle.run}-1",
              "id": BUN_CONFIG, "registryRef": BUN_FIXTURE},
-        ], "Full non-personal bundle image inventory differs"
+        ]
+        if bundle.personal:
+            inventory.append({
+                "role": "redis", "tag": f"myapi-smoke-fixture:redis-full-{bundle.run}-1",
+                "id": "sha256:f84b0c4678011602b9b98c227a4dcd5468bf8b088b02fdd4165cb7758bad8058",
+                "registryRef": "redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499",
+            })
+        assert manifest["images"] == inventory, "Full bundle image inventory differs"
         tar_info = manifest["tar"]
         assert tar_info["file"] == "images.tar"
         assert 0 < zipped.getinfo("images.tar").file_size == tar_info["bytes"] <= 8 * 1024**3
@@ -202,13 +210,16 @@ def verify_image(root, bundle):
 
 
 @contextlib.contextmanager
-def create_container(image, data, session_secret, *, chat_timing=False):
+def create_container(image, data, session_secret, *, chat_timing=False, fixture_env=None):
+    fixture_env = fixture_env or {}
+    assert all(k == "CHANNEL_QUOTA_IDENTITY_KEYS" or k.startswith("MYAPI_CODEX_") for k in fixture_env)
+    fixture_args = [arg for key in fixture_env for arg in ("--env", key)]
     timing_env = ["--env", "MYAPI_CHAT_FIRST_OUTPUT_TIMING_ENABLED=true"] if chat_timing else []
     instance = cutover.docker(
         "create", "--pull", "never", "--network", "none", "--platform", PLATFORM,
         "--user", f"{os.getuid()}:{os.getgid()}", "--env", SQLITE_ENV, "--env", "TZ=UTC",
-        "--env", "SESSION_SECRET", *timing_env, "--mount", f"type=bind,src={data},dst=/data", image,
-        env={**os.environ, "SESSION_SECRET": session_secret},
+        "--env", "SESSION_SECRET", *timing_env, *fixture_args, "--mount", f"type=bind,src={data},dst=/data", image,
+        env={**os.environ, **fixture_env, "SESSION_SECRET": session_secret},
     )
     try:
         inspected = json.loads(cutover.docker("inspect", "--format", "{{json .}}", instance))
@@ -218,6 +229,7 @@ def create_container(image, data, session_secret, *, chat_timing=False):
         [mount] = [item for item in inspected["Mounts"] if item["Destination"] == "/data"]
         assert mount["Type"] == "bind" and mount["Source"] == str(data) and mount["RW"] is True
         return_env = {key: value for key, value in (item.split("=", 1) for item in inspected["Config"]["Env"])}
+        assert all(return_env[key] == value for key, value in fixture_env.items())
         assert return_env["SESSION_SECRET"] == session_secret, "Session setting differs from requested value"
         if chat_timing:
             assert return_env["MYAPI_CHAT_FIRST_OUTPUT_TIMING_ENABLED"] == "true"

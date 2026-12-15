@@ -1,0 +1,59 @@
+name: Isolated Full upgrade and rollback
+on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/isolated-full-rollback.yml'
+      - 'tools/operations/isolated_full_rollback.py'
+      - 'tools/operations/isolated_full_rollback_test.go'
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    if: github.repository == 'ForceMind/MyAPI' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    env:
+      ORIGINAL_SHA256: 39decd1d59e94576c5296037bcaab521ed381ffe360c279484a33acd28c3b2ba
+    steps:
+      - name: Verify the private draft and fetch only its pinned image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          mkdir -m 700 full-rollback chat-timing-cutover
+          gh api repos/ForceMind/MyAPI/releases/483279245 | jq -e --arg digest "sha256:$ORIGINAL_SHA256" '
+            .draft == true and .target_commitish == "dev" and .tag_name == "myapi-isolated-rehearsal-f3761a02-0c868fc" and
+            (.assets | length) == 1 and (.assets[0] | .id == 885276561 and .name == "image.tar.gz" and
+            .size == 30809423 and .state == "uploaded" and .digest == $digest)'
+          gh api -H 'Accept: application/octet-stream' repos/ForceMind/MyAPI/releases/assets/885276561 > full-rollback/image.tar.gz
+          echo "$ORIGINAL_SHA256  full-rollback/image.tar.gz" | sha256sum -c -
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Prepare offline probes
+        run: |
+          set -euo pipefail
+          umask 077
+          if ! command -v nginx >/dev/null; then
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+            sudo apt-get install -y --no-install-recommends nginx
+          fi
+          GO111MODULE=off GOWORK=off GOTOOLCHAIN=local go build -trimpath -o "$RUNNER_TEMP/chat-timing-cutover/myapi-ingress-gate" ./deploy/ingress-gate
+          go test -c -tags isolated_cutover -o "$RUNNER_TEMP/full-rollback/holds.test" ./tools/operations
+      - name: Verify both images, private sync, holds, accounting, rollback and stream drain
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -u -B tools/operations/isolated_full_rollback.py
