@@ -10,6 +10,12 @@
 
 GitHub Actions 的 Go 测试覆盖签发范围、socket 实际请求、假上游刷新、权限撤销、公开路由隔离和日志检查。若需在评估分支验证 Python 消费者，可将 `MYAPI_CODEX_SYNC_PROBE` 指向固定提交的 `probe_codex_sync_export.py`，再运行 `go test -count=1 -timeout=120s ./service -run '^TestCodexSyncSocketConsumerProbe$'`。该夹具启动实际 Unix socket，仅给子进程传入合成的机器 Key，并在创建完成后驱动假凭据刷新和渠道禁用。真实凭据接入与部署仍需另行确认。
 
+### Full 单实例空闲更新 · 2026-12-15
+
+已获部署授权的单写者 Full + SQLite 实例，允许由服务器直接排空，无需维护者手工登录后台封门。先核对新旧镜像、配置、数据卷和回退条件，单独隔离 MyAPI 全部业务入口，覆盖本地直连及已有连接上的新请求。隔离后复核长流、连接和异步任务均无在途，结合运行配置、请求与消费日志、数据库核实无待写批量余额、余额接力、未完成投影或待结算风险。无法确认空闲时恢复准入并停止切换，可改用下述应用内排空。不能只凭流量低或数据库计数不变判断内存队列为空。
+
+保持隔离并防止旧实例自动拉起，发送正常停机信号，禁止强杀。核对退出日志、退出码及数据库无持有者。独立备份后核对原库和备份的完整性、外键、配置与账务，再启动唯一候选写者。恢复入口前后核验运行镜像、健康、私有同步、接管保护和账务连续性。异常时保护最新原库，按已验证的回退流程恢复，禁止用旧备份覆盖新增账务。记录实际排空方式，服务器隔离不能记作应用返回的 `sealed`。原有运维接口的会话、来源和角色校验保持不变。
+
 ### MyAPI 应用内升级排空 · 2026-12-08
 
 应用内暂停提交 `26db5586` 的[完整 CI](https://github.com/ForceMind/MyAPI/actions/runs/48031904443)通过。[Full + SQLite API-only 原包验收](https://github.com/ForceMind/MyAPI/actions/runs/48032199403)通过。下一步用[已验证源绑定的 Full 原包](https://github.com/ForceMind/MyAPI/actions/runs/48032199403/artifacts/16153738720)，在 Actions 重演旧版正常退出和长流超时的首次切换门槛。
