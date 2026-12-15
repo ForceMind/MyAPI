@@ -355,7 +355,8 @@ async function searchTableRow(session, pathname, placeholder, keyword, endpoint,
   received.catch(() => {})
   // These existing table inputs commit through a 500ms UI debounce. Observe
   // its actual URL and result rather than sleeping or injecting router state.
-  await session.page.getByPlaceholder(session.label(placeholder), { exact: true }).fill(keyword)
+  const tableScope = pathname === '/keys' ? session.page.getByRole('main') : session.page
+  await tableScope.getByPlaceholder(session.label(placeholder), { exact: true }).fill(keyword)
   await session.page.waitForURL(url => url.origin === session.origin && url.pathname === pathname &&
     url.searchParams.get('filter') === keyword)
   const data = await responseSuccess(session, await received, code)
@@ -518,10 +519,11 @@ async function preparePlayground(session, key) {
   await open(session, '/dashboard/overview')
   requireThat(new URL(page.url()).pathname === '/dashboard/overview', 'REQUEST_MISMATCH')
   session.scope.stage = 'workbench-key-selection'
-  await page.getByText(label('Test with an existing Key'), { exact: true }).click()
-  const workbenchKey = page.getByRole('combobox', { name: label('Select an API Key'), exact: true })
-  await workbenchKey.selectOption(String(key.id))
-  requireThat(await workbenchKey.inputValue() === String(key.id), 'REQUEST_MISMATCH')
+  await open(session, '/keys')
+  const keyPage = page.locator('[data-testid="key-page"]')
+  await page.locator(`[data-inspect-id="${key.id}"]`).first().click()
+  await keyPage.getByRole('heading', { level: 1, name: key.name, exact: true }).waitFor()
+  requireThat(new URL(page.url()).pathname === `/keys/${key.id}`, 'REQUEST_MISMATCH')
 
   session.scope.stage = 'workbench-playground-open'
   const handoffRead = page.waitForResponse((response) => {
@@ -531,7 +533,7 @@ async function preparePlayground(session, key) {
   })
   handoffRead.catch(() => {})
   const beforeRequests = session.requests
-  await page.getByRole('button', { name: label('Open Playground'), exact: true }).click()
+  await keyPage.getByRole('button', { name: label('Open Playground'), exact: true }).click()
   await page.waitForURL(url => url.origin === session.origin && url.pathname === '/playground')
   session.scope.stage = 'key-handoff-readback'
   const available = await responseSuccess(session, await handoffRead, 'REQUEST_MISMATCH')
@@ -725,13 +727,13 @@ async function exerciseAdvancedModelScope(api, root, owner, key, before, options
     // reload-check already loaded this exact filtered URL. Reuse it so opening
     // the dialog does not spend another critical-limit auth bootstrap request.
     await open(owner, `/keys?filter=${encodeURIComponent(key.name)}`)
-    const card = owner.page.locator('[data-slot="card"]').filter({
-      has: owner.page.getByText(key.name, { exact: true }),
-    })
-    await card.waitFor({ state: 'visible' })
-    requireThat(await card.count() === 1, 'KEY_MISMATCH')
+    await owner.page.locator(`[data-inspect-id="${key.id}"]`).first().click()
+    const keyPage = owner.page.locator('[data-testid="key-page"]')
+    await keyPage.getByRole('heading', { level: 1, name: key.name, exact: true }).waitFor()
+    requireThat(new URL(owner.page.url()).pathname === `/keys/${key.id}`, 'KEY_MISMATCH')
+    await keyPage.getByRole('tab', { name: owner.label('Scope and shares'), exact: true }).click()
     const read = responseFor(owner, endpoint, 'GET')
-    await card.getByRole('button', { name: owner.label('Model scope'), exact: true }).click()
+    await keyPage.getByRole('button', { name: owner.label('Model scope'), exact: true }).last().click()
     const dialog = owner.page.getByRole('dialog', { name: owner.label('Model scope'), exact: true })
     await dialog.waitFor({ state: 'visible' })
     const scope = await responseSuccess(owner, await read, 'KEY_MISMATCH')
@@ -1156,25 +1158,15 @@ export async function probePersonalBrowserJourney(options = {}) {
     // or prove native-provider positives, strict settlement, or concurrency.
     const strictKey = await createKey(root, api, 'browser-root-strict-reject', quota)
     scope.stage = 'strict-key-filter'
-    await open(root, '/keys')
-    const keySearch = root.page.waitForResponse(response => {
-      const url = new URL(response.url())
-      return url.origin === root.origin && url.pathname === '/api/token/search' && response.request().method() === 'GET' &&
-        url.searchParams.get('keyword') === strictKey.name
-    })
-    keySearch.catch(() => {})
-    await root.page.getByRole('textbox', { name: root.label('Search keys'), exact: true }).fill(strictKey.name)
-    await root.page.getByRole('main').getByRole('button', { name: root.label('Search'), exact: true }).click()
-    const keySearchData = await responseSuccess(root, await keySearch, 'KEY_MISMATCH')
-    requireThat(keySearchData?.total === 1 && Array.isArray(keySearchData.items) && keySearchData.items.length === 1, 'KEY_MISMATCH')
-    const selectedKey = keySearchData.items[0]
+    const selectedKey = await searchTableRow(root, '/keys', 'Filter by name...',
+      strictKey.name, '/api/token/search', 'KEY_MISMATCH')
     requireThat(selectedKey.id === strictKey.id && selectedKey.user_id === root.user.id && selectedKey.name === strictKey.name, 'KEY_MISMATCH')
-    const strictCard = root.page.locator('[data-slot="card"]').filter({ has: root.page.getByText(strictKey.name, { exact: true }) })
-    await strictCard.waitFor({ state: 'visible' })
-    requireThat(await strictCard.count() === 1, 'KEY_MISMATCH')
+    const strictRow = root.page.getByRole('row').filter({ has: root.page.getByText(strictKey.name, { exact: true }) })
+    await strictRow.waitFor({ state: 'visible' })
+    requireThat(await strictRow.count() === 1, 'KEY_MISMATCH')
     scope.stage = 'strict-budget'
-    await strictCard.getByText(root.label('Advanced options'), { exact: true }).click()
-    await strictCard.getByRole('button', { name: root.label('API Key usage budgets'), exact: true }).click()
+    await strictRow.getByRole('button', { name: root.label('Open menu'), exact: true }).click()
+    await root.page.getByRole('menuitem', { name: root.label('Usage budgets'), exact: true }).click()
     const budgetDialog = root.page.getByRole('dialog', { name: root.label('API Key usage budgets'), exact: true })
     await budgetDialog.getByRole('checkbox', { name: root.label('Enable strict Token budget'), exact: true }).check()
     await budgetDialog.getByRole('textbox', { name: root.label('Token total limit'), exact: true }).fill('1000')

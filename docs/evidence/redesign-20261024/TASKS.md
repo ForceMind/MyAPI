@@ -2,6 +2,18 @@
 
 ## 当前任务清单
 
+### 当前候选剩余验收（不含桌面实装与生产）
+
+按 [PLAN_PHASE2](PLAN_PHASE2.md) 的 B3、B7、C1–C3 和[发行合同](../../RELEASE_MANIFEST.md)核对。候选 `ef8196c6f0afdfaf84d6a6ed65b39e41d9d41184` 相对已打包的 `6bdc03d` 仅更新两份记录。旧版已验功能与本次源码的运行证据分开登记。
+
+| 优先级 | 入口与影响 | 验收及依赖 |
+| --- | --- | --- |
+| P1 | `docker-smoke.yml` 验证镜像及历史账务兼容。 | [Docker 首轮](https://github.com/ForceMind/MyAPI/actions/runs/49449165378) 4 项通过，2 项失败。Lite、独立安装器、旧账务交接已通过。Full 两种写入模式均在 `workbench-key-selection` 等待旧概览控件。`tools/runtime/personal-browser.mjs` 改走 Key 详情进入 Playground，核对 ID、标题和最新可用列表。预算用行菜单，模型范围用详情页，保留账务和不重放断言。 |
+| P1 | `ci.yml` 原生升级与恢复。 | [原生及配套专项](https://github.com/ForceMind/MyAPI/actions/runs/49449159824) 18 项成功、6 项条件跳过。系统 Full、系统 Lite 和非特权个人 Lite 生命周期通过，另含系统 Full 中断作业。仅隔离签名材料。 |
+| P1 | `release-trust-qualification.yml` 与正式制品信任。 | [公开向量](https://github.com/ForceMind/MyAPI/actions/runs/49449159824/job/152217995621) 离线验签 2 例接受、5 例拒绝，10 项合同通过。正式签名、可信分发和端到端安装更新需实际可信制品与专项授权。 |
+| P2 | `deployment-tutorials.yml` 与 `web/scripts/report-i18n.mjs`。 | [教程](https://github.com/ForceMind/MyAPI/actions/runs/49449159824/job/152217995751) 24 条命令通过。[七份词表](https://github.com/ForceMind/MyAPI/actions/runs/49449159824/job/152217995071) 各 8037 键，无缺键、多余键或占位符不匹配。机器检查不证明母语质量。 |
+| P2 | 备份历史失败归因。 | 见下方定点复现。原日志无法区分具体触发条件，待出现带细分错误码的新证据。 |
+
 ### 2026-12-14 · 备份验收异常追查
 
 以 `d4b60a0` 接续下方两份首次失败记录。先查明 Linux 停服观测和 Full 清理选择各自失败的条件，再按证据决定修复。仅 dev，Actions 合成验证，不访问生产。后续按下方剩余验收与依赖推进。

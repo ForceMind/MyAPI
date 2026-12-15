@@ -202,7 +202,7 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
   const policy = user => ({ user_id: user.id, no_balance: user.self_use_no_balance, revision: user.revision, legacy_remaining_quota: user.quota })
   const budget = key => ({ policy: { enabled: true, fee_enabled: true, used: 0, reserved: corrupt === 'strict-reserve' ? 1 : 0, fee_used_usd: '0', fee_reserved_usd: '0', pending_request_id: '' }, pending: null })
   const makePage = context => {
-    const page = { current: base.baseUrl + '/', fields: {}, switches: {}, pendingSwitches: {}, checkboxes: {}, group: '', model: 'gpt-4o', modelsCache: new Map(), listeners: {}, waiters: [], requestWaiters: [], selected: savedPlaygroundKeyId === undefined ? '' : String(savedPlaygroundKeyId), workbenchSelected: '', actor: null,
+    const page = { current: base.baseUrl + '/', fields: {}, switches: {}, pendingSwitches: {}, checkboxes: {}, group: '', model: 'gpt-4o', modelsCache: new Map(), listeners: {}, waiters: [], requestWaiters: [], selected: savedPlaygroundKeyId === undefined ? '' : String(savedPlaygroundKeyId), actor: null,
       setDefaultTimeout() {}, on(event, handler) { this.listeners[event] = handler },
       async goto(url) {
         const path = new URL(url).pathname
@@ -345,6 +345,10 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
         }, last() { return this },
         nth(index) { return locator(kind, value, [...parents, { assistantIndex: index }]) },
         async waitFor(options) {
+          if (kind === 'heading' && parents.includes('[data-testid="key-page"]')) {
+            const id = Number(new URL(page.current).pathname.split('/').pop())
+            assert.equal(value, keys.get(id).name)
+          }
           if (kind === 'selector' && value === '.is-assistant' && options?.state === 'attached') {
             const index = parents.find(item => Number.isInteger(item?.assistantIndex))?.assistantIndex
             assert.equal(index, (page.pendingAssistantCount || page.assistants) - 1, 'wait for the exact appended assistant')
@@ -459,8 +463,12 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
           if (kind === 'selector' && value === 'input' && parents.includes('Start Time')) page.logStart = text
           if (kind === 'selector' && value === 'input' && parents.includes('End Time')) page.logEnd = text
           page.fields[value] = text
-          if (kind === 'placeholder' && value === 'Filter by username, name or email...') {
-            const userSearch = true
+          if (kind === 'placeholder' && ['Filter by username, name or email...', 'Filter by name...'].includes(value)) {
+            const userSearch = value === 'Filter by username, name or email...'
+            if (!userSearch) {
+              assert(parents.includes(undefined), 'Key search belongs to main and cannot match the global search')
+              assert.notEqual(corrupt, 'ui-key-search-submit')
+            }
             assert.equal(new URL(page.current).pathname, userSearch ? '/users' : '/keys')
             const target = clone(userSearch ? users.get(20) : [...keys.values()].find(key => key.name === text))
             assert(target)
@@ -488,19 +496,12 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
           if (name === 'aria-expanded' && value === 'Toggle sidebar') return String(Boolean(page.sidebarOpen))
           if (name === 'aria-checked') return page.switches[value] ?? (value === 'No ordinary quota cap' ? 'true' : 'false')
         },
-        async inputValue() { return kind === 'combobox' && new URL(page.current).pathname === '/dashboard/overview' ? page.workbenchSelected : page.selected },
+        async inputValue() { return page.selected },
         async isDisabled() { return value === 'API key' && page.selected === '' },
         async selectOption(id) {
           if (kind === 'combobox' && value === 'Time range' && new URL(page.current).pathname === '/usage-logs/common') {
             assert.equal(id, 'all', 'persisted call lookup must not depend on crossing local midnight')
             page.logPeriod = id
-            return
-          }
-          if (kind === 'combobox' && new URL(page.current).pathname === '/dashboard/overview') {
-            assert.equal(new URL(page.current).pathname, '/dashboard/overview')
-            assert.equal(page.keyTestExpanded, true, 'explicit test section must open before Key selection')
-            assert([...keys.values()].some(key => key.user_id === page.actor.id && key.id === Number(id)))
-            page.workbenchSelected = id
             return
           }
           page.selected = id
@@ -515,9 +516,15 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
         },
         async click(options) {
           if (options?.trial) return
+          const inspect = kind === 'selector' && /^\[data-inspect-id="(\d+)"\]$/.exec(value)
+          if (inspect) {
+            assert.equal(new URL(page.current).pathname, '/keys')
+            assert.equal(keys.get(Number(inspect[1]))?.user_id, page.actor.id)
+            page.current = base.baseUrl + '/keys/' + inspect[1]
+          }
           if (kind === 'button' && value === 'Open Playground') {
-            assert.equal(new URL(page.current).pathname, '/dashboard/overview')
-            const handoffKeyId = Number(page.workbenchSelected)
+            assert(parents.includes('[data-testid="key-page"]'))
+            const handoffKeyId = Number(/^\/keys\/(\d+)$/.exec(new URL(page.current).pathname)[1])
             const handoffKey = keys.get(handoffKeyId)
             assert(handoffKey && handoffKey.user_id === page.actor.id)
             const requestsBefore = emitted.filter(item => new URL(item.url()).pathname === '/pg/chat/completions').length
@@ -561,31 +568,18 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
             logSearchMatches.push(1)
             page.submitLogSearch()
           }
-          if (value === 'Search' && kind === 'button' && new URL(page.current).pathname === '/keys') {
-            assert(parents.includes(undefined), 'Key search belongs to main and cannot match the global search')
-            assert.equal(new URL(page.current).pathname, '/keys')
-            assert.notEqual(corrupt, 'ui-key-search-submit')
-            const text = page.fields['Search keys']
-            assert(text)
-            const target = clone([...keys.values()].find(key => key.name === text))
-            if (corrupt === 'ui-key-id') target.id = 999
-            if (corrupt === 'ui-key-owner') target.user_id = 999
-            if (corrupt === 'ui-key-name') target.name = 'wrong-name'
-            const items = corrupt === 'ui-key-missing' ? [] : corrupt === 'ui-key-duplicate' ? [target, target] : [target]
-            page.visibleRows = corrupt === 'ui-key-stale-row' ? [] : items
-            tableSearches.push({ endpoint: '/api/token/search', keyword: text, id: target.id })
-            page.emit(response('/api/token/search?keyword=wrong-name', 'GET', { success: false }))
-            page.emit(response('/api/token/search?keyword=' + encodeURIComponent(text), 'POST', { success: false }))
-            page.emit(response('/api/token/search?keyword=' + encodeURIComponent(text), 'GET', { success: true, data: { total: items.length, items } }))
-          }
           if (value === 'Open menu' && new URL(page.current).pathname === '/users') {
             assert(parents.some(item => item?.hasText === users.get(20).username), 'policy menu must belong to the exact filtered owner row')
             assert.equal(page.visibleRows.length, 1)
           }
-          if (value === 'API Key usage budgets' && kind === 'button') {
-            assert.equal(page.advancedKeyOpen, true, 'strict budget controls must be explicitly expanded')
-            assert(parents.some(item => item?.hasText === 'browser-root-strict-reject'), 'budget button must belong to the exact filtered Key row')
+          if (value === 'Open menu' && new URL(page.current).pathname === '/keys') {
+            assert(parents.some(item => item?.hasText === 'browser-root-strict-reject'), 'budget menu must belong to the exact filtered Key row')
             assert.equal(page.visibleRows.length, 1)
+            page.advancedKeyOpen = true
+          }
+          if (value === 'Usage budgets' && kind === 'menuitem') {
+            assert.equal(page.advancedKeyOpen, true, 'strict budget controls must be explicitly expanded')
+            page.advancedKeyOpen = false
           }
           if (value === 'My usage policy') assert.fail('personal policy controls were deliberately removed')
           if (value === 'Refresh' && parents.includes('User usage policy')) {
@@ -623,21 +617,12 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
             page.logDetailsOpen = false
             page.closedLogDetails = (page.closedLogDetails || 0) + 1
           }
-          if (kind === 'text' && value === 'Test with an existing Key') {
-            assert.equal(new URL(page.current).pathname, '/dashboard/overview')
-            page.keyTestExpanded = true
-          }
-          if (kind === 'text' && value === 'Advanced options') {
-            assert(parents.includes('[data-slot="card"]'))
-            page.advancedKeyOpen = true
-          }
           if (kind === 'link' && parents.some(parent => ['Personal console navigation', 'Mobile console navigation'].includes(parent))) {
             // Desktop sidebar labels (en) and mobile bottom-bar labels (zh).
             const pathname = { Overview: '/dashboard/overview', 'API Keys': '/keys', Requests: '/usage-logs/common', Keys: '/keys', Records: '/usage-logs/common' }[value]
             assert(pathname, `unexpected console navigation label: ${value}`)
             page.current = base.baseUrl + pathname
             page.logDetailsOpen = false
-            page.keyTestExpanded = false
             onNavigate?.(page)
             navigations.push({ kind: 'link', locale: context.locale, path: pathname })
           }
@@ -1219,7 +1204,7 @@ test('personal navigation and explicit maintenance GETs preserve the forced pers
   assert.deepEqual(fixture.navigations.filter(item => item.kind === 'document').map(item => [item.locale, item.path]), [
     ['en-US', '/sign-in'], ['en-US', '/keys'], ['zh-CN', '/sign-in'], ['en-US', '/users'], ['zh-CN', '/keys'], ['en-US', '/system-info'],
   ]) // Maintenance pages have no personal primary navigation item.
-  assert.equal(fixture.navigations.filter(item => item.kind === 'link').length, 12)
+  assert.equal(fixture.navigations.filter(item => item.kind === 'link').length, 17)
   assert.deepEqual(fixture.navigations.filter(item => item.path === '/system-info'), [
     { kind: 'document', locale: 'en-US', path: '/system-info' },
   ])
@@ -1647,7 +1632,7 @@ for (const [corrupt, usageFailureRole] of [
 
 for (const [prefix, expectedCode, stage, fields] of [
   ['ui-user', 'POLICY_MISMATCH', 'policy-user-filter', ['id', 'role', 'name', 'missing', 'duplicate', 'stale-row', 'url']],
-  ['ui-key', 'KEY_MISMATCH', 'strict-key-filter', ['id', 'owner', 'name', 'missing', 'duplicate', 'stale-row', 'search-submit']],
+  ['ui-key', 'KEY_MISMATCH', 'strict-key-filter', ['id', 'owner', 'name', 'missing', 'duplicate', 'stale-row', 'url', 'search-submit']],
 ]) {
   for (const field of fields) {
     test(`${prefix}-${field} fails before acting on an incorrect or stale table selection`, async () => {
