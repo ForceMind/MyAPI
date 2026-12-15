@@ -4,11 +4,17 @@
 
 ### Full 原镜像升级和回退演练（仅 Actions）
 
-源镜像按[原构建记录](https://github.com/ForceMind/MyAPI/actions/runs/48536865899/job/149118395487)的 OCI、配置、五层和 revision `de1d7169` 识别。历史容器标签已过时。原归档过期，经授权仅用不可变镜像重新导出至临时未发布草稿。候选为 [0c868fc Full](https://github.com/ForceMind/MyAPI/actions/runs/49495995857) 原包。限定 dev 验证镜像、三条合成接管记录、私有同步、排空、停服备份、账务和原库回退。待核验及清理。生产不切换。
+源镜像按[原构建记录](https://github.com/ForceMind/MyAPI/actions/runs/48536865899/job/149118395487)的 OCI、配置、五层和 revision `de1d7169` 识别。历史容器标签已过时。原归档过期，经授权仅用不可变镜像重新导出至临时未发布草稿。候选为 [0c868fc Full](https://github.com/ForceMind/MyAPI/actions/runs/49495995857) 原包。限定 dev 验证镜像、三条合成接管记录、私有同步、排空、停服备份、账务和原库回退。核验和临时资产清理均已完成。生产不切换。
 
 首轮 [7e18220](https://github.com/ForceMind/MyAPI/actions/runs/49552823751) 只读令牌读取未发布草稿返回 403，未运行镜像。经专项批准，临时取件作业单独具备 contents 写权限，仅调用草稿与资产读取接口，不检出仓库。只读作业生成一次性公钥，取件端加密交接，解密后再核对固定摘要。共享校验器变更同时触发[历史 beta.69 演练](https://github.com/ForceMind/MyAPI/actions/runs/49552823843)，下载旧制品 404，未进入镜像验证。
 
 `7e18220` 和 `742c5ac` 常规 CI 各 12 项成功、10 项条件跳过。[742c5ac 演练](https://github.com/ForceMind/MyAPI/actions/runs/49558619569) 已通过加密交接和在役 OCI 摘要核对。检查器将 Docker RootFS 与 OCI rootfs 直接比较失败，按 Type 和 Layers 对应 type 和 diff_ids 核验，仍要求完整配置与五层顺序一致。
+
+[d35e777 隔离演练](https://github.com/ForceMind/MyAPI/actions/runs/49566566368/job/152620305360) 两项成功，[同提交 CI](https://github.com/ForceMind/MyAPI/actions/runs/49566566501) 12 项成功、10 项条件跳过。原镜像 OCI `sha256:f3761a02b846bbdf1d96244689945ffd3e2198fbf0a1c2d9cf6e5b377244c4b5`，候选加载 OCI `sha256:f50ab08c04aff68445afffa6a7e50a38a10e4fce6cbbc4e58a3365176939d4ea`，候选 TAR SHA-256 `779feddf70da2ff40aa1bfe32b069f37ed248af697b73d9422fda07787ab3e5e`。候选源码与发布标签仅差记录。
+
+- 两镜像在断网容器中依次读取临时 SQLite。种子、旧版、升级和原库回退均检查私有 socket 权限、无授权 401 及 HTTP 同路径 404。各次正常停服后用候选源码的断网 Go 探针读取 3 条合成 `taken_over`，逐一核验转发和刷新因接管而拒绝。未调用真实供应商，未使用真实业务数据。
+- 原库回退后两笔合成消费合计 46，新增账务一次。原库、停服备份、升级库及 WAL 备份校验通过。长流完成、应用退出超时、预排空完成与预排空超时四例各一次假上游调用，超时不启动候选，预排空超时恢复旧进程准入。
+- 草稿和服务器临时导出已移除，两轮中转制品回读均为零，无临时远端标签。临时取件工作流随回执删除，留存[运行时工作流](https://github.com/ForceMind/MyAPI/blob/d35e7771cac0fc6895ed3f8c4c89b5ec72bd9e22/.github/workflows/isolated-full-rollback.yml)供审查。
 
 ### 2026-12-15 · GitHub 预发布
 

@@ -2,6 +2,10 @@
 
 ## 零、最新交接状态（优先于下文历史阶段描述）
 
+### 2026-12-15 · Full 真实镜像隔离演练
+
+[Actions 49566566368](https://github.com/ForceMind/MyAPI/actions/runs/49566566368/job/152620305360) 已从原镜像 `de1d7169` 切到候选 `0c868fc`，再用旧镜像读取同一合成 SQLite。三条接管保护、私有同步入口、排空和账务证据见[任务清单](../TASKS.md#full-原镜像升级和回退演练仅-actions)。临时草稿、工作流及中转文件已清理。未切换生产。若后续获准部署，先按 OCI、配置及数据现状复核，不以旧容器标签或同名版本认定镜像。
+
 ### 2026-12-15 · GitHub 预发布
 
 [beta.79](https://github.com/ForceMind/MyAPI/releases/tag/v0.2.0-beta.79) 标签指向 `0cab7cd`，与下方 `0c868fc` 候选仅差两份记录。四个原生服务程序及三个校验文件已发布，见[发行清单](../../../RELEASE_MANIFEST.md)。本次没有部署，现网状态仍需单独核对。
