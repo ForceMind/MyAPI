@@ -10,13 +10,17 @@ permissions:
   contents: read
   actions: read
 
+env:
+  ORIGINAL_SHA256: 39decd1d59e94576c5296037bcaab521ed381ffe360c279484a33acd28c3b2ba
+
 jobs:
-  verify:
+  fetch:
+    permissions:
+      contents: write
+      actions: read
     if: github.repository == 'ForceMind/MyAPI' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
-    env:
-      ORIGINAL_SHA256: 39decd1d59e94576c5296037bcaab521ed381ffe360c279484a33acd28c3b2ba
+    timeout-minutes: 15
     steps:
       - name: Verify the private draft and fetch only its pinned image
         env:
@@ -25,12 +29,64 @@ jobs:
           set -euo pipefail
           umask 077
           cd "$RUNNER_TEMP"
-          mkdir -m 700 full-rollback chat-timing-cutover
+          mkdir -m 700 full-rollback
+          name="recipient-$GITHUB_RUN_ATTEMPT"
+          for attempt in {1..60}; do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$name" --jq '.artifacts[] | select(.expired == false) | .id')
+            if [[ "$id" =~ ^[0-9]+$ ]]; then break; fi
+            sleep 10
+          done
+          [[ "$id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > incoming.zip
+          unzip -p incoming.zip recipient.pem > recipient.pem
           gh api repos/ForceMind/MyAPI/releases/483279245 | jq -e --arg digest "sha256:$ORIGINAL_SHA256" '
             .draft == true and .target_commitish == "dev" and .tag_name == "myapi-isolated-rehearsal-f3761a02-0c868fc" and
             (.assets | length) == 1 and (.assets[0] | .id == 885276561 and .name == "image.tar.gz" and
             .size == 30809423 and .state == "uploaded" and .digest == $digest)'
           gh api -H 'Accept: application/octet-stream' repos/ForceMind/MyAPI/releases/assets/885276561 > full-rollback/image.tar.gz
+          echo "$ORIGINAL_SHA256  full-rollback/image.tar.gz" | sha256sum -c -
+          openssl cms -encrypt -binary -aes256 -in full-rollback/image.tar.gz -outform DER -out image.cms recipient.pem
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: sealed-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image.cms
+          retention-days: 1
+          if-no-files-found: error
+
+  verify:
+    if: github.repository == 'ForceMind/MyAPI' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - name: Create a one-run recipient on the read-only runner
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          mkdir -m 700 full-rollback chat-timing-cutover
+          openssl req -x509 -newkey rsa:3072 -nodes -days 1 -subj "/CN=isolated-$GITHUB_RUN_ID" -keyout private.pem -out recipient.pem
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: recipient-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/recipient.pem
+          retention-days: 1
+          if-no-files-found: error
+      - name: Decrypt and independently verify the archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          name="sealed-$GITHUB_RUN_ATTEMPT"
+          for attempt in {1..60}; do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$name" --jq '.artifacts[] | select(.expired == false) | .id')
+            if [[ "$id" =~ ^[0-9]+$ ]]; then break; fi
+            sleep 10
+          done
+          [[ "$id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > incoming.zip
+          unzip -p incoming.zip image.cms | openssl cms -decrypt -binary -inform DER -recip recipient.pem -inkey private.pem -out full-rollback/image.tar.gz
           echo "$ORIGINAL_SHA256  full-rollback/image.tar.gz" | sha256sum -c -
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
