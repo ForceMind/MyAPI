@@ -26,6 +26,8 @@
 
 [34804eb 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49480703660) 12 项通过、10 项跳过。[Docker](https://github.com/ForceMind/MyAPI/actions/runs/49480729537) 4 项通过、2 项失败。两模式均通过 Key 身份，失败在 `usage-details-input`。`request-page.tsx:126,339` 默认显示正文，用量在诊断标签内。脚本显式切换，测试要求打开诊断再分别核对 10 和 5。
 
+[17cd383 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49484839328) 12 项通过、10 项跳过。[Docker](https://github.com/ForceMind/MyAPI/actions/runs/49484865977) 4 项通过、2 项失败，两模式走通详情、策略、严格预算拒绝及重载，均在 `model-scope-restrict-candidate` 等待。`model-scope-dialog.tsx:462–511` 中移除按钮在默认折叠的已保存列表内。按现有模型范围浏览器流程展开恰好一个已选模型，再验证移除按钮、保存及恢复。
+
 ### 2026-12-14 · 备份验收异常追查
 
 以 `d4b60a0` 接续下方两份首次失败记录。先查明 Linux 停服观测和 Full 清理选择各自失败的条件，再按证据决定修复。仅 dev，Actions 合成验证，不访问生产。后续按下方剩余验收与依赖推进。

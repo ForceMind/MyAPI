@@ -804,6 +804,11 @@ async function exerciseAdvancedModelScope(api, root, owner, key, before, options
     await candidate.waitFor({ state: 'visible' })
     requireThat(await candidate.count() === 1, 'KEY_MISMATCH')
     await candidate.click()
+    const saved = first.dialog.getByRole('button', {
+      name: owner.label('Saved model IDs ({{count}})').replace('{{count}}', '1'),
+      exact: true,
+    })
+    await saved.click()
     const removeName = owner.label('Remove {{model}}').replace('{{model}}', model)
     await first.dialog.getByRole('button', { name: removeName, exact: true }).waitFor({ state: 'visible' })
     owner.scope.stage = 'model-scope-restrict-save'
