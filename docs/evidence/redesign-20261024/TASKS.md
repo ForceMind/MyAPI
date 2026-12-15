@@ -10,7 +10,7 @@
 - [Linux 回归](https://github.com/ForceMind/MyAPI/actions/runs/49350493461/job/151870140016) 第 8、9、46 例已通过。已验证的充分条件为 `writer_guard.py` 两次检查之间描述符消失又被复用，可使两类扫描都返回 `PROC_SCAN_RACE`。用真实 Linux 描述符定点复用验证；再以相同错误注入中间备份，核对恢复引用和最新备份都保留、无可删项。合成路径不能反推历史原因。未修改产品逻辑。
 - `269be52` [常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49350493461) 12 项成功、10 项跳过。[备份验收](https://github.com/ForceMind/MyAPI/actions/runs/49358410584) 14 项成功、9 项跳过，Full 和 Lite 首轮均只删中间一份，保留两份，停服后合成调整仍在，恢复端请求数为零。历史触发因素未确定，后续若再现以细分失败码继续。
 - [269be52 Full 原包](https://github.com/ForceMind/MyAPI/actions/runs/49365549881) API 20 项通过，包含真实临时 SQLite 的重启、恢复、受限用户、合成账务和同源静态资源。`rehearse_codex_sync_full_cutover.py` 绑定该原包和构建记录，[b50b3b4 隔离演练](https://github.com/ForceMind/MyAPI/actions/runs/49368915526/job/151936096262) 已通过镜像身份、排空、长流、停服备份和账务核对。正常长流结束和预排空成功均启动候选，应用退出超时不启动候选，预排空超时保留旧进程并恢复准入。四例各一次假上游，原库与备份完整性通过且外键异常为零。[同提交常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49368915297) 12 项成功、10 项跳过。沿用历史固定基线 `d14371a`，不将其视作当前线上状态。
-- 下一项 Desktop 实装、GUI 和 Windows ACL 等待专项确认。现有 `electron-build.yml` 能打包，无法证明安装后的窗口、重开与访问控制。正式签名和线上自然样本仍未验。
+- [Desktop 打包验收](https://github.com/ForceMind/MyAPI/actions/runs/49426915335) 已通过。两平台均检出 `6bdc03d963a14aa040cc61a251aaf3326822e8b8`，版本 `0.2.0-beta.79`，各 152 项测试通过、0 项跳过。[macOS arm64](https://github.com/ForceMind/MyAPI/actions/runs/49426915335/job/152141581105) 生成 DMG 和 ZIP，[Windows x64](https://github.com/ForceMind/MyAPI/actions/runs/49426915335/job/152141581600) 生成 NSIS 安装包和便携版。两组 SHA256SUMS 生成及上传步骤通过，发布作业跳过。维护者暂缓实装，未验安装、GUI 和 Windows ACL。正式签名和线上自然样本仍未验。
 
 ### 2026-12-13 · dev 代码复核与验收
 
