@@ -375,7 +375,7 @@ function journeyBrowser({ writer = 'legacy', corrupt, screenshotSecret = false, 
             if (String(value).startsWith('request-private-')) assert.notEqual(corrupt, 'ui-log-dialog-request')
             if (value === '10' || value === '5') {
               assert(parents.includes(value === '10' ? 'Input Tokens' : 'Output Tokens'), 'each visible Token value belongs to its exact label')
-              assert.notEqual(corrupt, 'ui-log-detail-tokens')
+              assert.notEqual(corrupt, value === '10' ? 'ui-log-detail-tokens' : 'ui-log-detail-output')
             }
             if (typeof value === 'string' && value.startsWith(page.visibleLog.token_name)) {
               assert.equal(value, `${page.visibleLog.token_name} (#${page.visibleLog.token_id})`)
@@ -1252,7 +1252,8 @@ for (const [corrupt, code, stage] of [
   ['ui-log-open', 'BROWSER_FAILED', 'usage-details-open'],
   ['ui-log-dialog-request', 'BROWSER_FAILED', 'usage-details-request'],
   ['ui-log-dialog-key', 'BROWSER_FAILED', 'usage-details-key'],
-  ['ui-log-detail-tokens', 'BROWSER_FAILED', 'usage-details-key'],
+  ['ui-log-detail-tokens', 'BROWSER_FAILED', 'usage-details-input'],
+  ['ui-log-detail-output', 'BROWSER_FAILED', 'usage-details-output'],
 ]) {
   test(`${corrupt} fails at a fixed usage substage without weakening identity`, async () => {
     const fixture = journeyBrowser({ corrupt })
@@ -1698,7 +1699,7 @@ test('a personal page exposing the removed wallet policy control fails its read-
 test('the mobile persisted detail must return explicitly before continuing the journey', async () => {
   const fixture = journeyBrowser({ corrupt: 'ui-log-detail-return' })
   await assert.rejects(probePersonalBrowserJourney({ ...base, ...fixture }), error =>
-    error.message === 'SMOKE_PERSONAL_BROWSER_FAILED' && error.stage === 'usage-details-key')
+    error.message === 'SMOKE_PERSONAL_BROWSER_FAILED' && error.stage === 'usage-details-return')
   assert.equal(fixture.emitted.filter(response => new URL(response.url()).pathname === '/pg/chat/completions').length, 3)
 })
 

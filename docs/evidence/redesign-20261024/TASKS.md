@@ -22,6 +22,8 @@
 
 [c3e1878 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49468794674) 前端已通过，共 11 项成功、10 项跳过。后端 router 竞态测试包触及 180 秒总限，当前用例仅运行 1 秒，栈在建表。保留原门禁随下批复验。[Docker](https://github.com/ForceMind/MyAPI/actions/runs/49468823939) 4 项通过、2 项失败，Full 两模式均已核对列表及请求 ID，`usage-details-key` 超时。按 `request-identity.tsx` 精确核对 `名称 (#ID)` 和原用量。
 
+[aabf2e7 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49475714803) 原时限下 12 项成功、10 项跳过。[Docker](https://github.com/ForceMind/MyAPI/actions/runs/49475741003) 4 项通过、2 项失败。原 `usage-details-key` 还包含输入、输出用量断言，现将这三项及返回列表分开定位，诊断不输出页面内容。
+
 ### 2026-12-14 · 备份验收异常追查
 
 以 `d4b60a0` 接续下方两份首次失败记录。先查明 Linux 停服观测和 Full 清理选择各自失败的条件，再按证据决定修复。仅 dev，Actions 合成验证，不访问生产。后续按下方剩余验收与依赖推进。

@@ -14,7 +14,7 @@ const stages = new Set(['launch', 'setup', 'setup-session', 'setup-open', 'setup
   'key-create-quota', 'key-create-submit', 'key-create-payload', 'key-create-response', 'key-create-readback', 'key-selection', 'playground-send', 'ledger-check', 'usage-view', 'policy-confirm',
   'workbench-open', 'workbench-key-selection', 'workbench-key-row', 'workbench-key-heading', 'workbench-playground-open', 'key-handoff-readback',
   'key-selection-model', 'playground-response', 'playground-complete', 'playground-rejection',
-  'usage-open', 'usage-filter', 'usage-list', 'usage-list-visible', 'usage-details-open', 'usage-details-request', 'usage-details-key',
+  'usage-open', 'usage-filter', 'usage-list', 'usage-list-visible', 'usage-details-open', 'usage-details-request', 'usage-details-key', 'usage-details-input', 'usage-details-output', 'usage-details-return',
   'policy-user-filter', 'strict-key-filter',
   'strict-budget', 'reload-check', 'model-scope-boundary', 'model-scope-catalog', 'model-scope-open',
   'model-scope-restrict-mode', 'model-scope-restrict-search', 'model-scope-restrict-candidate', 'model-scope-restrict-save',
@@ -964,9 +964,11 @@ async function showPersistedUsage(session, key, requestId, options, screenshots)
     await detail.getByText(requestId, { exact: true }).waitFor()
     session.scope.stage = 'usage-details-key'
     await detail.getByText(`${key.name} (#${key.id})`, { exact: true }).waitFor()
+    session.scope.stage = 'usage-details-input'
     await detail.getByText(session.label('Input Tokens'), { exact: true }).locator('..').getByText('10', { exact: true }).waitFor()
+    session.scope.stage = 'usage-details-output'
     await detail.getByText(session.label('Output Tokens'), { exact: true }).locator('..').getByText('5', { exact: true }).waitFor()
-
+    session.scope.stage = 'usage-details-return'
   } catch (error) {
     const failedStage = session.scope.stage
     try {
