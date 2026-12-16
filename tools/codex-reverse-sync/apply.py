@@ -14,7 +14,7 @@ here = Path(__file__).resolve().parent
 
 def insert(path, anchor, code):
     source = path.read_text()
-    if source.count(anchor) != 1 or code in source:
+    if source.count(anchor) != 1 or code + anchor in source:
         raise ValueError(f"unexpected pinned source: {path.name}")
     path.write_text(source.replace(anchor, code + anchor))
 
