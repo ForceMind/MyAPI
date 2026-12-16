@@ -4,7 +4,7 @@
 
 ### sub2api 续期与 MyAPI 反向同步
 
-已在 dev 实现可选的私有反向同步。复用原版 Unix socket 导出字段、账号身份和双端签名迁移夹具。仅允许当前接管回执对应的账号转发及查询用量，刷新仍限 sub2api。验收看同提交的 Codex reverse sync 和 CI，范围见[执行方案](PLAN_PHASE2.md#codex-反向同步)。 仅 dev 与 GitHub Actions，不操作生产。
+已在 dev 实现可选的私有反向同步。复用原版 Unix socket 导出字段、账号身份和双端签名迁移夹具。仅允许当前接管回执对应的账号转发及查询用量，刷新仍限 sub2api。固定提交 `25daf6b` 的[双端验收](https://github.com/ForceMind/MyAPI/actions/runs/49714157040/job/153141672223)通过。签名接管后，两端分别在合成 OAuth 轮换前后向假上游发送请求，MyAPI 使用更新后的访问令牌，关闭同步后恢复拒绝。离线沿用、过期停用、身份不匹配和错误签名由合成测试覆盖。[常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/49714156131) 12 项通过，10 项按条件跳过，SQLite、MySQL、PostgreSQL 均通过迁移准入测试。详见[执行方案](PLAN_PHASE2.md#codex-反向同步)。仅 dev 与 GitHub Actions，未部署生产，未验证真实供应商。
 
 ### 定时额度采样与渠道启停
 
