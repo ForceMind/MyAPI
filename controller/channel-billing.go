@@ -1277,6 +1277,19 @@ func runChannelQuotaSnapshotSyncOnce(ctx context.Context, maxChannels int, repor
 			}
 			continue
 		}
+		channel, err = model.EnabledQuotaSamplingChannel(ctx, channel.Id, channel.Type, candidate.credential)
+		if err != nil {
+			lock.Unlock()
+			return summary, errors.Join(firstPersistErr, err)
+		}
+		if channel == nil {
+			lock.Unlock()
+			summary.Skipped++
+			if report != nil {
+				report(index+1, summary.Considered)
+			}
+			continue
+		}
 		var queryErr error
 		var persistErr error
 		duplicateAccount := false

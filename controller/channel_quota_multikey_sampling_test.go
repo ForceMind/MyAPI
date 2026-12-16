@@ -103,6 +103,69 @@ func TestChannelQuotaSamplerIsolatesMultiKeyFailureAndSurvivesReorder(t *testing
 	}
 }
 
+func TestChannelQuotaSamplerRechecksEnabledCredentialAfterQueueing(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change map[string]any
+	}{
+		{"channel disabled", map[string]any{"status": common.ChannelStatusManuallyDisabled}},
+		{"key disabled", map[string]any{"channel_info": model.ChannelInfo{
+			IsMultiKey: true, MultiKeySize: 1, MultiKeyStatusList: map[int]int{0: common.ChannelStatusManuallyDisabled},
+		}}},
+		{"key replaced", map[string]any{"key": "replacement"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+			require.NoError(t, err)
+			require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.ChannelQuotaSnapshot{}))
+			previousDB := model.DB
+			model.DB = db
+			t.Cleanup(func() { model.DB = previousDB })
+			setupChannelQuotaIdentityFixture(t, db)
+
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				switch r.URL.Path {
+				case "/v1/dashboard/billing/subscription":
+					_, _ = w.Write([]byte(`{"has_payment_method":true,"hard_limit_usd":10}`))
+				case "/v1/dashboard/billing/usage":
+					_, _ = w.Write([]byte(`{"total_usage":100}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			info := model.ChannelInfo{IsMultiKey: true, MultiKeySize: 1}
+			channel := model.Channel{Type: constant.ChannelTypeCustom, Status: common.ChannelStatusEnabled,
+				Key: "queued", BaseURL: &server.URL, ChannelInfo: info}
+			require.NoError(t, db.Create(&channel).Error)
+			ctx := context.Background()
+			summary, err := runChannelQuotaSnapshotSyncOnce(ctx, 1, func(done, total int) {
+				if done == 0 {
+					require.Equal(t, 1, total)
+					require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", channel.Id).Updates(tc.change).Error)
+				}
+			})
+			require.NoError(t, err)
+			require.Equal(t, 1, summary.Skipped)
+			require.Zero(t, summary.Failed)
+			require.Zero(t, calls.Load())
+			var count int64
+			require.NoError(t, db.Model(&model.ChannelQuotaSnapshot{}).Count(&count).Error)
+			require.Zero(t, count)
+
+			require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", channel.Id).Updates(map[string]any{
+				"status": common.ChannelStatusEnabled, "key": "queued", "channel_info": info,
+			}).Error)
+			summary, err = runChannelQuotaSnapshotSyncOnce(ctx, 1, nil)
+			require.NoError(t, err)
+			require.Equal(t, 1, summary.Sampled)
+			require.EqualValues(t, 2, calls.Load())
+		})
+	}
+}
+
 func TestChannelQuotaSamplerMissingIdentityKeyDoesNotSendCredentials(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)

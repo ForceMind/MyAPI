@@ -232,6 +232,21 @@ func (channel *Channel) GetKeys() []string {
 	return keys
 }
 
+// EnabledQuotaSamplingChannel rechecks a queued credential on the primary
+// database while the caller holds the channel polling lock.
+func EnabledQuotaSamplingChannel(ctx context.Context, channelID, channelType int, credential string) (*Channel, error) {
+	var current Channel
+	result := DB.WithContext(ctx).Where("id = ? AND type = ? AND status = ?", channelID, channelType, common.ChannelStatusEnabled).
+		Limit(1).Find(&current)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 || !lo.Contains(current.GetEnabledQuotaSamplingKeys(), credential) {
+		return nil, nil
+	}
+	return &current, nil
+}
+
 // GetEnabledQuotaSamplingKeys returns the concrete credentials eligible for
 // scheduled quota sampling. Disabled multi-key entries are excluded and raw
 // indexes never leave this model boundary.
