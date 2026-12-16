@@ -424,6 +424,14 @@ func fetchCodexChannelWhamData(
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
 
+	synced, managed := service.SyncedCodexUsageToken(ch, ch.Key)
+	if managed {
+		if synced == "" {
+			common.ApiErrorI18n(c, i18n.MsgCodexMigrationUnavailable)
+			return
+		}
+		accessToken = synced
+	}
 	statusCode, body, err := fetch(ctx, client, ch.GetBaseURL(), accessToken, accountID)
 	if err != nil {
 		common.SysError(logPrefix + ": " + err.Error())
@@ -436,7 +444,7 @@ func fetchCodexChannelWhamData(
 		return
 	}
 
-	if (statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden) && strings.TrimSpace(oauthKey.RefreshToken) != "" {
+	if !managed && (statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden) && strings.TrimSpace(oauthKey.RefreshToken) != "" {
 		refreshedKey, _, refreshErr := service.RefreshCodexChannelCredential(ctx, ch.Id, service.CodexCredentialRefreshOptions{ExpectedKey: &ch.Key})
 		if refreshErr != nil {
 			var persistErr *service.CodexCredentialPersistenceError
@@ -771,9 +779,16 @@ func sampleCodexCredentialUsage(ctx context.Context, ch *model.Channel, credenti
 		persistErr := persist(credentialIdentity, 0, nil)
 		return newChannelQuotaSamplingError(err, persistErr)
 	}
+	synced, managed := service.SyncedCodexUsageToken(ch, credential)
+	if managed {
+		if synced == "" {
+			return model.ErrCodexMigrationPaused
+		}
+		accessToken = synced
+	}
 	nativeSource = service.CodexQuotaSourceQualified(client, ch.GetBaseURL())
 	statusCode, body, err := service.FetchCodexWhamUsage(ctx, client, ch.GetBaseURL(), accessToken, accountID)
-	if err == nil && (statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden) && strings.TrimSpace(oauthKey.RefreshToken) != "" {
+	if !managed && err == nil && (statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden) && strings.TrimSpace(oauthKey.RefreshToken) != "" {
 		refreshedKey, refreshErr := service.RefreshCodexChannelCredentialElement(ctx, ch.Id, credential, ch.GetSetting().Proxy)
 		if refreshErr != nil {
 			var persistErr *service.CodexCredentialPersistenceError

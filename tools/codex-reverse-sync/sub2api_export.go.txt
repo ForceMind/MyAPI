@@ -1,0 +1,122 @@
+// Applied to the pinned sub2api migration build only.
+package service
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// No public router, refresh operation or generic account serialization.
+func (s *CodexMigrationStore) startReverseExport() error {
+	path := os.Getenv("MYAPI_CODEX_REVERSE_SYNC_SOCKET")
+	if path == "" {
+		return nil
+	}
+	invalid := errors.New("invalid private Codex reverse export configuration")
+	parent, err := os.Lstat(filepath.Dir(path))
+	if err != nil || !parent.IsDir() || parent.Mode().Perm()&0o027 != 0 || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return invalid
+	}
+	keyPath := os.Getenv("MYAPI_CODEX_REVERSE_SYNC_KEY_FILE")
+	fi, err := os.Lstat(keyPath)
+	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 || fi.Size() != 32 {
+		return invalid
+	}
+	secret, err := os.ReadFile(keyPath)
+	if err != nil || len(secret) != 32 {
+		return invalid
+	}
+	allowed := make(map[int64]bool)
+	for _, part := range strings.Split(os.Getenv("MYAPI_CODEX_REVERSE_SYNC_CHANNELS"), ",") {
+		id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
+		if err != nil || id <= 0 || allowed[id] {
+			return invalid
+		}
+		allowed[id] = true
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/internal/codex-sync/channels/{id}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		nonce := r.Header.Get("X-Sync-Nonce")
+		mac := hmac.New(sha256.New, secret)
+		fmt.Fprintf(mac, "request\n%s\n%s", r.RequestURI, nonce)
+		if r.Method != "GET" || len(nonce) != 64 || len(r.Header.Values("Authorization")) != 1 ||
+			!hmac.Equal([]byte(r.Header.Get("Authorization")), []byte("HMAC "+hex.EncodeToString(mac.Sum(nil)))) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		pkg := r.URL.Query().Get("package")
+		target, parseErr := strconv.ParseInt(r.URL.Query().Get("target"), 10, 64)
+		if err != nil || !allowed[id] || !codexMigrationUUID(pkg) || parseErr != nil || target <= 0 {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		var identity string
+		err = scanCodexMigrationRow(ctx, s.client, `SELECT identity_sha256 FROM codex_migration_receipts
+			WHERE package_id=$1 AND channel_id=$2 AND target_account_id=$3 AND state='taken_over'`,
+			[]any{pkg, id, target}, &identity)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) || errors.Is(err, ErrCodexMigrationMissing) {
+				w.WriteHeader(http.StatusForbidden)
+			} else {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+			return
+		}
+		account, err := s.accounts.GetByID(ctx, target)
+		if err != nil || account == nil || account.ID != target || account.Platform != PlatformOpenAI ||
+			account.Type != AccountTypeOAuth || !account.IsSchedulable() {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		accountID := account.GetCredential("chatgpt_account_id")
+		expires := account.GetCredentialAsTime("expires_at")
+		token := account.GetCredential("access_token")
+		if accountID == "" || identity != codexMigrationDigest([]byte(accountID)) || token == "" ||
+			expires == nil || !time.Now().Before(*expires) {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		payload, err := json.Marshal(map[string]any{
+			"channel_id": id, "enabled": true, "account_id": accountID,
+			"access_token": token, "expires_at": expires.UTC().Format(time.RFC3339),
+		})
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		mac.Reset()
+		fmt.Fprintf(mac, "response\n%s\n%s\n", r.RequestURI, nonce)
+		_, _ = mac.Write(payload)
+		w.Header().Set("X-Sync-Proof", hex.EncodeToString(mac.Sum(nil)))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(payload)
+	})
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return invalid
+	}
+	if err := os.Chmod(path, 0o660); err != nil {
+		_ = ln.Close()
+		return invalid
+	}
+	server := &http.Server{Handler: mux, ReadTimeout: 5*time.Second, WriteTimeout: 5*time.Second, IdleTimeout: 15*time.Second, MaxHeaderBytes: 4096}
+	go func() { _ = server.Serve(ln) }()
+	return nil
+}

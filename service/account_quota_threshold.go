@@ -36,7 +36,7 @@ func ValidateAccountQuotaThresholdDispatch(ctx context.Context, client *http.Cli
 		AccessToken string `json:"access_token"`
 		AccountID   string `json:"account_id"`
 	}
-	if common.UnmarshalJsonStr(info.ApiKey, &credential) != nil || strings.TrimSpace(credential.AccessToken) == "" || strings.TrimSpace(credential.AccountID) == "" || len(request.Header.Values("Authorization")) != 1 || len(request.Header.Values("ChatGPT-Account-ID")) != 1 || request.Header.Get("Authorization") != "Bearer "+strings.TrimSpace(credential.AccessToken) || request.Header.Get("ChatGPT-Account-ID") != strings.TrimSpace(credential.AccountID) {
+	if common.UnmarshalJsonStr(info.ApiKey, &credential) != nil || strings.TrimSpace(credential.AccessToken) == "" || strings.TrimSpace(credential.AccountID) == "" || len(request.Header.Values("Authorization")) != 1 || len(request.Header.Values("ChatGPT-Account-ID")) != 1 || request.Header.Get("Authorization") != "Bearer "+codexDispatchToken(info.ChannelId, info.ApiKey, credential.AccessToken) || request.Header.Get("ChatGPT-Account-ID") != strings.TrimSpace(credential.AccountID) {
 		return ErrAccountQuotaThresholdUnavailable
 	}
 	current, err := model.LookupTokenBudget(ctx, model.DB, info.TokenId)

@@ -1,0 +1,48 @@
+// Only injected into the isolated Actions fixture.
+package service
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+
+	"github.com/gin-gonic/gin"
+)
+
+func ProbeReverseDispatch(ctx context.Context, repo AccountRepository, id int64) error {
+	account, err := repo.GetByID(ctx, id)
+	if err != nil || !account.IsSchedulable() {
+		return errors.New("target account unavailable")
+	}
+	gateway := &OpenAIGatewayService{accountRepo: repo, openAITokenProvider: NewOpenAITokenProvider(repo, nil, nil)}
+	token, kind, err := gateway.GetAccessToken(ctx, account)
+	if err != nil || kind != "oauth" || token == "" || token != account.GetCredential("access_token") {
+		return errors.New("target token mismatch")
+	}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+	req, err := gateway.buildUpstreamRequest(ctx, c, account, []byte(`{"model":"codex","input":"synthetic"}`), token, false, "", true)
+	if err != nil {
+		return err
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("ChatGPT-Account-Id") != "fixture-codex-1" {
+			w.WriteHeader(403)
+			return
+		}
+		_, _ = io.WriteString(w, `{"object":"response"}`)
+	}))
+	defer server.Close()
+	req.URL.Scheme, req.URL.Host = "http", server.Listener.Addr().String()
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return errors.New("target synthetic relay failed")
+	}
+	return nil
+}

@@ -1,0 +1,86 @@
+name: Codex reverse sync
+on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/codex-reverse-sync.yml'
+      - 'tools/codex-reverse-sync/**'
+      - 'service/codex_reverse_sync*.go'
+      - 'service/codex_migration_runtime.go'
+      - 'service/codex_quota_routing_diagnostic.go'
+      - 'model/codex_migration_gate.go'
+      - 'controller/codex_usage.go'
+      - 'relay/channel/api_request.go'
+      - 'router/codex_migration_routes_test.go'
+permissions:
+  contents: read
+env:
+  GOWORK: 'off'
+jobs:
+  paired:
+    name: Signed takeover, token rotation and both gateways
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: migration_ci
+          POSTGRES_PASSWORD: synthetic-ci-password
+          POSTGRES_DB: migration_ci
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -U migration_ci -d migration_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          path: myapi
+          persist-credentials: false
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: ForceMind/MyAPI
+          ref: 10dbcffc48632149ed16f0b6437c7359b79ddd89
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: Wei-Shaw/sub2api
+          ref: aa5d53fe81509314f371d53e3b3aa6495ac88b00
+          path: sub2api
+          persist-credentials: false
+      - name: Apply fixed migration and reverse export sources
+        run: |
+          set -euo pipefail
+          test "$(git -C myapi rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C sub2api apply ../harness/tools/sub2api-evaluation/codex-migration/sub2api.patch
+          python3 myapi/tools/codex-reverse-sync/apply.py sub2api --fixture
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: sub2api/backend/go.mod
+          cache-dependency-path: |
+            sub2api/backend/go.sum
+            myapi/go.sum
+      - name: Check MyAPI sync boundaries and warm the paired router fixture
+        working-directory: myapi
+        run: |
+          go test -count=1 -timeout=5m ./service -run '^TestCodexReverse'
+          go test -count=1 -timeout=5m ./router -run '^TestCodexMigrationHTTPConsumerFixture$'
+      - name: Rotate only on sub2api and verify both synthetic upstream requests
+        working-directory: sub2api/backend
+        env:
+          CODEX_MIGRATION_SOURCE_DIR: ${{ github.workspace }}/myapi
+          CODEX_MIGRATION_SOURCE_PACKAGE: ./router
+          CODEX_MIGRATION_SOURCE_TEST: TestCodexMigrationHTTPConsumerFixture
+          CODEX_MIGRATION_SOURCE_SIGNED_RECEIPT: '1'
+          CODEX_MIGRATION_TARGET_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports[5432] }} user=migration_ci password=synthetic-ci-password dbname=migration_ci sslmode=disable
+        run: |
+          set -euo pipefail
+          umask 077
+          private=$(mktemp -d)
+          export MYAPI_CODEX_REVERSE_SYNC_SOCKET="$private/export.sock"
+          export MYAPI_CODEX_REVERSE_SYNC_KEY_FILE="$private/key"
+          export MYAPI_CODEX_REVERSE_SYNC_CHANNELS=1
+          openssl rand -out "$MYAPI_CODEX_REVERSE_SYNC_KEY_FILE" 32
+          go test -mod=readonly -tags unit -p 2 -count=1 -timeout=7m -v ./internal/server/routes -run '^TestCodexMigrationManagementLifecycle$'
+          git -C ../../myapi diff --exit-code

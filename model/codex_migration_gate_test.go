@@ -14,6 +14,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/ForceMind/MyAPI/common"
+	"github.com/ForceMind/MyAPI/constant"
 	"github.com/ForceMind/MyAPI/internal/codexmigration"
 	"github.com/glebarez/sqlite"
 	"github.com/google/uuid"
@@ -173,8 +174,37 @@ func TestCodexMigrationGateConfiguredDatabases(t *testing.T) {
 			}
 
 			testCodexMigrationRetention(t, ctx, db)
+			testSyncedCodexRelay(t, ctx, db)
 		})
 	}
+}
+
+func testSyncedCodexRelay(t *testing.T, ctx context.Context, db *gorm.DB) {
+	t.Helper()
+	require.NoError(t, db.AutoMigrate(&Channel{}))
+	t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(&Channel{})) })
+	channel := Channel{Id: 71, Type: constant.ChannelTypeCodex, Key: "synthetic", Status: common.ChannelStatusEnabled}
+	require.NoError(t, db.Create(&channel).Error)
+	identity, pkg := strings.Repeat("e", 64), uuid.NewString()
+	require.NoError(t, db.Create(&CodexMigrationAccount{ChannelID: channel.Id, Identity: identity, PackageID: pkg}).Error)
+	receipt := CodexMigrationReceiptChannel{ChannelID: channel.Id, PackageID: pkg, Identity: identity, TargetAccountID: 19, State: codexmigration.ReceiptTakenOver}
+	require.NoError(t, db.Create(&receipt).Error)
+	operation, err := StartSyncedCodexRelay(ctx, db, receipt, channel.Key)
+	require.NoError(t, err)
+	require.NoError(t, FinishCodexMigrationOperation(ctx, db, identity, operation, true))
+	for _, kind := range []CodexMigrationOperationKind{CodexMigrationRelay, CodexMigrationRefresh} {
+		_, err = StartCodexMigrationOperation(ctx, db, identity, kind)
+		require.ErrorIs(t, err, ErrCodexMigrationPaused)
+	}
+	wrong := receipt
+	wrong.TargetAccountID++
+	_, err = StartSyncedCodexRelay(ctx, db, wrong, channel.Key)
+	require.ErrorIs(t, err, ErrCodexMigrationPaused)
+	_, err = StartSyncedCodexRelay(ctx, db, receipt, "different")
+	require.ErrorIs(t, err, ErrCodexMigrationPaused)
+	require.NoError(t, db.Model(&channel).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	_, err = StartSyncedCodexRelay(ctx, db, receipt, channel.Key)
+	require.ErrorIs(t, err, ErrCodexMigrationPaused)
 }
 
 func testCodexMigrationRetention(t *testing.T, ctx context.Context, db *gorm.DB) {

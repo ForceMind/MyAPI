@@ -192,6 +192,11 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 				if err != nil {
 					return nil, err
 				}
+				if token, managed := reverseCredential(channel.Id, pk.rawKey); managed {
+					identity, digestErr := model.CodexMigrationSubjectDigest(subjectRef)
+					paused = !paused || token == nil || digestErr != nil || token.receipt.Identity != identity ||
+						token.account != accountID || channel.ChannelInfo.IsMultiKey
+				}
 				if paused {
 					state = model.CodexQuotaRouteState{
 						Blocked: true, ReasonCode: "codex_migration_paused", Source: "codex_migration",

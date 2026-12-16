@@ -85,7 +85,7 @@ func PrepareSubscriptionShareDispatch(ctx context.Context, client *http.Client, 
 	default:
 		return "", model.ErrSubscriptionShareDenied
 	}
-	if len(request.Header.Values("Authorization")) != 1 || len(request.Header.Values("ChatGPT-Account-ID")) != 1 || request.Header.Get("Authorization") != "Bearer "+strings.TrimSpace(credential.AccessToken) || request.Header.Get("ChatGPT-Account-ID") != strings.TrimSpace(credential.AccountID) {
+	if len(request.Header.Values("Authorization")) != 1 || len(request.Header.Values("ChatGPT-Account-ID")) != 1 || request.Header.Get("Authorization") != "Bearer "+codexDispatchToken(info.ChannelId, info.ApiKey, credential.AccessToken) || request.Header.Get("ChatGPT-Account-ID") != strings.TrimSpace(credential.AccountID) {
 		return "", model.ErrSubscriptionShareUnavailable
 	}
 	identity, found, err := model.LookupChannelQuotaIdentity(ctx, model.DB, keyring, provider, common.ChannelQuotaIdentityKindCredential, []byte(info.ApiKey))

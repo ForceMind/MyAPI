@@ -2,6 +2,15 @@
 
 ## 当前执行方案
 
+### Codex 反向同步
+
+适用于同机 Linux Full 和带签名迁移补丁的 sub2api。仅限旧端仍持有已签名 `taken_over` 回执的单 Key 渠道。旧端保留原账号绑定、模型映射和历史账务，不能刷新或通过正向同步再导出该渠道。sub2api 独占续期，MyAPI 只缓存短期 Access Token，重启后需重新同步。禁用反向同步后原迁移暂停仍然有效。
+
+- 在固定 sub2api 源码 `aa5d53fe` 应用 MyAPI 评估提交 `10dbcffc` 的 `tools/sub2api-evaluation/codex-migration/sub2api.patch` 后，用 `python3 tools/codex-reverse-sync/apply.py <sub2api源码目录>` 加入私有导出。仅合成 CI 使用 `--fixture`。原版 sub2api 没有此接口。
+- 两端按各自挂载路径设置 `MYAPI_CODEX_REVERSE_SYNC_SOCKET` 和 `MYAPI_CODEX_REVERSE_SYNC_KEY_FILE`。socket 使用独立私有目录，仅服务账号可写、受信组可进入。密钥文件保存同一份独立随机 32 字节二进制密钥，仅各端进程所有者可读。双方分别用 `MYAPI_CODEX_REVERSE_SYNC_CHANNELS` 指定逗号分隔的 MyAPI 渠道 ID 白名单。未配置 socket 时关闭。与正向导出的 socket 分离。
+- 每 30 秒拉取一次。请求和响应按随机挑战与完整路径校验 HMAC，绑定接管包、渠道和目标账号 ID。只允许启用的原生 Codex 渠道与可调度的同一目标账号。来源明确拒绝、身份不符或凭据过期时停止使用。临时连不上可沿用上次已验证的未过期令牌。仅支持标准 ChatGPT HTTPS 地址。旧端记录每次转发的迁移操作并执行原有结算、阈值和共享额度检查。
+- 在 Actions 验证固定双端源码、临时 PostgreSQL、合成 OAuth 轮换及两个网关发往假上游的请求。常规 CI 验证三库的同步转发准入、拒绝旧端刷新和原模块构建。没有生产部署、真实授权或供应商可用性结论。
+
 ### 本机 Codex 渠道同步导出 · 2026-12-08
 
 首版在 Linux Full 中通过独立 Unix socket 提供 `GET /api/internal/codex-sync/channels/{channel_id}`。仅在设置 `MYAPI_CODEX_SYNC_SOCKET` 时监听。为同机消费者指定一个受信组，socket 的父目录只允许服务账号和该组进入，确保消费者有权访问 socket。运行时使用已有 `CHANNEL_QUOTA_IDENTITY_KEYS` 核验持久化的账号绑定，并用单独的 HMAC 域派生非秘密的导出版本。消费者只比较版本是否相同。

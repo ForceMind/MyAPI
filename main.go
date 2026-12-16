@@ -257,6 +257,12 @@ func main() {
 		common.FatalLog("Codex sync is only available in Full")
 		return
 	}
+	stopReverse, err := service.StartCodexReverseSync(middleware.CurrentEdition() == middleware.EditionFull)
+	if err != nil {
+		common.FatalLog(err.Error())
+		return
+	}
+	defer stopReverse()
 	codexSync, err := service.StartCodexSync()
 	if err != nil {
 		common.FatalLog("failed to start Codex sync: " + err.Error())

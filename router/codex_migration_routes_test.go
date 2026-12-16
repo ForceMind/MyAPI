@@ -320,6 +320,53 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 			assert.Equal(t, 2, result.Data.Channels[1].ChannelID)
 			assert.Equal(t, "not_taken_over", result.Data.Channels[1].ReceiptState)
 		}
+		if receiptPath != "" && os.Getenv(service.CodexReverseSocketEnv) != "" {
+			stop, err := service.StartCodexReverseSync(true)
+			require.NoError(t, err)
+			defer stop()
+			channel, err := model.GetChannelById(1, true)
+			require.NoError(t, err)
+			base := "https://chatgpt.com"
+			channel.BaseURL = &base
+			original, err := codexrelay.ParseOAuthKey(keys[1])
+			require.NoError(t, err)
+			for round := 0; round < 2; round++ {
+				var access string
+				require.Eventually(t, func() bool {
+					current, managed := service.SyncedCodexUsageToken(channel, keys[1])
+					if !managed || current == "" {
+						return false
+					}
+					access = current
+					return round == 0 && current == original.AccessToken || round == 1 && strings.HasSuffix(current, ".renewed")
+				}, 65*time.Second, 100*time.Millisecond)
+				state, err := service.InspectCodexQuotaRouting(ctx, channel)
+				require.NoError(t, err)
+				require.True(t, state.RouteEligible)
+				_, err = service.RefreshCodexChannelCredentialElement(ctx, 1, keys[1], "")
+				require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+				attempt, _ := gin.CreateTestContext(httptest.NewRecorder())
+				attempt.Request = httptest.NewRequest(http.MethodPost, origin+"/v1/responses", nil)
+				info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelId: 1, ChannelType: constant.ChannelTypeCodex, ApiKey: keys[1], ChannelBaseUrl: base,
+				}}
+				info.RelayMode = relayconst.RelayModeResponses
+				info.PriceData.FreeModel = true
+				info.UserId, info.TokenId = relayToken.UserId, relayToken.Id
+				info.TokenCredentialVersion = relayToken.CredentialVersion
+				transport.expected = access
+				reply, err := (&codexrelay.Adaptor{}).DoRequest(attempt, info, strings.NewReader(`{"model":"codex","input":"synthetic"}`))
+				require.NoError(t, err)
+				require.NoError(t, reply.(*http.Response).Body.Close())
+				service.FinishCodexMigrationRelays(attempt, info)
+				require.Equal(t, round+1, transport.synced)
+				if round == 0 {
+					require.NoError(t, os.WriteFile(receiptPath+".used", []byte("used"), 0o600))
+				}
+			}
+			stop()
+			assertCodexMigrationAdapterDenied(t, relayCtx, relayInfo)
+		}
 		operation, err := model.StartCodexMigrationOperation(ctx, db, subjects[2], model.CodexMigrationRelay)
 		require.NoError(t, err)
 		require.NoError(t, model.FinishCodexMigrationOperation(ctx, db, subjects[2], operation, true))
@@ -366,9 +413,17 @@ func assertCodexMigrationAdapterDenied(t *testing.T, c *gin.Context, info *relay
 type codexMigrationFixtureTransport struct {
 	t    *testing.T
 	sent int
+	expected string
+	synced int
 }
 
 func (guard *codexMigrationFixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if guard.expected != "" && request.URL.Host == "chatgpt.com" &&
+		request.Header.Get("chatgpt-account-id") == "fixture-codex-1" &&
+		request.Header.Get("Authorization") == "Bearer "+guard.expected {
+		guard.synced++
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"object":"response"}`))}, nil
+	}
 	if request.URL.Host == "upstream.invalid" && request.Header.Get("chatgpt-account-id") == "fixture-codex-3" {
 		guard.sent++
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"object":"response"}`))}, nil

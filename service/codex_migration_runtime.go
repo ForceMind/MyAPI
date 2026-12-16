@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -121,6 +122,11 @@ func startCodexMigrationWork(ctx context.Context, channelID int, key *CodexOAuth
 	if runtime == nil {
 		return codexMigrationOperation{}, nil
 	}
+	if kind == model.CodexMigrationRefresh {
+		if s := reverseSync.Load(); s != nil && s.channels[channelID] != nil {
+			return codexMigrationOperation{}, model.ErrCodexMigrationPaused
+		}
+	}
 	if key == nil {
 		return codexMigrationOperation{}, ErrCodexCredentialSubjectUnknown
 	}
@@ -181,7 +187,7 @@ const codexMigrationRelayKey = "codex_migration_relay_operations"
 
 // BindCodexMigrationRelay registers the actual credentials used for an
 // outbound attempt. The controller releases the slot after billing cleanup.
-func BindCodexMigrationRelay(c *gin.Context, info *relaycommon.RelayInfo) error {
+func BindCodexMigrationRelay(c *gin.Context, info *relaycommon.RelayInfo, requests ...*http.Request) error {
 	if codexMigrationRuntime.Load() == nil || info.ChannelType != constant.ChannelTypeCodex {
 		return nil
 	}
@@ -189,7 +195,17 @@ func BindCodexMigrationRelay(c *gin.Context, info *relaycommon.RelayInfo) error 
 	if err != nil {
 		return err
 	}
-	operation, err := startCodexMigrationWork(c.Request.Context(), info.ChannelId, key, model.CodexMigrationRelay)
+	var operation codexMigrationOperation
+	if token, managed := reverseCredential(info.ChannelId, info.ApiKey); managed {
+		if token == nil || len(requests) != 1 || requests[0] == nil ||
+			requests[0].Header.Get("Authorization") != "Bearer "+token.access || token.account != key.AccountID {
+			return model.ErrCodexMigrationPaused
+		}
+		operation.identity = token.receipt.Identity
+		operation.id, err = model.StartSyncedCodexRelay(c.Request.Context(), model.DB, token.receipt, info.ApiKey)
+	} else {
+		operation, err = startCodexMigrationWork(c.Request.Context(), info.ChannelId, key, model.CodexMigrationRelay)
+	}
 	if err != nil || operation.id == "" {
 		return err
 	}

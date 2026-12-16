@@ -8,6 +8,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ForceMind/MyAPI/common"
+	"github.com/ForceMind/MyAPI/constant"
+	"github.com/ForceMind/MyAPI/internal/codexmigration"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -102,6 +105,16 @@ func CodexMigrationSubjectDigest(subjectRef string) (string, error) {
 // StartCodexMigrationOperation registers outgoing work before any side effect.
 // Admission and pause acquire the same write lock using the primary database.
 func StartCodexMigrationOperation(ctx context.Context, db *gorm.DB, identity string, kind CodexMigrationOperationKind) (string, error) {
+	return startCodexMigrationOperation(ctx, db, identity, kind, nil, "")
+}
+
+// StartSyncedCodexRelay still registers a normal billing-tracked operation.
+// A receipt can never admit a refresh or authorize another channel.
+func StartSyncedCodexRelay(ctx context.Context, db *gorm.DB, receipt CodexMigrationReceiptChannel, credential string) (string, error) {
+	return startCodexMigrationOperation(ctx, db, receipt.Identity, CodexMigrationRelay, &receipt, credential)
+}
+
+func startCodexMigrationOperation(ctx context.Context, db *gorm.DB, identity string, kind CodexMigrationOperationKind, synced *CodexMigrationReceiptChannel, credential string) (string, error) {
 	if !validCodexMigrationIdentity(identity) || (kind != CodexMigrationRelay && kind != CodexMigrationRefresh) {
 		return "", ErrCodexMigrationInvalid
 	}
@@ -117,7 +130,27 @@ func StartCodexMigrationOperation(ctx context.Context, db *gorm.DB, identity str
 		if err != nil {
 			return err
 		}
-		if account.PackageID != "" {
+		if synced != nil {
+			if kind != CodexMigrationRelay || account.PackageID == "" || account.PackageID != synced.PackageID ||
+				account.ChannelID != synced.ChannelID || synced.TargetAccountID <= 0 {
+				return ErrCodexMigrationPaused
+			}
+			var receipt CodexMigrationReceiptChannel
+			if err := lockForUpdate(tx).Where("package_id = ? AND channel_id = ?", account.PackageID, account.ChannelID).Take(&receipt).Error; err != nil {
+				return err
+			}
+			if receipt.Identity != identity || receipt.State != codexmigration.ReceiptTakenOver || receipt.TargetAccountID != synced.TargetAccountID {
+				return ErrCodexMigrationPaused
+			}
+			var channel Channel
+			if err := tx.Where("id = ?", account.ChannelID).Take(&channel).Error; err != nil {
+				return err
+			}
+			if channel.Type != constant.ChannelTypeCodex || channel.Status != common.ChannelStatusEnabled ||
+				channel.ChannelInfo.IsMultiKey || channel.Key != credential {
+				return ErrCodexMigrationPaused
+			}
+		} else if account.PackageID != "" {
 			return ErrCodexMigrationPaused
 		}
 		if kind == CodexMigrationRefresh {

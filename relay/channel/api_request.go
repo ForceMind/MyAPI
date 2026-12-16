@@ -529,13 +529,17 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	// transparent stream retries.
 	relayClient := *client
 	relayClient.CheckRedirect = keepUpstreamRedirectResponse
+	if err := service.ApplySyncedCodexAuthorization(req, info); err != nil {
+		return nil, types.NewErrorWithStatusCode(errors.New(common2.TranslateMessage(c, i18n.MsgCodexMigrationUnavailable)),
+			types.ErrorCode(service.CodexMigrationDispatchErrorCode), http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
+	}
 	if err := service.ValidateAccountQuotaThresholdDispatch(c.Request.Context(), &relayClient, req, info); err != nil {
 		return nil, types.NewErrorWithStatusCode(errors.New(common2.TranslateMessage(c, i18n.MsgAccountThresholdUnavailable)), types.ErrorCode("account_threshold_unavailable"), http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
 	}
 	if err := service.ValidateRelayFailoverDispatch(c, info); err != nil {
 		return nil, types.NewErrorWithStatusCode(errors.New(common2.TranslateMessage(c, i18n.MsgInvalidParams)), types.ErrorCode("relay_eligibility_changed"), http.StatusForbidden, types.ErrOptionWithSkipRetry())
 	}
-	if err := service.BindCodexMigrationRelay(c, info); err != nil {
+	if err := service.BindCodexMigrationRelay(c, info, req); err != nil {
 		return nil, types.NewErrorWithStatusCode(
 			errors.New(common2.TranslateMessage(c, i18n.MsgCodexMigrationUnavailable)),
 			types.ErrorCode(service.CodexMigrationDispatchErrorCode), http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry(),
