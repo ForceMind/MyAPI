@@ -4,15 +4,15 @@
 
 ### 三账号迁回 MyAPI（2026-12-17）
 
-目标已改为迁回原有授权，不再要求三个账号重新登录。生产 Full 已部署 1a28e36，切换后核账正常，三条渠道仍由 sub2api 续期。最近一次部署复核中两条自然采样正常，第三条在部署前已同步失败，未证明独立运行。
+目标已改为迁回原有授权，不再要求三个账号重新登录。生产 Full 已部署 1a28e36，切换后核账正常，已完成两条渠道的原凭据交接，未完成全部独立运行验收。
 
 1. 已核对同源码 [常规 CI 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50044721432)、[Full SQLite 与假上游](https://github.com/ForceMind/MyAPI/actions/runs/50052507348)、[双端联调](https://github.com/ForceMind/MyAPI/actions/runs/50039302519)。覆盖转发、流式中断、并发与不重放、计费、采样和三库。双端测试使用新 OAuth 授权，未覆盖原凭据迁回。
 [并发补验 08b7751](https://github.com/ForceMind/MyAPI/actions/runs/50059723435) 常规 12 项全部通过。同一 Key 两条 SSE 同时在途、后发先完成，每条只发一次、完成和用量各一次，用户与 Key 扣费分别等于两笔消费之和。
 
 2. 已批准服务器本地工具及只读工作流，待验证安全移交。现有反向同步不提供刷新令牌。先在 Actions 用合成凭据验证单一续期方、身份绑定、异常恢复及独立运行，再执行生产交接。
-[首轮离线演练](https://github.com/ForceMind/MyAPI/actions/runs/50066916218) SQLite、MySQL 通过，PostgreSQL 首次预检拒绝，复验证实 CHAR(64) 空标记读为 64 个空格。修正后 `9b355dd` [三库移交及故障回滚](https://github.com/ForceMind/MyAPI/actions/runs/50067859595)、[双端复验](https://github.com/ForceMind/MyAPI/actions/runs/50067859671)、[常规 CI 全部 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50067859622) 通过。故障注入覆盖旧端隔离写入失败时新端回滚，未模拟两端提交之间的主机故障，发生时需按计划离线核对。服务器已核对固定制品摘要并私有暂存。自动审批拒绝生产 OAuth 字段读取，未执行生产 check 或 apply。原客户端已停止发起可见流量，入口未冻结。第三个账号受限，须等自然恢复再验证。
+[首轮离线演练](https://github.com/ForceMind/MyAPI/actions/runs/50066916218) SQLite、MySQL 通过，PostgreSQL 首次预检拒绝，复验证实 CHAR(64) 空标记读为 64 个空格。修正后 `9b355dd` [三库移交及故障回滚](https://github.com/ForceMind/MyAPI/actions/runs/50067859595)、[双端复验](https://github.com/ForceMind/MyAPI/actions/runs/50067859671)、[常规 CI 全部 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50067859622) 通过。故障注入覆盖旧端隔离写入失败时新端回滚，未模拟两端提交之间的主机故障，发生时需按计划离线核对。服务器已核对固定制品摘要并私有暂存。首轮自动审批拒绝生产 OAuth 字段读取，维护者随后明确授权固定工具只在服务器本地处理，禁止输出或外传。
 
-3. 未迁回前保持现有同步。确认三账号独立续期、采样、实际流量与账务正常，且没有遗留业务依赖后才停 sub2api。
+3. 2026-12-17 两条渠道通过预检并完成双端交接，旧端已冻结对应账号、隔离凭据和缓存，MyAPI 建立独立绑定，各通过两轮自然采样。截至本次复核未观察到成功自动续期或自然模型流量，仍需独立运行证据。两端加密备份读回、完整性和切换账务核对通过。旧端首次重启因残留私有套接字失败，确认无持有者后清理并恢复，全部入口已恢复。剩余渠道预检拒绝，仍有限流，保留其原续期与同步，待自然恢复后复验。不得重复迁移已绑定账号或恢复旧凭据。确认三账号独立续期、采样、实际流量与账务正常，且没有遗留业务依赖后才停 sub2api。
 
 ### 双端独立登录（dev）
 
