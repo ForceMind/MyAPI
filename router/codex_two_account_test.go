@@ -1,6 +1,7 @@
 package router
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/constant"
@@ -17,6 +20,7 @@ import (
 	"github.com/ForceMind/MyAPI/setting/config"
 	"github.com/ForceMind/MyAPI/setting/model_setting"
 	"github.com/ForceMind/MyAPI/setting/ratio_setting"
+	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/stretchr/testify/require"
 )
 
@@ -474,4 +478,82 @@ func TestCodexChatTwoAccountCacheUsagePresence(t *testing.T) {
 			t.Logf("CODEX_TWIN_EVIDENCE cache_usage state=%s client=%q statistics=%s consume_logs=1 charge=%d", test.name, test.client, test.evidence, test.charge)
 		})
 	}
+}
+
+func TestCodexChatOverlappingStreamsSettleOncePerRequest(t *testing.T) {
+	t.Setenv("MYAPI_CODEX_CHAT_ACCOUNT_AFFINITY_ENABLED", "false")
+	t.Setenv("MYAPI_CODEX_CHAT_DEFAULT_CACHE_IDENTITY_ENABLED", "false")
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var first atomic.Bool
+	fixture := newCodexSessionHeadersFixture(t, codexTwinModel, false, false, "", func(f *codexSessionHeadersFixture) {
+		f.responseSSE = codexTwinSuccessStream(codexTwinModel, codexTwinCachedDetails)
+		f.handleUpstream = func(w http.ResponseWriter, r *http.Request) bool {
+			if !first.CompareAndSwap(false, true) {
+				return false
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			delta, tail, _ := strings.Cut(f.responseSSE, "\n\n")
+			_, _ = io.WriteString(w, delta+"\n\n")
+			w.(http.Flusher).Flush()
+			close(firstStarted)
+			select {
+			case <-releaseFirst:
+				_, _ = io.WriteString(w, tail)
+			case <-r.Context().Done():
+			}
+			return true
+		}
+	})
+	common.LogConsumeEnabled = true
+	var before model.Token
+	require.NoError(t, model.DB.Where("key = ?", fixture.tokenKey).First(&before).Error)
+	var owner model.User
+	require.NoError(t, model.DB.First(&owner, before.UserId).Error)
+	send := func(messages string) *httptest.ResponseRecorder {
+		body := codexTwinChatBody(codexTwinModel, messages)
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer sk-"+fixture.tokenKey)
+		req.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		fixture.engine.ServeHTTP(response, req)
+		return response
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- send(codexTwinFirstMessages) }()
+	select {
+	case <-firstStarted:
+	case early := <-done:
+		t.Fatalf("first request returned HTTP %d before the upstream sent a delta", early.Code)
+	case <-time.After(10 * time.Second):
+		close(releaseFirst)
+		<-done
+		t.Fatal("first request did not reach the synthetic upstream")
+	}
+	second := send(codexTwinContinued)
+	close(releaseFirst)
+	firstResponse := <-done
+	require.Eventually(t, func() bool { return gopool.WorkerCount() == 0 }, 5*time.Second, time.Millisecond)
+	for _, response := range []*httptest.ResponseRecorder{firstResponse, second} {
+		require.Equal(t, http.StatusOK, response.Code)
+		require.Equal(t, "0", codexTwinAssertSSE(t, response))
+	}
+	require.EqualValues(t, 2, fixture.calls.Load())
+	require.Zero(t, fixture.external.Load())
+	var logs []model.Log
+	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeConsume).Order("request_id").Find(&logs).Error)
+	require.Len(t, logs, 2)
+	for i, entry := range logs {
+		require.Equal(t, fmt.Sprintf("synthetic-header-request-%d", i), entry.RequestId)
+		require.Equal(t, before.Id, entry.TokenId)
+		require.Equal(t, fixture.channelID, entry.ChannelId)
+		require.Positive(t, entry.Quota)
+	}
+	var after model.Token
+	var charged model.User
+	require.NoError(t, model.DB.First(&after, before.Id).Error)
+	require.NoError(t, model.DB.First(&charged, owner.Id).Error)
+	total := logs[0].Quota + logs[1].Quota
+	require.EqualValues(t, total, before.RemainQuota-after.RemainQuota)
+	require.EqualValues(t, total, owner.Quota-charged.Quota)
 }
