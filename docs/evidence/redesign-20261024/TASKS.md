@@ -10,7 +10,7 @@
 [并发补验 08b7751](https://github.com/ForceMind/MyAPI/actions/runs/50059723435) 常规 12 项全部通过。同一 Key 两条 SSE 同时在途、后发先完成，每条只发一次、完成和用量各一次，用户与 Key 扣费分别等于两笔消费之和。
 
 2. 已批准服务器本地工具及只读工作流，待验证安全移交。现有反向同步不提供刷新令牌。先在 Actions 用合成凭据验证单一续期方、身份绑定、异常恢复及独立运行，再执行生产交接。
-[首轮离线演练](https://github.com/ForceMind/MyAPI/actions/runs/50066916218) SQLite、MySQL 通过，PostgreSQL 首次预检拒绝，补充 CHAR(64) 原始读值和失败后原样回滚验证。
+[首轮离线演练](https://github.com/ForceMind/MyAPI/actions/runs/50066916218) SQLite、MySQL 通过，PostgreSQL 首次预检拒绝，复验证实 CHAR(64) 空标记读为 64 个空格。修正后 `9b355dd` [三库移交及故障回滚](https://github.com/ForceMind/MyAPI/actions/runs/50067859595)、[双端复验](https://github.com/ForceMind/MyAPI/actions/runs/50067859671)、[常规 CI 全部 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50067859622) 通过。故障注入覆盖旧端隔离写入失败时新端回滚，未模拟两端提交之间的主机故障，发生时需按计划离线核对。服务器已核对固定制品摘要并私有暂存。自动审批拒绝生产 OAuth 字段读取，未执行生产 check 或 apply。原客户端已停止发起可见流量，入口未冻结。第三个账号受限，须等自然恢复再验证。
 
 3. 未迁回前保持现有同步。确认三账号独立续期、采样、实际流量与账务正常，且没有遗留业务依赖后才停 sub2api。
 
