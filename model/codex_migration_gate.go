@@ -121,6 +121,12 @@ func independentDigest(raw string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// HasIndependentCredential treats only the empty marker and PostgreSQL's
+// blank-padded CHAR(64) equivalent as unbound. Corrupt markers fail closed.
+func (a CodexMigrationAccount) HasIndependentCredential() bool {
+	return a.IndependentDigest != "" && a.IndependentDigest != strings.Repeat(" ", 64)
+}
+
 func (a CodexMigrationAccount) MatchesIndependentCredential(channelID int, raw string) bool {
 	return a.ChannelID == channelID && a.PackageID != "" && raw != "" && a.IndependentDigest == independentDigest(raw)
 }

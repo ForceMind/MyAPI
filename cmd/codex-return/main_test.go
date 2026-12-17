@@ -82,6 +82,14 @@ func TestOfflineHandover(t *testing.T) {
 				"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339), "id_token": "private", "other": "preserved"})
 			require.NoError(t, err)
 			sql("INSERT INTO accounts VALUES (17,'active',true,'openai','oauth',$1)", string(body))
+			var unbound model.CodexMigrationAccount
+			require.NoError(t, db.First(&unbound).Error)
+			if kind == "postgres" {
+				require.Equal(t, strings.Repeat(" ", 64), unbound.IndependentDigest)
+			} else {
+				require.Empty(t, unbound.IndependentDigest)
+			}
+			require.False(t, unbound.HasIndependentCredential())
 			require.NoError(t, transfer(ctx, source, db, 1, false))
 			require.Error(t, transfer(ctx, source, db, 1, true), "live owner")
 			sql("UPDATE accounts SET status='inactive',schedulable=false, rate_limit_reset_at=now()+interval '1 hour'")
@@ -99,7 +107,7 @@ func TestOfflineHandover(t *testing.T) {
 			require.Equal(t, "retired", saved.Key)
 			var hold model.CodexMigrationAccount
 			require.NoError(t, db.First(&hold).Error)
-			require.Empty(t, hold.IndependentDigest)
+			require.Equal(t, unbound.IndependentDigest, hold.IndependentDigest)
 			sql("ALTER TABLE accounts DROP CONSTRAINT keep_grant")
 			require.NoError(t, transfer(ctx, source, db, 1, true))
 			require.Error(t, transfer(ctx, source, db, 1, true), "no replay")

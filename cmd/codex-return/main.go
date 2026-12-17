@@ -117,7 +117,7 @@ func transfer(ctx context.Context, source *pgx.Conn, db *gorm.DB, id int, apply 
 	}
 	var holds []model.CodexMigrationAccount
 	if err := dst.Where("channel_id = ? AND package_id <> ?", id, "").Find(&holds).Error; err != nil ||
-		len(holds) != 1 || holds[0].IndependentDigest != "" {
+		len(holds) != 1 || holds[0].HasIndependentCredential() {
 		return denied
 	}
 	hold := holds[0]

@@ -156,7 +156,7 @@ func (s *codexReverseSync) pull(ctx context.Context, id int, slot *reverseChanne
 		slot.current.Store(nil)
 		return model.ErrCodexMigrationPaused
 	}
-	if independentCodexIdentity(id) != "" && hold.IndependentDigest != "" {
+	if independentCodexIdentity(id) != "" && hold.HasIndependentCredential() {
 		slot.current.Store(nil)
 		return nil
 	}
@@ -242,7 +242,7 @@ func reverseCredential(channelID int, raw string) (*reverseToken, bool) {
 		if model.DB.Where("identity = ?", identity).Take(&hold).Error != nil {
 			return nil, true
 		}
-		if hold.IndependentDigest != "" {
+		if hold.HasIndependentCredential() {
 			return nil, !hold.IndependentUsageAllowed(model.DB, channelID, raw)
 		}
 		if s == nil || s.channels[channelID] == nil {
