@@ -141,6 +141,15 @@ func replaceCodexChannelCredential(ctx context.Context, channelID int, expectedR
 		if channel.Key != expectedRaw {
 			return nil
 		}
+		if independentCodexIdentity(channelID) != "" {
+			old, parseErr := parseCodexOAuthKey(expectedRaw)
+			expiry, expiryErr := time.Parse(time.RFC3339, replacement.Expired)
+			if !trustedOAuthResponse || parseErr != nil || expiryErr != nil || !expiry.After(time.Now()) ||
+				strings.TrimSpace(replacement.RefreshToken) == "" || strings.TrimSpace(replacement.RefreshToken) == strings.TrimSpace(old.RefreshToken) ||
+				strings.TrimSpace(replacement.AccessToken) == strings.TrimSpace(old.AccessToken) {
+				return model.ErrCodexMigrationPaused
+			}
+		}
 		if trustedOAuthResponse {
 			err = validateCodexTLSCredentialReplacement(gateCtx, channelID, channel.Key, replacement)
 		} else {
@@ -157,8 +166,8 @@ func replaceCodexChannelCredential(ctx context.Context, channelID int, expectedR
 		if err != nil {
 			return err
 		}
-		updated, err = model.UpdateChannelCredentialAndSubjectIfUnchanged(
-			gateCtx, channelID, constant.ChannelTypeCodex, channel.Key, string(encoded), oldSubject, newSubject, confirmedSubject,
+		updated, err = persistCodexGrant(
+			gateCtx, channelID, model.CodexIndependentLogin, channel.Key, string(encoded), oldSubject, newSubject, confirmedSubject,
 		)
 		if errors.Is(err, model.ErrChannelCredentialSubjectUnknown) {
 			return ErrCodexCredentialSubjectUnknown
@@ -169,6 +178,17 @@ func replaceCodexChannelCredential(ctx context.Context, channelID int, expectedR
 		return err
 	})
 	return updated, err
+}
+
+func persistCodexGrant(ctx context.Context, id int, change model.CodexIndependentChange, oldRaw, newRaw, oldSubject, newSubject, confirmed string) (bool, error) {
+	if expected := independentCodexIdentity(id); expected != "" {
+		identity, err := model.CodexMigrationSubjectDigest(confirmed)
+		if err != nil || identity != expected {
+			return false, model.ErrCodexMigrationPaused
+		}
+		return model.UpdateIndependentCodexCredential(ctx, id, oldRaw, newRaw, oldSubject, newSubject, confirmed, change)
+	}
+	return model.UpdateChannelCredentialAndSubjectIfUnchanged(ctx, id, constant.ChannelTypeCodex, oldRaw, newRaw, oldSubject, newSubject, confirmed)
 }
 
 func codexCredentialSubjectTransition(ctx context.Context, channelID int, oldCredential, newCredential string) (string, string, string, error) {
@@ -326,7 +346,7 @@ func RefreshCodexChannelCredentialElement(ctx context.Context, channelID int, ex
 		if strings.TrimSpace(key.RefreshToken) == "" {
 			return errors.New("codex channel: refresh_token is required to refresh credential")
 		}
-		migration, err := startCodexMigrationWork(gateCtx, channelID, key, model.CodexMigrationRefresh)
+		migration, err := startCodexMigrationWork(gateCtx, channelID, key, expectedCredential, model.CodexMigrationRefresh)
 		if err != nil {
 			return err
 		}
@@ -365,8 +385,8 @@ func RefreshCodexChannelCredentialElement(ctx context.Context, channelID int, ex
 		if err != nil {
 			return &CodexCredentialPersistenceError{err: err}
 		}
-		updated, err := model.UpdateChannelCredentialAndSubjectIfUnchanged(
-			persistCtx, channelID, constant.ChannelTypeCodex, channel.Key, newChannelKey, oldSubject, newSubject, confirmedSubject,
+		updated, err := persistCodexGrant(
+			persistCtx, channelID, model.CodexIndependentRefresh, channel.Key, newChannelKey, oldSubject, newSubject, confirmedSubject,
 		)
 		if err != nil {
 			return &CodexCredentialPersistenceError{err: err}

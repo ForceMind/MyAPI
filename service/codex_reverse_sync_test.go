@@ -105,3 +105,58 @@ func TestCodexReversePrivatePullAndRevocation(t *testing.T) {
 	require.Equal(t, before, calls)
 	require.Zero(t, f.refreshes.Load())
 }
+
+func TestCodexReverseIndependentGrantAndRotation(t *testing.T) {
+	f := newCodexSyncFixture(t)
+	ctx, id := t.Context(), f.channel.Id
+	require.NoError(t, f.db.AutoMigrate(&model.CodexMigrationAccount{}, &model.CodexMigrationReceiptChannel{}, &model.CodexMigrationOperation{}))
+	subject, err := trustedCodexCredentialSubject(ctx, id, f.channel.Key)
+	require.NoError(t, err)
+	identity, err := model.CodexMigrationSubjectDigest(subject)
+	require.NoError(t, err)
+	pkg := uuid.NewString()
+	require.NoError(t, f.db.Create(&model.CodexMigrationAccount{Identity: identity, ChannelID: id, PackageID: pkg}).Error)
+	receipt := model.CodexMigrationReceiptChannel{Identity: identity, ChannelID: id, PackageID: pkg, State: codexmigration.ReceiptTakenOver, TargetAccountID: 17}
+	require.NoError(t, f.db.Create(&receipt).Error)
+	t.Setenv("MYAPI_CODEX_MIGRATION_ENABLED", "false")
+	t.Setenv("MYAPI_CODEX_INDEPENDENT_CHANNELS", fmt.Sprint(id))
+	restore, err := InitializeCodexMigration(ctx, true)
+	require.NoError(t, err)
+	defer restore()
+	base := "https://chatgpt.com"
+	f.channel.BaseURL = &base
+	slot := &reverseChannel{}
+	slot.current.Store(&reverseToken{access: "remote", expires: time.Now().Add(time.Hour), local: sha256.Sum256([]byte(f.channel.Key))})
+	s := &codexReverseSync{channels: map[int]*reverseChannel{id: slot}}
+	previous := reverseSync.Swap(s)
+	defer reverseSync.Store(previous)
+	grant := &CodexOAuthKey{AccessToken: f.oldAccess+"-fresh", RefreshToken: "synthetic-private-refresh", Expired: time.Now().Add(time.Hour).Format(time.RFC3339)}
+	_, err = ReplaceCodexChannelCredentialFromOAuth(ctx, id, f.channel.Key, grant)
+	require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+	grant.RefreshToken = "new-local-session"
+	_, err = ReplaceCodexChannelCredentialFromImport(ctx, id, f.channel.Key, grant)
+	require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+	access, managed := SyncedCodexUsageToken(&f.channel, f.channel.Key)
+	require.True(t, managed)
+	require.Equal(t, "remote", access)
+	updated, err := ReplaceCodexChannelCredentialFromOAuth(ctx, id, f.channel.Key, grant)
+	require.NoError(t, err)
+	require.True(t, updated)
+	require.NoError(t, s.pull(ctx, id, slot))
+	require.Nil(t, slot.current.Load())
+	f.rotate(t)
+	current, err := model.GetChannelById(id, true)
+	require.NoError(t, err)
+	_, managed = SyncedCodexUsageToken(&f.channel, current.Key)
+	require.False(t, managed)
+	access, managed = SyncedCodexUsageToken(&f.channel, f.channel.Key)
+	require.True(t, managed)
+	require.Empty(t, access)
+	require.NoError(t, f.db.Model(&receipt).Update("state", codexmigration.ReceiptNotTakenOver).Error)
+	_, _, err = RefreshCodexChannelCredential(ctx, id, CodexCredentialRefreshOptions{})
+	require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+	require.EqualValues(t, 1, f.refreshes.Load())
+	access, managed = SyncedCodexUsageToken(&f.channel, current.Key)
+	require.True(t, managed)
+	require.Empty(t, access)
+}

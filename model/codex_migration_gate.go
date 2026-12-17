@@ -31,6 +31,8 @@ const (
 )
 
 type CodexMigrationAccount struct {
+	// Only a new OAuth grant may establish this binding. Never store tokens here.
+	IndependentDigest string `json:"-" gorm:"type:char(64)"`
 	// The opaque, verified account identity must be stable across credential
 	// rotations and aliases. Raw account IDs and credentials are excluded.
 	Identity  string `json:"-" gorm:"type:char(64);primaryKey"`
@@ -105,16 +107,53 @@ func CodexMigrationSubjectDigest(subjectRef string) (string, error) {
 // StartCodexMigrationOperation registers outgoing work before any side effect.
 // Admission and pause acquire the same write lock using the primary database.
 func StartCodexMigrationOperation(ctx context.Context, db *gorm.DB, identity string, kind CodexMigrationOperationKind) (string, error) {
-	return startCodexMigrationOperation(ctx, db, identity, kind, nil, "")
+	return startCodexMigrationOperation(ctx, db, identity, kind, nil, "", 0)
 }
 
 // StartSyncedCodexRelay still registers a normal billing-tracked operation.
 // A receipt can never admit a refresh or authorize another channel.
 func StartSyncedCodexRelay(ctx context.Context, db *gorm.DB, receipt CodexMigrationReceiptChannel, credential string) (string, error) {
-	return startCodexMigrationOperation(ctx, db, receipt.Identity, CodexMigrationRelay, &receipt, credential)
+	return startCodexMigrationOperation(ctx, db, receipt.Identity, CodexMigrationRelay, &receipt, credential, 0)
 }
 
-func startCodexMigrationOperation(ctx context.Context, db *gorm.DB, identity string, kind CodexMigrationOperationKind, synced *CodexMigrationReceiptChannel, credential string) (string, error) {
+func independentDigest(raw string) string {
+	sum := sha256.Sum256([]byte("myapi/codex-independent/v1\x00" + raw))
+	return hex.EncodeToString(sum[:])
+}
+
+func (a CodexMigrationAccount) MatchesIndependentCredential(channelID int, raw string) bool {
+	return a.ChannelID == channelID && a.PackageID != "" && raw != "" && a.IndependentDigest == independentDigest(raw)
+}
+
+func (a CodexMigrationAccount) IndependentUsageAllowed(db *gorm.DB, channelID int, raw string) bool {
+	if !a.MatchesIndependentCredential(channelID, raw) || a.checkIndependentReceipt(db) != nil {
+		return false
+	}
+	var channel Channel
+	return db.Where("id = ?", channelID).Take(&channel).Error == nil && channel.Key == raw &&
+		channel.Status == common.ChannelStatusEnabled && channel.Type == constant.ChannelTypeCodex && !channel.ChannelInfo.IsMultiKey
+}
+
+func (a CodexMigrationAccount) checkIndependentReceipt(tx *gorm.DB) error {
+	var receipt CodexMigrationReceiptChannel
+	if err := tx.Where("package_id = ? AND channel_id = ? AND identity = ?", a.PackageID, a.ChannelID, a.Identity).Take(&receipt).Error; err != nil {
+		return err
+	}
+	if receipt.State != codexmigration.ReceiptTakenOver || receipt.TargetAccountID <= 0 {
+		return ErrCodexMigrationPaused
+	}
+	return nil
+}
+
+// Independent admission keeps the account hold in force for other credentials and aliases.
+func StartIndependentCodexOperation(ctx context.Context, db *gorm.DB, identity string, kind CodexMigrationOperationKind, channelID int, raw string) (string, error) {
+	if channelID <= 0 {
+		return "", ErrCodexMigrationInvalid
+	}
+	return startCodexMigrationOperation(ctx, db, identity, kind, nil, raw, channelID)
+}
+
+func startCodexMigrationOperation(ctx context.Context, db *gorm.DB, identity string, kind CodexMigrationOperationKind, synced *CodexMigrationReceiptChannel, credential string, independentID int) (string, error) {
 	if !validCodexMigrationIdentity(identity) || (kind != CodexMigrationRelay && kind != CodexMigrationRefresh) {
 		return "", ErrCodexMigrationInvalid
 	}
@@ -130,7 +169,14 @@ func startCodexMigrationOperation(ctx context.Context, db *gorm.DB, identity str
 		if err != nil {
 			return err
 		}
-		if synced != nil {
+		if independentID > 0 {
+			if !account.MatchesIndependentCredential(independentID, credential) {
+				return ErrCodexMigrationPaused
+			}
+			if err := account.checkIndependentReceipt(tx); err != nil {
+				return err
+			}
+		} else if synced != nil {
 			if kind != CodexMigrationRelay || account.PackageID == "" || account.PackageID != synced.PackageID ||
 				account.ChannelID != synced.ChannelID || synced.TargetAccountID <= 0 {
 				return ErrCodexMigrationPaused
@@ -142,16 +188,18 @@ func startCodexMigrationOperation(ctx context.Context, db *gorm.DB, identity str
 			if receipt.Identity != identity || receipt.State != codexmigration.ReceiptTakenOver || receipt.TargetAccountID != synced.TargetAccountID {
 				return ErrCodexMigrationPaused
 			}
+		} else if account.PackageID != "" {
+			return ErrCodexMigrationPaused
+		}
+		if synced != nil || independentID > 0 {
 			var channel Channel
-			if err := tx.Where("id = ?", account.ChannelID).Take(&channel).Error; err != nil {
+			if err := lockForUpdate(tx).Where("id = ?", account.ChannelID).Take(&channel).Error; err != nil {
 				return err
 			}
 			if channel.Type != constant.ChannelTypeCodex || channel.Status != common.ChannelStatusEnabled ||
 				channel.ChannelInfo.IsMultiKey || channel.Key != credential {
 				return ErrCodexMigrationPaused
 			}
-		} else if account.PackageID != "" {
-			return ErrCodexMigrationPaused
 		}
 		if kind == CodexMigrationRefresh {
 			var existing CodexMigrationOperation

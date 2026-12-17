@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -34,6 +35,7 @@ type codexMigrationRuntimeState struct {
 	receiptTargetID  string
 	receiptPublicKey string
 	watched          map[string]bool
+	independent      map[int]string
 }
 
 type codexMigrationOperation struct {
@@ -60,8 +62,28 @@ func InitializeCodexMigration(ctx context.Context, fullEdition bool) (func(), er
 		}
 	}
 	var held []model.CodexMigrationAccount
-	if err := model.DB.WithContext(ctx).Select("identity").Where("package_id <> ?", "").Find(&held).Error; err != nil {
+	if err := model.DB.WithContext(ctx).Select("identity", "channel_id").Where("package_id <> ?", "").Find(&held).Error; err != nil {
 		return nil, err
+	}
+	independent := make(map[int]string)
+	if raw := os.Getenv("MYAPI_CODEX_INDEPENDENT_CHANNELS"); raw != "" {
+		for _, part := range strings.Split(raw, ",") {
+			id, err := strconv.Atoi(strings.TrimSpace(part))
+			if err != nil || !fullEdition || id <= 0 || independent[id] != "" || common.TLSInsecureSkipVerify {
+				return nil, errors.New("invalid independent Codex channel configuration")
+			}
+			for _, member := range held {
+				if member.ChannelID == id {
+					if independent[id] != "" {
+						return nil, model.ErrCodexMigrationInvalid
+					}
+					independent[id] = member.Identity
+				}
+			}
+			if independent[id] == "" {
+				return nil, model.ErrCodexMigrationPaused
+			}
+		}
 	}
 	if !enabled && len(held) == 0 {
 		previous := codexMigrationRuntime.Swap(nil)
@@ -83,7 +105,7 @@ func InitializeCodexMigration(ctx context.Context, fullEdition bool) (func(), er
 		}
 	}
 	state := &codexMigrationRuntimeState{
-		enabled: enabled, sourceID: sourceID, receiptTargetID: targetID, receiptPublicKey: publicKey, watched: watched,
+		enabled: enabled, sourceID: sourceID, receiptTargetID: targetID, receiptPublicKey: publicKey, watched: watched, independent: independent,
 	}
 	previous := codexMigrationRuntime.Swap(state)
 	return func() { codexMigrationRuntime.CompareAndSwap(state, previous) }, nil
@@ -102,7 +124,21 @@ func CodexMigrationSourceID() string {
 	return runtime.sourceID
 }
 
-func codexMigrationSubjectPaused(ctx context.Context, subjectRef string) (bool, error) {
+func independentCodexIdentity(id int) string {
+	if runtime := codexMigrationRuntime.Load(); runtime != nil {
+		return runtime.independent[id]
+	}
+	return ""
+}
+
+func independentCodexReady(ctx context.Context, id int, raw string) bool {
+	var account model.CodexMigrationAccount
+	identity := independentCodexIdentity(id)
+	return identity != "" && model.DB.WithContext(ctx).Where("identity = ?", identity).Take(&account).Error == nil &&
+		account.MatchesIndependentCredential(id, raw)
+}
+
+func codexMigrationSubjectPaused(ctx context.Context, subjectRef string, id int, raw string) (bool, error) {
 	runtime := codexMigrationRuntime.Load()
 	if runtime == nil || subjectRef == "" {
 		return false, nil
@@ -111,19 +147,22 @@ func codexMigrationSubjectPaused(ctx context.Context, subjectRef string) (bool, 
 	if err != nil || !runtime.watched[identity] {
 		return false, err
 	}
+	if independentCodexIdentity(id) == identity && independentCodexReady(ctx, id, raw) {
+		return false, nil
+	}
 	var count int64
 	err = model.DB.WithContext(ctx).Model(&model.CodexMigrationAccount{}).
 		Where("identity = ? AND package_id <> ?", identity, "").Count(&count).Error
 	return count != 0, err
 }
 
-func startCodexMigrationWork(ctx context.Context, channelID int, key *CodexOAuthKey, kind model.CodexMigrationOperationKind) (codexMigrationOperation, error) {
+func startCodexMigrationWork(ctx context.Context, channelID int, key *CodexOAuthKey, raw string, kind model.CodexMigrationOperationKind) (codexMigrationOperation, error) {
 	runtime := codexMigrationRuntime.Load()
 	if runtime == nil {
 		return codexMigrationOperation{}, nil
 	}
 	if kind == model.CodexMigrationRefresh {
-		if s := reverseSync.Load(); s != nil && s.channels[channelID] != nil {
+		if s := reverseSync.Load(); s != nil && s.channels[channelID] != nil && !independentCodexReady(ctx, channelID, raw) {
 			return codexMigrationOperation{}, model.ErrCodexMigrationPaused
 		}
 	}
@@ -154,6 +193,13 @@ func startCodexMigrationWork(ctx context.Context, channelID int, key *CodexOAuth
 	identity, err := model.CodexMigrationSubjectDigest(account.SubjectRef)
 	if err != nil {
 		return codexMigrationOperation{}, err
+	}
+	if expected := runtime.independent[channelID]; expected != "" {
+		if expected != identity {
+			return codexMigrationOperation{}, model.ErrCodexMigrationPaused
+		}
+		id, err := model.StartIndependentCodexOperation(ctx, model.DB, identity, kind, channelID, raw)
+		return codexMigrationOperation{identity: identity, id: id}, err
 	}
 	if !runtime.watched[identity] {
 		if slices.Contains(codexMigrationPilotChannels, channelID) {
@@ -204,7 +250,7 @@ func BindCodexMigrationRelay(c *gin.Context, info *relaycommon.RelayInfo, reques
 		operation.identity = token.receipt.Identity
 		operation.id, err = model.StartSyncedCodexRelay(c.Request.Context(), model.DB, token.receipt, info.ApiKey)
 	} else {
-		operation, err = startCodexMigrationWork(c.Request.Context(), info.ChannelId, key, model.CodexMigrationRelay)
+		operation, err = startCodexMigrationWork(c.Request.Context(), info.ChannelId, key, info.ApiKey, model.CodexMigrationRelay)
 	}
 	if err != nil || operation.id == "" {
 		return err

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ForceMind/MyAPI/common"
+	"github.com/ForceMind/MyAPI/constant"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -254,17 +255,51 @@ func UpdateChannelCredentialAndSubjectIfUnchanged(ctx context.Context, channelID
 		var updated bool
 		err := WithChannelCredentialUpdateGate(gateCtx, channelID, func(lockedCtx context.Context) error {
 			var err error
-			updated, err = updateChannelCredentialAndSubjectIfUnchanged(lockedCtx, channelID, channelType, expectedKey, newKey, oldCredentialSubject, newCredentialSubject, confirmedSubject)
+			updated, err = updateChannelCredentialAndSubjectIfUnchanged(lockedCtx, channelID, channelType, expectedKey, newKey, oldCredentialSubject, newCredentialSubject, confirmedSubject, "")
 			return err
 		})
 		return updated, err
 	}
-	return updateChannelCredentialAndSubjectIfUnchanged(ctx, channelID, channelType, expectedKey, newKey, oldCredentialSubject, newCredentialSubject, confirmedSubject)
+	return updateChannelCredentialAndSubjectIfUnchanged(ctx, channelID, channelType, expectedKey, newKey, oldCredentialSubject, newCredentialSubject, confirmedSubject, "")
 }
 
-func updateChannelCredentialAndSubjectIfUnchanged(ctx context.Context, channelID, channelType int, expectedKey, newKey, oldCredentialSubject, newCredentialSubject, confirmedSubject string) (bool, error) {
+type CodexIndependentChange string
+
+const (
+	CodexIndependentLogin   CodexIndependentChange = "login"
+	CodexIndependentRefresh CodexIndependentChange = "refresh"
+)
+
+func UpdateIndependentCodexCredential(ctx context.Context, channelID int, expectedKey, newKey, oldSubject, newSubject, confirmed string, change CodexIndependentChange) (bool, error) {
+	lease, ok := ctx.Value(channelCredentialGateContextKey{}).(channelCredentialGateLease)
+	if !ok || lease.channelID != channelID || channelID <= 0 || expectedKey == "" || newKey == "" ||
+		!canonicalChannelQuotaIdentitySubject(oldSubject) || !canonicalChannelQuotaIdentitySubject(newSubject) ||
+		(change != CodexIndependentLogin && change != CodexIndependentRefresh) {
+		return false, ErrCodexMigrationInvalid
+	}
+	return updateChannelCredentialAndSubjectIfUnchanged(ctx, channelID, constant.ChannelTypeCodex, expectedKey, newKey, oldSubject, newSubject, confirmed, change)
+}
+
+func updateChannelCredentialAndSubjectIfUnchanged(ctx context.Context, channelID, channelType int, expectedKey, newKey, oldCredentialSubject, newCredentialSubject, confirmedSubject string, change CodexIndependentChange) (bool, error) {
 	updated := false
 	err := DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var account CodexMigrationAccount
+		if change != "" {
+			identity, err := CodexMigrationSubjectDigest(confirmedSubject)
+			if err != nil {
+				return err
+			}
+			if err := lockForUpdate(tx).Where("identity = ?", identity).Take(&account).Error; err != nil {
+				return err
+			}
+			if account.ChannelID != channelID || account.PackageID == "" ||
+				change == CodexIndependentRefresh && !account.MatchesIndependentCredential(channelID, expectedKey) {
+				return ErrCodexMigrationPaused
+			}
+			if err := account.checkIndependentReceipt(tx); err != nil {
+				return err
+			}
+		}
 		var channel Channel
 		if err := lockForUpdate(tx).Select("id", "key").
 			Where(map[string]any{"id": channelID, "type": channelType, "key": expectedKey}).Take(&channel).Error; err != nil {
@@ -272,6 +307,9 @@ func updateChannelCredentialAndSubjectIfUnchanged(ctx context.Context, channelID
 				return nil
 			}
 			return sanitizeDBError(err)
+		}
+		if channel.Key != expectedKey {
+			return nil
 		}
 		var target ChannelQuotaSamplingTarget
 		if err := lockForUpdate(tx).
@@ -326,6 +364,11 @@ func updateChannelCredentialAndSubjectIfUnchanged(ctx context.Context, channelID
 			}
 			if result.RowsAffected != 1 {
 				return ErrChannelCredentialSubjectConflict
+			}
+		}
+		if change != "" {
+			if err := tx.Model(&account).Update("independent_digest", independentDigest(newKey)).Error; err != nil {
+				return err
 			}
 		}
 		updated = true

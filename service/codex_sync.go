@@ -146,7 +146,7 @@ func readCodexSyncChannel(ctx context.Context, authorization []string, channelID
 		return key.ID, nil, http.StatusServiceUnavailable, "CODEX_SYNC_UNAVAILABLE"
 	}
 
-	if s := reverseSync.Load(); s != nil && s.channels[channelID] != nil {
+	if s := reverseSync.Load(); independentCodexIdentity(channelID) != "" || s != nil && s.channels[channelID] != nil {
 		return key.ID, nil, http.StatusConflict, "CODEX_SYNC_CREDENTIAL_UNAVAILABLE"
 	}
 	data := &codexSyncChannel{ChannelID: channel.Id, Enabled: channel.Status == common.ChannelStatusEnabled}

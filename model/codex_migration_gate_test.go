@@ -202,7 +202,25 @@ func testSyncedCodexRelay(t *testing.T, ctx context.Context, db *gorm.DB) {
 	require.ErrorIs(t, err, ErrCodexMigrationPaused)
 	_, err = StartSyncedCodexRelay(ctx, db, receipt, "different")
 	require.ErrorIs(t, err, ErrCodexMigrationPaused)
+	_, err = StartIndependentCodexOperation(ctx, db, identity, CodexMigrationRefresh, channel.Id, channel.Key)
+	require.ErrorIs(t, err, ErrCodexMigrationPaused)
+	require.NoError(t, db.Model(&CodexMigrationAccount{}).Where("identity = ?", identity).Update("independent_digest", independentDigest(channel.Key)).Error)
+	for _, kind := range []CodexMigrationOperationKind{CodexMigrationRelay, CodexMigrationRefresh} {
+		_, err = StartIndependentCodexOperation(ctx, db, identity, kind, channel.Id+1, channel.Key)
+		require.ErrorIs(t, err, ErrCodexMigrationPaused)
+		_, err = StartIndependentCodexOperation(ctx, db, identity, kind, channel.Id, "old")
+		require.ErrorIs(t, err, ErrCodexMigrationPaused)
+		operation, err = StartIndependentCodexOperation(ctx, db, identity, kind, channel.Id, channel.Key)
+		require.NoError(t, err)
+		if kind == CodexMigrationRefresh {
+			_, err = StartIndependentCodexOperation(ctx, db, identity, kind, channel.Id, channel.Key)
+			require.ErrorIs(t, err, ErrCodexMigrationRefreshBusy)
+		}
+		require.NoError(t, FinishCodexMigrationOperation(ctx, db, identity, operation, true))
+	}
 	require.NoError(t, db.Model(&channel).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	_, err = StartIndependentCodexOperation(ctx, db, identity, CodexMigrationRefresh, channel.Id, channel.Key)
+	require.ErrorIs(t, err, ErrCodexMigrationPaused)
 	_, err = StartSyncedCodexRelay(ctx, db, receipt, channel.Key)
 	require.ErrorIs(t, err, ErrCodexMigrationPaused)
 }

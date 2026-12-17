@@ -156,6 +156,10 @@ func (s *codexReverseSync) pull(ctx context.Context, id int, slot *reverseChanne
 		slot.current.Store(nil)
 		return model.ErrCodexMigrationPaused
 	}
+	if independentCodexIdentity(id) != "" && hold.IndependentDigest != "" {
+		slot.current.Store(nil)
+		return nil
+	}
 	local := sha256.Sum256([]byte(channel.Key))
 	old := slot.current.Load()
 	if old != nil && (old.receipt != receipt || old.local != local) {
@@ -233,6 +237,18 @@ func verifiedReverseToken(data codexSyncChannel, account string, now time.Time, 
 
 func reverseCredential(channelID int, raw string) (*reverseToken, bool) {
 	s := reverseSync.Load()
+	if identity := independentCodexIdentity(channelID); identity != "" {
+		var hold model.CodexMigrationAccount
+		if model.DB.Where("identity = ?", identity).Take(&hold).Error != nil {
+			return nil, true
+		}
+		if hold.IndependentDigest != "" {
+			return nil, !hold.IndependentUsageAllowed(model.DB, channelID, raw)
+		}
+		if s == nil || s.channels[channelID] == nil {
+			return nil, true
+		}
+	}
 	if s == nil || s.channels[channelID] == nil {
 		return nil, false
 	}
@@ -256,6 +272,13 @@ func codexDispatchToken(id int, raw, original string) string {
 // SyncedCodexUsageToken never returns a refresh token or sends access to a custom host.
 func SyncedCodexUsageToken(channel *model.Channel, raw string) (string, bool) {
 	token, managed := reverseCredential(channel.Id, raw)
+	if !managed && independentCodexIdentity(channel.Id) != "" {
+		if channel.Status != common.ChannelStatusEnabled || channel.ChannelInfo.IsMultiKey ||
+			strings.TrimRight(channel.GetBaseURL(), "/") != "https://chatgpt.com" || common.TLSInsecureSkipVerify {
+			return "", true
+		}
+		return "", false
+	}
 	if token == nil || channel.Status != common.ChannelStatusEnabled || channel.ChannelInfo.IsMultiKey ||
 		strings.TrimRight(channel.GetBaseURL(), "/") != "https://chatgpt.com" || common.TLSInsecureSkipVerify {
 		return "", managed
@@ -270,7 +293,14 @@ func ApplySyncedCodexAuthorization(req *http.Request, info *relaycommon.RelayInf
 	}
 	token, managed := reverseCredential(info.ChannelId, info.ApiKey)
 	if !managed {
-		return nil
+		if independentCodexIdentity(info.ChannelId) == "" {
+			return nil
+		}
+		key, err := parseCodexOAuthKey(info.ApiKey)
+		if err != nil {
+			return model.ErrCodexMigrationPaused
+		}
+		token = &reverseToken{account: key.AccountID, access: key.AccessToken}
 	}
 	if token == nil || common.TLSInsecureSkipVerify || req.URL == nil || req.URL.Scheme != "https" ||
 		req.URL.Host != "chatgpt.com" || req.URL.User != nil || req.Method != http.MethodPost ||

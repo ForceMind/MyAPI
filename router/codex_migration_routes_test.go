@@ -330,25 +330,16 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 			channel.BaseURL = &base
 			original, err := codexrelay.ParseOAuthKey(keys[1])
 			require.NoError(t, err)
-			for round := 0; round < 2; round++ {
-				var access string
-				require.Eventually(t, func() bool {
-					current, managed := service.SyncedCodexUsageToken(channel, keys[1])
-					if !managed || current == "" {
-						return false
-					}
-					access = current
-					return round == 0 && current == original.AccessToken || round == 1 && strings.HasSuffix(current, ".renewed")
-				}, 65*time.Second, 100*time.Millisecond)
+			send := func(raw, access string, count int) {
+				t.Helper()
+				channel.Key = raw
 				state, err := service.InspectCodexQuotaRouting(ctx, channel)
 				require.NoError(t, err)
 				require.True(t, state.RouteEligible)
-				_, err = service.RefreshCodexChannelCredentialElement(ctx, 1, keys[1], "")
-				require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
 				attempt, _ := gin.CreateTestContext(httptest.NewRecorder())
 				attempt.Request = httptest.NewRequest(http.MethodPost, origin+"/v1/responses", nil)
 				info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{
-					ChannelId: 1, ChannelType: constant.ChannelTypeCodex, ApiKey: keys[1], ChannelBaseUrl: base,
+					ChannelId: 1, ChannelType: constant.ChannelTypeCodex, ApiKey: raw, ChannelBaseUrl: base,
 				}}
 				info.RelayMode = relayconst.RelayModeResponses
 				info.PriceData.FreeModel = true
@@ -359,12 +350,68 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 				require.NoError(t, err)
 				require.NoError(t, reply.(*http.Response).Body.Close())
 				service.FinishCodexMigrationRelays(attempt, info)
-				require.Equal(t, round+1, transport.synced)
+				require.Equal(t, count, transport.synced)
+			}
+			for round := 0; round < 2; round++ {
+				var access string
+				require.Eventually(t, func() bool {
+					current, managed := service.SyncedCodexUsageToken(channel, keys[1])
+					if !managed || current == "" {
+						return false
+					}
+					access = current
+					return round == 0 && current == original.AccessToken || round == 1 && strings.HasSuffix(current, ".renewed")
+				}, 65*time.Second, 100*time.Millisecond)
+				_, err = service.RefreshCodexChannelCredentialElement(ctx, 1, keys[1], "")
+				require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+				send(keys[1], access, round+1)
 				if round == 0 {
 					require.NoError(t, os.WriteFile(receiptPath+".used", []byte("used"), 0o600))
 				}
 			}
 			stop()
+			assertCodexMigrationAdapterDenied(t, relayCtx, relayInfo)
+
+			// No reverse worker or cached sub2api token is available from here on.
+			t.Setenv("MYAPI_CODEX_INDEPENDENT_CHANNELS", "1")
+			t.Setenv("MYAPI_CODEX_MIGRATION_ENABLED", "false")
+			restoreIndependent, err := service.InitializeCodexMigration(ctx, true)
+			require.NoError(t, err)
+			_, err = service.RefreshCodexChannelCredentialElement(ctx, 1, keys[1], "")
+			require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
+			transport.grant = original.AccessToken + "-local"
+			login, err := service.ExchangeCodexAuthorizationCode(ctx, "synthetic-code", "synthetic-verifier")
+			require.NoError(t, err)
+			updated, err := service.ReplaceCodexChannelCredentialFromOAuth(ctx, 1, keys[1], &service.CodexOAuthKey{
+				AccessToken: login.AccessToken, RefreshToken: login.RefreshToken, Expired: login.ExpiresAt.Format(time.RFC3339),
+			})
+			require.NoError(t, err)
+			require.True(t, updated)
+			local, err := model.GetChannelById(1, true)
+			require.NoError(t, err)
+			send(local.Key, login.AccessToken, 3)
+			restoreIndependent()
+			restarted, err := service.InitializeCodexMigration(ctx, true)
+			require.NoError(t, err)
+			defer restarted()
+			rotated, err := service.RefreshCodexChannelCredentialElement(ctx, 1, local.Key, "")
+			require.NoError(t, err)
+			require.Equal(t, transport.grant+"-rotated", rotated.AccessToken)
+			require.Equal(t, 1, transport.refreshes)
+			stored, err := model.GetChannelById(1, true)
+			require.NoError(t, err)
+			send(stored.Key, rotated.AccessToken, 4)
+			_, managed := service.SyncedCodexUsageToken(channel, stored.Key)
+			require.False(t, managed)
+			code, usage, err := service.FetchCodexWhamUsage(ctx, client, base, rotated.AccessToken, rotated.AccountID)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, code)
+			require.JSONEq(t, `{"rate_limit":{"primary_window":{"used_percent":17}}}`, string(usage))
+			for _, stale := range []string{keys[1], local.Key} {
+				access, blocked := service.SyncedCodexUsageToken(channel, stale)
+				require.True(t, blocked)
+				require.Empty(t, access)
+			}
 			assertCodexMigrationAdapterDenied(t, relayCtx, relayInfo)
 		}
 		operation, err := model.StartCodexMigrationOperation(ctx, db, subjects[2], model.CodexMigrationRelay)
@@ -415,12 +462,34 @@ type codexMigrationFixtureTransport struct {
 	sent int
 	expected string
 	synced int
+	grant string
+	refreshes int
 }
 
 func (guard *codexMigrationFixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if guard.grant != "" && request.URL.String() == "https://auth.openai.com/oauth/token" {
+		require.NoError(guard.t, request.ParseForm())
+		access, refresh := guard.grant, "local-refresh"
+		switch request.PostForm.Get("grant_type") {
+		case "authorization_code":
+			require.Equal(guard.t, "synthetic-code", request.PostForm.Get("code"))
+		case "refresh_token":
+			require.Equal(guard.t, "local-refresh", request.PostForm.Get("refresh_token"))
+			guard.refreshes++
+			access, refresh = guard.grant+"-rotated", "local-refresh-rotated"
+		default:
+			guard.t.Fatal("unexpected OAuth grant")
+		}
+		body := `{"access_token":"` + access + `","refresh_token":"` + refresh + `","expires_in":3600}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
 	if guard.expected != "" && request.URL.Host == "chatgpt.com" &&
 		request.Header.Get("chatgpt-account-id") == "fixture-codex-1" &&
 		request.Header.Get("Authorization") == "Bearer "+guard.expected {
+		if request.URL.Path == "/backend-api/wham/usage" && guard.grant != "" {
+			body := `{"rate_limit":{"primary_window":{"used_percent":17}}}`
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+		}
 		guard.synced++
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"object":"response"}`))}, nil
 	}

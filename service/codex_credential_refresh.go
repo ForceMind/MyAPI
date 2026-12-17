@@ -137,7 +137,7 @@ func RefreshCodexChannelCredential(ctx context.Context, channelID int, opts Code
 			return ErrCodexCredentialSubjectUnknown
 		}
 
-		migration, err := startCodexMigrationWork(gateCtx, channelID, currentKey, model.CodexMigrationRefresh)
+		migration, err := startCodexMigrationWork(gateCtx, channelID, currentKey, current.Key, model.CodexMigrationRefresh)
 		if err != nil {
 			return err
 		}
@@ -184,8 +184,8 @@ func RefreshCodexChannelCredential(ctx context.Context, channelID int, opts Code
 		if err != nil {
 			return &CodexCredentialPersistenceError{err: err}
 		}
-		updated, err := model.UpdateChannelCredentialAndSubjectIfUnchanged(
-			persistCtx, current.Id, constant.ChannelTypeCodex, current.Key, string(encoded), oldSubject, newSubject, confirmedSubject,
+		updated, err := persistCodexGrant(
+			persistCtx, current.Id, model.CodexIndependentRefresh, current.Key, string(encoded), oldSubject, newSubject, confirmedSubject,
 		)
 		if err != nil {
 			return &CodexCredentialPersistenceError{err: err}

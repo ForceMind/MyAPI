@@ -188,7 +188,7 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 				return nil, err
 			}
 			if !state.Blocked {
-				paused, err := codexMigrationSubjectPaused(ctx, subjectRef)
+				paused, err := codexMigrationSubjectPaused(ctx, subjectRef, channel.Id, pk.rawKey)
 				if err != nil {
 					return nil, err
 				}

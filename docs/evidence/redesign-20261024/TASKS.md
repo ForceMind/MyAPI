@@ -2,6 +2,10 @@
 
 ## 当前任务清单
 
+### 双端独立登录（dev）
+
+2026-12-17 已确认。保留同步、签名回执和原账号保护，仅同账号新 OAuth 授权可独立续期。待 Actions 验证轮换、断连、重启、采样和旧凭据拒绝。生产不变。
+
 ### 双端生产同步更新
 
 2026-12-15（PST）已部署[双端镜像](https://github.com/ForceMind/MyAPI/actions/runs/49726366783)。MyAPI Full 源码及反向同步补丁为 `bf6621a`，sub2api 上游 `aa5d53fe` 配合评估提交 `10dbcffc` 的迁移补丁。归档、配置、镜像层和实际运行身份均已核对。[构建提交 CI](https://github.com/ForceMind/MyAPI/actions/runs/49726366666) 复验通过。
