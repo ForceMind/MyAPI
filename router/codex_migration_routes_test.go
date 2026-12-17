@@ -393,7 +393,6 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 			restoreIndependent()
 			restarted, err := service.InitializeCodexMigration(ctx, true)
 			require.NoError(t, err)
-			defer restarted()
 			rotated, err := service.RefreshCodexChannelCredentialElement(ctx, 1, local.Key, "")
 			require.NoError(t, err)
 			require.Equal(t, transport.grant+"-rotated", rotated.AccessToken)
@@ -413,6 +412,10 @@ func TestCodexMigrationHTTPConsumerFixture(t *testing.T) {
 				require.Empty(t, access)
 			}
 			assertCodexMigrationAdapterDenied(t, relayCtx, relayInfo)
+			// Restore the signed receipt endpoint before the idempotency check.
+			restarted()
+			t.Setenv("MYAPI_CODEX_INDEPENDENT_CHANNELS", "")
+			t.Setenv("MYAPI_CODEX_MIGRATION_ENABLED", "true")
 		}
 		operation, err := model.StartCodexMigrationOperation(ctx, db, subjects[2], model.CodexMigrationRelay)
 		require.NoError(t, err)
