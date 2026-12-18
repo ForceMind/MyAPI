@@ -4,7 +4,9 @@
 
 ### 三账号迁回 MyAPI（2026-12-17）
 
-4. 复核确认剩余账号是七天额度耗尽，旧工具仅看限制时间导致误拒。已实现带额度暂停迁回、区分频率错误、连接状态与测试提示修正。首轮 2e79e17 [三库迁回](https://github.com/ForceMind/MyAPI/actions/runs/50217249160)、[Full](https://github.com/ForceMind/MyAPI/actions/runs/50217280143) 通过，[常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/50217249135) 仅前端嵌套条件 lint 失败。已拆分分支并补测五小时窗口不能解除七天暂停。858bc63 [常规 CI 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50221918947)、[三库迁回与故障演练](https://github.com/ForceMind/MyAPI/actions/runs/50221918901)、[Full 镜像](https://github.com/ForceMind/MyAPI/actions/runs/50221921201) 全通过。服务器已核验两份制品，内存副本 `check 3` 通过。服务器会话直接授权后已迁回三条渠道。2026-12-18 三条独立绑定、最近两轮采样成功，续期任务已启动，暂无自然转发或实际续期记录。新七天窗口提前恢复，858bc63 仍被旧重置时间拦截，聚合同时返回历史耗尽记录。已修正路由与聚合恢复条件，待三库、常规 CI、Full 验收及更新复核。
+4. 复核确认剩余账号是七天额度耗尽，旧工具仅看限制时间导致误拒。已实现带额度暂停迁回、区分频率错误、连接状态与测试提示修正。首轮 2e79e17 [三库迁回](https://github.com/ForceMind/MyAPI/actions/runs/50217249160)、[Full](https://github.com/ForceMind/MyAPI/actions/runs/50217280143) 通过，[常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/50217249135) 仅前端嵌套条件 lint 失败。已拆分分支并补测五小时窗口不能解除七天暂停。858bc63 [常规 CI 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50221918947)、[三库迁回与故障演练](https://github.com/ForceMind/MyAPI/actions/runs/50221918901)、[Full 镜像](https://github.com/ForceMind/MyAPI/actions/runs/50221921201) 全通过。服务器已核验两份制品，内存副本 `check 3` 通过。服务器会话直接授权后已迁回三条渠道。2026-12-18 三条独立绑定、最近两轮采样成功，续期任务已启动，暂无自然转发或实际续期记录。新七天窗口提前恢复，858bc63 仍被旧重置时间拦截，聚合同时返回历史耗尽记录。已修正路由与聚合恢复条件，d0de955 [三库](https://github.com/ForceMind/MyAPI/actions/runs/50276267684)、[常规 CI 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50276271762)、[Full](https://github.com/ForceMind/MyAPI/actions/runs/50276271593) 已通过。
+
+5. API Key 列表四次单条复制请求均为 HTTP 401，具体认证失败原因未记录。复用会话预刷新，身份、角色或会话变更时停止，拒绝后不重放。待合成回归及合并一次 Full 更新复核，不读真实 Key。
 
 目标已改为迁回原有授权，不再要求三个账号重新登录。三条渠道均已交接，未完成全部独立运行验收。
 

@@ -16,11 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { isAxiosError } from 'axios'
 import React, { useState, useCallback, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import useDialogState from '@/hooks/use-dialog'
+import { getFreshAuthHeaders } from '@/lib/auth-session'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { fetchTokenKey, fetchTokenKeysBatch } from '../api'
 import { ERROR_MESSAGES } from '../constants'
@@ -98,6 +101,11 @@ export function ApiKeysProvider(props: {
       const request = (async () => {
         setLoadingKeys((prev) => ({ ...prev, [id]: true }))
         try {
+          // Refresh before the sensitive read. Never replay a rejected reveal.
+          if (useAuthStore.getState().auth.accessToken) {
+            await getFreshAuthHeaders()
+            if (!isCurrentSession()) return null
+          }
           const res = await fetchTokenKey(id, {
             skipErrorHandler: true,
             skipBusinessError: true,
@@ -111,8 +119,17 @@ export function ApiKeysProvider(props: {
           }
           toast.error(res.message || t(ERROR_MESSAGES.UNEXPECTED))
           return null
-        } catch {
-          if (isCurrentSession()) toast.error(t(ERROR_MESSAGES.UNEXPECTED))
+        } catch (error) {
+          const auth = useAuthStore.getState().auth
+          if (!auth.user && !auth.session && !auth.accessToken) {
+            toast.error(t('Login flow expired. Please sign in again.'))
+          } else if (isCurrentSession()) {
+            if (isAxiosError(error) && error.response?.status === 401) {
+              toast.error(t('Login flow expired. Please sign in again.'))
+            } else {
+              toast.error(t(ERROR_MESSAGES.UNEXPECTED))
+            }
+          }
           return null
         } finally {
           delete pendingRequests.current[id]

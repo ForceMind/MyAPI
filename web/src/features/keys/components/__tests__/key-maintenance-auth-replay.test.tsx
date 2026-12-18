@@ -46,6 +46,7 @@ const { apiKeySchema } = await import('../../types')
 const { ApiKeysMutateDrawer } = await import('../api-keys-mutate-drawer')
 const { ModelScopeDialog } = await import('../model-scope-dialog')
 const { ApiKeysProvider, useApiKeys } = await import('../api-keys-provider')
+const { ApiKeyCell } = await import('../api-keys-cells')
 const { DataTableRowActions } = await import('../data-table-row-actions')
 const { toast } = await import('sonner')
 axios.defaults.adapter = defaultAdapter
@@ -210,6 +211,52 @@ afterEach(() => {
   useSystemConfigStore.setState(originalConfig)
   localStorage.clear()
   vi.restoreAllMocks()
+})
+
+test('an expired dashboard token is renewed before exactly one explicit Key read', async () => {
+  const user = userEvent.setup()
+  const copy = vi.spyOn(navigator.clipboard, 'writeText')
+  useAuthStore.getState().auth.setBundle({ ...bundle('original'), access_expires_at: 1 })
+  const requests: string[] = []
+  transport = async (config) => {
+    requests.push(config.url ?? '')
+    if (config.url === '/api/user/auth/refresh') {
+      return response(config, { success: true, data: { ...bundle('original'), access_token: 'renewed' } })
+    }
+    expect(config.headers.get('Authorization')).toBe('Bearer renewed')
+    return response(config, { success: true, data: { key: 'synthetic-key' } })
+  }
+  render(<TooltipProvider><ApiKeysProvider><ApiKeyCell apiKey={key} /></ApiKeysProvider></TooltipProvider>)
+  await user.click(screen.getByRole('button', { name: 'Copy API key' }))
+  await waitFor(() => expect(copy).toHaveBeenCalledExactlyOnceWith('sk-synthetic-key'))
+  expect(requests).toEqual(['/api/user/auth/refresh', '/api/token/21/key'])
+})
+
+test('a session change during preflight never reads the Key', async () => {
+  const user = userEvent.setup()
+  const copy = vi.spyOn(navigator.clipboard, 'writeText')
+  useAuthStore.getState().auth.setBundle({ ...bundle('original'), access_expires_at: 1 })
+  target = '/api/token/21/key'
+  render(<TooltipProvider><ApiKeysProvider><ApiKeyCell apiKey={key} /></ApiKeysProvider></TooltipProvider>)
+  await user.click(screen.getByRole('button', { name: 'Copy API key' }))
+  await waitFor(() => expect(useAuthStore.getState().auth.session?.sid).toBe('replacement'))
+  expect(refreshes).toHaveLength(1)
+  expect(writes).toHaveLength(0)
+  expect(copy).not.toHaveBeenCalled()
+})
+
+test('an unauthorized copy prompts sign-in without replay or clipboard write', async () => {
+  const user = userEvent.setup()
+  const copy = vi.spyOn(navigator.clipboard, 'writeText')
+  target = '/api/token/21/key'
+  render(<TooltipProvider><ApiKeysProvider><ApiKeyCell apiKey={key} /></ApiKeysProvider></TooltipProvider>)
+  await user.click(screen.getByRole('button', { name: 'Copy API key' }))
+  await waitFor(() => expect(writes).toHaveLength(1))
+  rejectUnauthorized()
+  await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('Login flow expired. Please sign in again.'))
+  expect(writes).toHaveLength(1)
+  expect(refreshes).toHaveLength(0)
+  expect(copy).not.toHaveBeenCalled()
 })
 
 test.each([
