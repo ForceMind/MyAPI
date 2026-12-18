@@ -145,6 +145,12 @@ func TestOfflineHandover(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, state.Blocked, "clock alone does not prove recovery")
 			require.NoError(t, db.Create(&model.ChannelQuotaSnapshot{ChannelId: 1, SubjectRef: account.SubjectRef, IdentityQuality: account.Quality,
+				CodexObservationQualified: true, ObservedAt: reset, MetricType: "codex_rate_limit", WindowType: "five_hour",
+				WindowSeconds: 18000, ResetAt: reset + 18000, Available: 100, Source: "codex_wham_usage_primary", Status: "success", Unit: "percent"}).Error)
+			state, err = model.ReadCodexQuotaRouteState(ctx, db, account.SubjectRef, "", reset)
+			require.NoError(t, err)
+			require.True(t, state.Blocked, "five-hour capacity cannot clear weekly exhaustion")
+			require.NoError(t, db.Create(&model.ChannelQuotaSnapshot{ChannelId: 1, SubjectRef: account.SubjectRef, IdentityQuality: account.Quality,
 				CodexObservationQualified: true, ObservedAt: reset, MetricType: "codex_rate_limit", WindowType: "weekly",
 				WindowSeconds: 604800, ResetAt: reset + 604800, Available: 100, Source: "codex_wham_usage_secondary", Status: "success", Unit: "percent"}).Error)
 			state, err = model.ReadCodexQuotaRouteState(ctx, db, account.SubjectRef, "", reset)

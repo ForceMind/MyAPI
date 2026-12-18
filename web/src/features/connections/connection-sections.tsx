@@ -112,6 +112,12 @@ export function ConnectionTestOutcome(props: {
   const { t } = useTranslation()
   const result =
     props.result?.connectionId === props.connectionId ? props.result : null
+  let message = result?.error ?? t('Unknown error')
+  if (result?.errorCode === 'usage_limit_reached' || result?.errorCode === 'quota_exhausted') {
+    message = t('Quota exhausted')
+  } else if (result?.errorCode === 'rate_limit_exceeded') {
+    message = t('Too many requests')
+  }
   return (
     <div aria-live='polite' className='min-w-0 empty:hidden'>
       {result?.success && (
@@ -130,11 +136,7 @@ export function ConnectionTestOutcome(props: {
         <Alert variant='destructive'>
           <AlertTitle>{t('Test failed')}</AlertTitle>
           <AlertDescription className='wrap-anywhere'>
-            {result.errorCode === 'usage_limit_reached' || result.errorCode === 'quota_exhausted'
-              ? t('Quota exhausted')
-              : result.errorCode === 'rate_limit_exceeded'
-                ? t('Too many requests')
-                : result.error ?? t('Unknown error')}
+            {message}
             {result.errorCode ? ` (${result.errorCode})` : ''}
           </AlertDescription>
         </Alert>
