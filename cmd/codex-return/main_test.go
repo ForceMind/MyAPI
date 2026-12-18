@@ -106,7 +106,7 @@ func TestOfflineHandover(t *testing.T) {
 				extra=jsonb_build_object('codex_7d_used_percent',99,'codex_7d_window_minutes',10080,
 					'codex_5h_used_percent',0,'codex_5h_window_minutes',300,
 					'codex_usage_updated_at',$2::text,'codex_7d_reset_at',$3::text)`,
-				float64(reset), time.Unix(now, 0).UTC().Format(time.RFC3339), time.Unix(reset, 0).UTC().Format(time.RFC3339))
+				float64(reset), time.Unix(now-3600, 0).UTC().Format(time.RFC3339), time.Unix(reset, 0).UTC().Format(time.RFC3339))
 			require.Error(t, transfer(ctx, source, db, 1, true), "partial usage cannot explain a throttle")
 			sql(`UPDATE accounts SET extra=jsonb_set(extra,'{codex_7d_used_percent}','100'), rate_limit_reset_at=rate_limit_reset_at+interval '1 second'`)
 			require.Error(t, transfer(ctx, source, db, 1, true), "different reset")
@@ -141,6 +141,41 @@ func TestOfflineHandover(t *testing.T) {
 			require.True(t, state.Blocked)
 			require.Equal(t, reset, state.ResetAt)
 			require.Equal(t, model.CodexHandoverQuotaSource, state.Source)
+			previous := model.DB
+			model.DB = db
+			defer func() { model.DB = previous }()
+			early := model.ChannelQuotaSnapshot{ChannelId: 1, SubjectRef: account.SubjectRef, IdentityQuality: account.Quality,
+				CodexObservationQualified: true, CodexThresholdQualified: true, ObservedAt: now - 1, MetricType: "codex_rate_limit",
+				WindowType: "weekly", WindowSeconds: 604800, ResetAt: now + 604799, Available: 100,
+				Source: "codex_wham_usage_secondary", Status: "success", Unit: "percent"}
+			require.NoError(t, db.Create(&early).Error)
+			// Replace the old exhausted five-hour fixture with a healthy native window.
+			short := early
+			short.Id, short.Source, short.WindowType, short.WindowSeconds = 0, "codex_wham_usage_primary", "five_hour", 18000
+			short.ObservedAt, short.ResetAt = now+1, now+18001
+			require.NoError(t, db.Create(&short).Error)
+			state, err = model.ReadCodexQuotaRouteState(ctx, db, account.SubjectRef, "", now+1)
+			require.NoError(t, err)
+			require.False(t, state.Blocked, "a verified new weekly window supersedes the imported reset")
+			rows, err := model.ListChannelQuotaAggregateRows(ctx, now-3600, now, []int{1}, "codex_rate_limit", "weekly", "")
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			require.Equal(t, early.Source, rows[0].Source)
+			require.Equal(t, 100.0, rows[0].Available)
+			history, err := model.ListChannelQuotaAggregateRows(ctx, now-3600, now, []int{1}, "codex_rate_limit", "weekly", model.CodexHandoverQuotaSource)
+			require.NoError(t, err)
+			require.Len(t, history, 1)
+			require.Equal(t, reset, history[0].ResetAt)
+			require.NoError(t, db.Model(&early).Update("codex_threshold_qualified", false).Error)
+			state, err = model.ReadCodexQuotaRouteState(ctx, db, account.SubjectRef, "", now+1)
+			require.NoError(t, err)
+			require.True(t, state.Blocked, "unqualified positive cannot override the imported reset")
+			require.NoError(t, db.Model(&early).Updates(map[string]any{"codex_threshold_qualified": true, "reset_at": reset}).Error)
+			state, err = model.ReadCodexQuotaRouteState(ctx, db, account.SubjectRef, "", now+1)
+			require.NoError(t, err)
+			require.True(t, state.Blocked, "no new window")
+			require.NoError(t, db.Delete(&early).Error)
+			require.NoError(t, db.Delete(&short).Error)
 			state, err = model.ReadCodexQuotaRouteState(ctx, db, account.SubjectRef, "", reset)
 			require.NoError(t, err)
 			require.True(t, state.Blocked, "clock alone does not prove recovery")

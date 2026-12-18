@@ -59,6 +59,21 @@ func protectedCodexRoutingEvidenceQuery(db *gorm.DB) *gorm.DB {
 		)`, "success")
 }
 
+// A provider can start a new quota window before the imported reset.
+// Only healthy, newer evidence of the same window can supersede it early.
+func codexHandoverRecovered(hold, sample ChannelQuotaSnapshot, now int64) bool {
+	if hold.SubjectRef == "" || sample.SubjectRef != hold.SubjectRef ||
+		sample.IdentityQuality != ChannelQuotaIdentityQualityProviderConfirmed ||
+		(sample.Source != codexQuotaWindowPrimarySource && sample.Source != codexQuotaWindowSecondarySource) ||
+		sample.Status != "success" || !sample.CodexObservationQualified ||
+		sample.WindowSeconds != hold.WindowSeconds || sample.Available <= 0 || sample.Available > 100 ||
+		sample.ObservedAt <= hold.ObservedAt || sample.ObservedAt > now {
+		return false
+	}
+	return sample.ObservedAt >= hold.ResetAt ||
+		(sample.CodexThresholdQualified && sample.ResetAt > hold.ResetAt && sample.Unit == "percent")
+}
+
 // ReadCodexQuotaRouteState uses confirmed account observations and exact limit markers.
 // Read errors are returned to routing callers for a fail-closed decision.
 func ReadCodexQuotaRouteState(ctx context.Context, db *gorm.DB, subjectRef, legacyAccountRef string, now int64) (CodexQuotaRouteState, error) {
@@ -175,9 +190,7 @@ func ReadCodexQuotaRouteState(ctx context.Context, db *gorm.DB, subjectRef, lega
 		if found {
 			recovered := false
 			for _, sample := range observedWindows {
-				if sample.SubjectRef == subjectRef && sample.CodexObservationQualified &&
-					sample.WindowSeconds == hold.WindowSeconds && sample.Available > 0 &&
-					sample.ObservedAt >= hold.ResetAt && sample.ObservedAt <= now {
+				if codexHandoverRecovered(hold, sample, now) {
 					recovered = true
 				}
 			}

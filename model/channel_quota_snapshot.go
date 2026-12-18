@@ -85,26 +85,28 @@ func ChannelQuotaSnapshotSeriesID(snapshot ChannelQuotaSnapshot) string {
 // upstream response data. Account identity is represented by the channel's
 // operator-provided name and stable numeric id.
 type ChannelQuotaAggregateRow struct {
-	ID              int      `gorm:"column:id"`
-	ChannelID       int      `gorm:"column:channel_id"`
-	ChannelName     string   `gorm:"column:channel_name"`
-	SubjectRef      string   `json:"-" gorm:"column:subject_ref"`
-	IdentityQuality string   `json:"-" gorm:"column:identity_quality"`
-	AccountRef      string   `json:"-" gorm:"column:account_ref"`
-	ObservedAt      int64    `gorm:"column:observed_at"`
-	Available       float64  `gorm:"column:available"`
-	Used            *float64 `gorm:"column:used"`
-	Total           *float64 `gorm:"column:total"`
-	Unit            string   `gorm:"column:unit"`
-	Currency        string   `gorm:"column:currency"`
-	MetricType      string   `gorm:"column:metric_type"`
-	WindowType      string   `gorm:"column:window_type"`
-	PlanType        string   `gorm:"column:plan_type"`
-	WindowSeconds   int64    `gorm:"column:window_seconds"`
-	ResetAt         int64    `gorm:"column:reset_at"`
-	Source          string   `gorm:"column:source"`
-	Status          string   `gorm:"column:status"`
-	ErrorCode       string   `gorm:"column:error_code"`
+	CodexObservationQualified bool     `json:"-" gorm:"column:codex_observation_qualified"`
+	CodexThresholdQualified   bool     `json:"-" gorm:"column:codex_threshold_qualified"`
+	ID                        int      `gorm:"column:id"`
+	ChannelID                 int      `gorm:"column:channel_id"`
+	ChannelName               string   `gorm:"column:channel_name"`
+	SubjectRef                string   `json:"-" gorm:"column:subject_ref"`
+	IdentityQuality           string   `json:"-" gorm:"column:identity_quality"`
+	AccountRef                string   `json:"-" gorm:"column:account_ref"`
+	ObservedAt                int64    `gorm:"column:observed_at"`
+	Available                 float64  `gorm:"column:available"`
+	Used                      *float64 `gorm:"column:used"`
+	Total                     *float64 `gorm:"column:total"`
+	Unit                      string   `gorm:"column:unit"`
+	Currency                  string   `gorm:"column:currency"`
+	MetricType                string   `gorm:"column:metric_type"`
+	WindowType                string   `gorm:"column:window_type"`
+	PlanType                  string   `gorm:"column:plan_type"`
+	WindowSeconds             int64    `gorm:"column:window_seconds"`
+	ResetAt                   int64    `gorm:"column:reset_at"`
+	Source                    string   `gorm:"column:source"`
+	Status                    string   `gorm:"column:status"`
+	ErrorCode                 string   `gorm:"column:error_code"`
 }
 
 const maxChannelQuotaAggregateRows = 200000
@@ -127,7 +129,7 @@ func ListChannelQuotaAggregateRows(ctx context.Context, start, end int64, channe
 			snapshots.observed_at, snapshots.available, snapshots.used, snapshots.total,
 			snapshots.unit, snapshots.currency, snapshots.metric_type, snapshots.window_type,
 			snapshots.plan_type, snapshots.window_seconds, snapshots.reset_at, snapshots.source,
-			snapshots.status, snapshots.error_code`).
+			snapshots.status, snapshots.error_code, snapshots.codex_observation_qualified, snapshots.codex_threshold_qualified`).
 		Joins("JOIN channels ON channels.id = snapshots.channel_id")
 	if start > 0 {
 		query = query.Where("snapshots.observed_at >= ?", start)
@@ -162,7 +164,55 @@ func ListChannelQuotaAggregateRows(ctx context.Context, start, end int64, channe
 	if len(rows) > maxChannelQuotaAggregateRows {
 		return nil, fmt.Errorf("quota changes observation limit exceeded; select fewer channels or a shorter range")
 	}
+	if source == "" {
+		rows = currentQuotaObservations(rows, time.Now().Unix())
+	}
 	return rows, nil
+}
+
+// The aggregate feeds connection badges, cards and window summaries. Keep
+// the imported fact available through history and explicit source queries.
+func currentQuotaObservations(rows []ChannelQuotaAggregateRow, now int64) []ChannelQuotaAggregateRow {
+	hasHold := false
+	for _, row := range rows {
+		if row.Source == CodexHandoverQuotaSource {
+			hasHold = true
+			break
+		}
+	}
+	if !hasHold {
+		return rows
+	}
+	// Newest first. Only the latest success in each native slot counts.
+	type slot struct {
+		channel int
+		subject string
+		source  string
+	}
+	latest := make(map[slot]ChannelQuotaSnapshot)
+	current := rows[:0]
+	for _, row := range rows {
+		key := slot{row.ChannelID, row.SubjectRef, row.Source}
+		if row.MetricType == "codex_rate_limit" && row.Status == "success" &&
+			(row.Source == codexQuotaWindowPrimarySource || row.Source == codexQuotaWindowSecondarySource) {
+			if _, found := latest[key]; !found {
+				latest[key] = ChannelQuotaSnapshot{
+					SubjectRef: row.SubjectRef, IdentityQuality: row.IdentityQuality, Source: row.Source, Status: row.Status,
+					ObservedAt: row.ObservedAt, ResetAt: row.ResetAt, WindowSeconds: row.WindowSeconds, Available: row.Available,
+					Unit: row.Unit, CodexObservationQualified: row.CodexObservationQualified, CodexThresholdQualified: row.CodexThresholdQualified,
+				}
+			}
+		}
+		if row.Source == CodexHandoverQuotaSource && row.IdentityQuality == ChannelQuotaIdentityQualityProviderConfirmed {
+			hold := ChannelQuotaSnapshot{SubjectRef: row.SubjectRef, WindowSeconds: row.WindowSeconds, ObservedAt: row.ObservedAt, ResetAt: row.ResetAt}
+			if codexHandoverRecovered(hold, latest[slot{row.ChannelID, row.SubjectRef, codexQuotaWindowPrimarySource}], now) ||
+				codexHandoverRecovered(hold, latest[slot{row.ChannelID, row.SubjectRef, codexQuotaWindowSecondarySource}], now) {
+				continue
+			}
+		}
+		current = append(current, row)
+	}
+	return current
 }
 
 // ChannelQuotaSnapshot stores a normalized point-in-time view of an upstream
