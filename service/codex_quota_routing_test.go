@@ -104,6 +104,8 @@ func TestCodexQuotaRoutingKeepsHealthyKeyWithinMultiKeyChannel(t *testing.T) {
 }
 
 func TestCodexUsageLimitMarkerRequiresExactUpstream429AndHoldsUntilReset(t *testing.T) {
+	require.True(t, IsCodexUsageLimitError(types.WithOpenAIError(types.OpenAIError{Type: "usage_limit_reached", Message: "Quota"}, 429)))
+	require.False(t, IsCodexUsageLimitError(types.WithOpenAIError(types.OpenAIError{Type: "rate_limit_exceeded", Message: "The usage limit has been reached"}, 429)))
 	for _, tc := range []struct {
 		name    string
 		status  int

@@ -29,7 +29,13 @@ func IsCodexUsageLimitError(err *types.NewAPIError) bool {
 	if upstreamStatus != http.StatusTooManyRequests {
 		return false
 	}
-	return strings.EqualFold(string(err.GetErrorCode()), model.CodexQuotaRouteLimitCode) ||
+	provider := err.ToOpenAIError()
+	code := string(err.GetErrorCode())
+	if strings.EqualFold(code, "rate_limit_exceeded") || strings.EqualFold(provider.Type, "rate_limit_exceeded") {
+		return false
+	}
+	return strings.EqualFold(code, model.CodexQuotaRouteLimitCode) ||
+		strings.EqualFold(provider.Type, model.CodexQuotaRouteLimitCode) ||
 		strings.Contains(strings.ToLower(err.Error()), "the usage limit has been reached")
 }
 

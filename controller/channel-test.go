@@ -896,6 +896,16 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 	return testRequest
 }
 
+// Sampling and refresh remain active while model probes are held.
+func codexTestQuotaExhausted(ctx context.Context, channel *model.Channel) bool {
+	if channel == nil || channel.Type != constant.ChannelTypeCodex || channel.ChannelInfo.IsMultiKey {
+		return false
+	}
+	route, err := service.InspectCodexQuotaRouting(ctx, channel)
+	return err == nil && route != nil && len(route.Keys) == 1 &&
+		route.Keys[0].ReasonCode == service.CodexRouteKeyQuotaExhausted && route.Keys[0].ResetAt > 0
+}
+
 func TestChannel(c *gin.Context) {
 	channelId, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -952,6 +962,13 @@ func TestChannel(c *gin.Context) {
 	if c.Request != nil {
 		requestCtx = c.Request.Context()
 	}
+	if codexTestQuotaExhausted(requestCtx, channel) {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false, "message": common.TranslateMessage(c, i18n.MsgCodexQuotaExhausted),
+			"error_code": service.CodexRouteKeyQuotaExhausted, "time": 0.0,
+		})
+		return
+	}
 	result := testChannel(requestCtx, channel, testUserID, options.Model, options.EndpointType, options.Stream)
 	if result.localErr != nil {
 		resp := gin.H{
@@ -1005,6 +1022,9 @@ type channelTestSummary struct {
 
 func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, testUserID int, allowDisable bool, disableThreshold int64) channelTestSummary {
 	summary := channelTestSummary{}
+	if codexTestQuotaExhausted(ctx, channel) {
+		return summary
+	}
 	isChannelEnabled := channel.Status == common.ChannelStatusEnabled
 	tik := time.Now()
 	result := testChannel(ctx, channel, testUserID, "", "", shouldUseStreamForAutomaticChannelTest(channel))

@@ -372,6 +372,8 @@ function ConnectionPageContent(props: {
         item ? (
           <>
             <ConnectionStatusBadge
+              windows={savedWindows}
+              now={windows.now}
               status={item.status}
               recentRequests={
                 traffic.data && !traffic.isError

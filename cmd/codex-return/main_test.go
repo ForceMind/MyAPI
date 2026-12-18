@@ -37,7 +37,8 @@ func TestOfflineHandover(t *testing.T) {
 				require.NoError(t, err)
 			}
 			sql(`CREATE TEMP TABLE accounts(id bigint primary key, status text, schedulable boolean, platform text,
-				type text, credentials jsonb, updated_at timestamptz, deleted_at timestamptz, expires_at timestamptz, rate_limit_reset_at timestamptz)`)
+				type text, credentials jsonb, updated_at timestamptz, deleted_at timestamptz, expires_at timestamptz, rate_limit_reset_at timestamptz,
+				extra jsonb, overload_until timestamptz, temp_unschedulable_until timestamptz)`)
 			sql(`CREATE TEMP TABLE codex_migration_receipts(package_id uuid, channel_id bigint, target_account_id bigint, state text, identity_sha256 text)`)
 			path := filepath.Join(t.TempDir(), "myapi.db")
 			require.NoError(t, os.WriteFile(path, nil, 0600))
@@ -100,6 +101,17 @@ func TestOfflineHandover(t *testing.T) {
 			sql("UPDATE codex_migration_receipts SET target_account_id=18")
 			require.Error(t, transfer(ctx, source, db, 1, true), "mismatched target")
 			sql("UPDATE codex_migration_receipts SET target_account_id=17")
+			reset := now + 360000
+			sql(`UPDATE accounts SET rate_limit_reset_at=to_timestamp($1)+interval '0.373942 seconds',
+				extra=jsonb_build_object('codex_7d_used_percent',99,'codex_7d_window_minutes',10080,
+					'codex_5h_used_percent',0,'codex_5h_window_minutes',300,
+					'codex_usage_updated_at',$2::text,'codex_7d_reset_at',$3::text)`,
+				float64(reset), time.Unix(now, 0).UTC().Format(time.RFC3339), time.Unix(reset, 0).UTC().Format(time.RFC3339))
+			require.Error(t, transfer(ctx, source, db, 1, true), "partial usage cannot explain a throttle")
+			sql(`UPDATE accounts SET extra=jsonb_set(extra,'{codex_7d_used_percent}','100'), rate_limit_reset_at=rate_limit_reset_at+interval '1 second'`)
+			require.Error(t, transfer(ctx, source, db, 1, true), "different reset")
+			sql(`UPDATE accounts SET rate_limit_reset_at=rate_limit_reset_at-interval '1 second'`)
+			require.NoError(t, transfer(ctx, source, db, 1, false))
 			sql("ALTER TABLE accounts ADD CONSTRAINT keep_grant CHECK (credentials ? 'refresh_token')")
 			require.Error(t, transfer(ctx, source, db, 1, true), "source isolation failure")
 			var saved model.Channel
@@ -108,6 +120,9 @@ func TestOfflineHandover(t *testing.T) {
 			var hold model.CodexMigrationAccount
 			require.NoError(t, db.First(&hold).Error)
 			require.Equal(t, unbound.IndependentDigest, hold.IndependentDigest)
+			var count int64
+			require.NoError(t, db.Model(&model.ChannelQuotaSnapshot{}).Where("source = ?", model.CodexHandoverQuotaSource).Count(&count).Error)
+			require.Zero(t, count)
 			sql("ALTER TABLE accounts DROP CONSTRAINT keep_grant")
 			require.NoError(t, transfer(ctx, source, db, 1, true))
 			require.Error(t, transfer(ctx, source, db, 1, true), "no replay")
@@ -121,6 +136,20 @@ func TestOfflineHandover(t *testing.T) {
 			require.Equal(t, access, key.AccessToken)
 			require.NoError(t, db.First(&hold).Error)
 			require.True(t, hold.IndependentUsageAllowed(db, 1, saved.Key))
+			state, err := model.ReadCodexQuotaRouteState(ctx, db, account.SubjectRef, "", now)
+			require.NoError(t, err)
+			require.True(t, state.Blocked)
+			require.Equal(t, reset, state.ResetAt)
+			require.Equal(t, model.CodexHandoverQuotaSource, state.Source)
+			state, err = model.ReadCodexQuotaRouteState(ctx, db, account.SubjectRef, "", reset)
+			require.NoError(t, err)
+			require.True(t, state.Blocked, "clock alone does not prove recovery")
+			require.NoError(t, db.Create(&model.ChannelQuotaSnapshot{ChannelId: 1, SubjectRef: account.SubjectRef, IdentityQuality: account.Quality,
+				CodexObservationQualified: true, ObservedAt: reset, MetricType: "codex_rate_limit", WindowType: "weekly",
+				WindowSeconds: 604800, ResetAt: reset + 604800, Available: 100, Source: "codex_wham_usage_secondary", Status: "success", Unit: "percent"}).Error)
+			state, err = model.ReadCodexQuotaRouteState(ctx, db, account.SubjectRef, "", reset)
+			require.NoError(t, err)
+			require.False(t, state.Blocked)
 			_, err = model.StartIndependentCodexOperation(ctx, db, identity, model.CodexMigrationRefresh, 1, "retired")
 			require.ErrorIs(t, err, model.ErrCodexMigrationPaused)
 			op, err := model.StartIndependentCodexOperation(ctx, db, identity, model.CodexMigrationRefresh, 1, saved.Key)

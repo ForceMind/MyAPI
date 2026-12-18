@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	CodexHandoverQuotaSource        = "codex_handover_quota"
 	CodexQuotaRouteLimitSource      = "codex_relay_usage_limit"
 	CodexQuotaRouteLimitCode        = "usage_limit_reached"
 	codexQuotaWindowPrimarySource   = "codex_wham_usage_primary"
@@ -44,7 +45,7 @@ func HasVersionedCodexQuotaEvidence(ctx context.Context, db *gorm.DB) (bool, err
 func protectedCodexRoutingEvidenceQuery(db *gorm.DB) *gorm.DB {
 	return db.Table("channel_quota_snapshots AS held").Select("held.id").
 		Where("held.metric_type = ? AND ((held.source IN ? AND held.status = ?) OR (held.source IN ? AND held.status = ? AND held.error_code = ?) OR (held.source = ? AND held.status = ? AND held.error_code = ?))",
-			"codex_rate_limit", []string{codexQuotaWindowPrimarySource, codexQuotaWindowSecondarySource}, "success",
+			"codex_rate_limit", []string{codexQuotaWindowPrimarySource, codexQuotaWindowSecondarySource, CodexHandoverQuotaSource}, "success",
 			[]string{codexQuotaWindowPrimarySource, codexQuotaWindowSecondarySource}, "unsupported", "window_absent",
 			CodexQuotaRouteLimitSource, "error", CodexQuotaRouteLimitCode).
 		Where(`NOT EXISTS (
@@ -162,6 +163,27 @@ func ReadCodexQuotaRouteState(ctx context.Context, db *gorm.DB, subjectRef, lega
 			blocked.ResetAt = snapshot.ResetAt
 			blocked.ObservedAt = snapshot.ObservedAt
 			blocked.Source = snapshot.Source
+		}
+	}
+	// Imported observations never qualify as native admission evidence.
+	// Require a matching fresh provider window before lifting this hold.
+	if subjectRef != "" {
+		hold, found, err := latest(CodexHandoverQuotaSource, "success", "")
+		if err != nil {
+			return CodexQuotaRouteState{}, err
+		}
+		if found {
+			recovered := false
+			for _, sample := range observedWindows {
+				if sample.SubjectRef == subjectRef && sample.CodexObservationQualified &&
+					sample.WindowSeconds == hold.WindowSeconds && sample.Available > 0 &&
+					sample.ObservedAt >= hold.ResetAt && sample.ObservedAt <= now {
+					recovered = true
+				}
+			}
+			if !recovered && (!blocked.Blocked || blocked.ResetAt > 0 && hold.ResetAt > blocked.ResetAt) {
+				blocked = CodexQuotaRouteState{Blocked: true, ResetAt: hold.ResetAt, ObservedAt: hold.ObservedAt, Source: hold.Source}
+			}
 		}
 	}
 	if blocked.Blocked {

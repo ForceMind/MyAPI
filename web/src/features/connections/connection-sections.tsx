@@ -15,7 +15,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { CHANNEL_STATUS } from '@/features/channels/constants'
 import { ChannelRoutingFieldEditor } from '@/features/channels/components/channel-routing-field-editor'
 import type { ChannelQuotaChangeItem } from '@/features/channels/types'
-import { nativeWindowUsage } from '@/features/personal-upstream/window-state'
+import { nativeWindowResetAt, nativeWindowUsage } from '@/features/personal-upstream/window-state'
 import { formatTimestampToDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -28,12 +28,9 @@ import {
 import type { ConnectionTestResult } from './use-connection-test'
 import { describeConnectionWindow } from './window-state'
 
-/**
- * The connection's state in four words (design v2 upstream): in use (enabled
- * and carrying recent requests), available (enabled), auto disabled and
- * disabled. A status the server did not send is not guessed.
- */
 export function ConnectionStatusBadge(props: {
+  windows?: ChannelQuotaChangeItem[]
+  now: number
   status: number
   /** Requests among the latest records; undefined when unknown. */
   recentRequests?: number
@@ -45,6 +42,18 @@ export function ConnectionStatusBadge(props: {
     const inUse = (props.recentRequests ?? 0) > 0
     variant = inUse ? 'info' : 'success'
     label = inUse ? t('In use') : t('Available')
+    const exhausted = props.windows?.find((item) =>
+      nativeWindowUsage(item) === 100 &&
+      (item.observed_at ?? 0) > 0 && (item.observed_at ?? 0) <= props.now &&
+      (nativeWindowResetAt(item) ?? 0) > props.now
+    )
+    if (exhausted) {
+      variant = 'warning'
+      label = t('{{window}}: {{state}}', {
+        window: windowName(exhausted, t),
+        state: t('Quota exhausted'),
+      })
+    }
   } else if (props.status === CHANNEL_STATUS.AUTO_DISABLED) {
     variant = 'warning'
     label = t('Auto Disabled')
@@ -121,7 +130,11 @@ export function ConnectionTestOutcome(props: {
         <Alert variant='destructive'>
           <AlertTitle>{t('Test failed')}</AlertTitle>
           <AlertDescription className='wrap-anywhere'>
-            {result.error ?? t('Unknown error')}
+            {result.errorCode === 'usage_limit_reached' || result.errorCode === 'quota_exhausted'
+              ? t('Quota exhausted')
+              : result.errorCode === 'rate_limit_exceeded'
+                ? t('Too many requests')
+                : result.error ?? t('Unknown error')}
             {result.errorCode ? ` (${result.errorCode})` : ''}
           </AlertDescription>
         </Alert>

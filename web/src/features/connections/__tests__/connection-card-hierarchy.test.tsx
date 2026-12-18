@@ -52,6 +52,16 @@ test('a card defaults to model and group counts and keyboard expansion keeps all
   expect(screen.getByTestId('connection-grid')).toHaveClass('items-start')
 })
 
+test('weekly exhaustion takes precedence over an enabled switch and positive five-hour capacity', async () => {
+  const now = Math.floor(Date.now() / 1000)
+  const saved = { channel_id: 7, name: CONNECTION.name, metric_type: 'codex_rate_limit', unit: 'percent', window_type: 'weekly', window_seconds: 604800, status: 'success', source: 'codex_handover_quota', current_available: 0, current_used: 100, observed_at: now - 900, reset_at: now + 3600, series_id: 'a'.repeat(64) }
+  const fixture = await mountConnections({ windows: [saved, { ...saved, source: 'codex_wham_usage_primary', window_type: '5h', window_seconds: 18000, current_available: 100, current_used: 0, series_id: 'b'.repeat(64) }] })
+  dispose = fixture.teardown
+  const card = within(await screen.findByRole('article', { name: CONNECTION.name }))
+  expect(await card.findByText(/7 days: Quota exhausted/)).toBeVisible()
+  expect(card.queryByText('Available')).toBeNull()
+})
+
 test('current quota is visible while historical details retain each observation and original uncertainty after expansion', async () => {
   const now = Math.floor(Date.now() / 1000)
   const saved = { channel_id: 7, name: CONNECTION.name, metric_type: 'codex_rate_limit', unit: 'percent', window_type: '5h', window_seconds: 18000, status: 'success', source: 'codex_wham_usage_primary', current_available: 18, current_used: 82, observed_at: now - 5, reset_at: now + 3600, series_id: 'a'.repeat(64) }

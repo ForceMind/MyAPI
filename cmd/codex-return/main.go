@@ -130,7 +130,8 @@ func transfer(ctx context.Context, source *pgx.Conn, db *gorm.DB, id int, apply 
 	if err := dst.Model(&model.CodexMigrationOperation{}).Where("identity = ?", hold.Identity).Count(&pending).Error; err != nil || pending != 0 {
 		return denied
 	}
-	key, err := readSource(ctx, src, receipt, apply)
+	var quota model.ChannelQuotaSnapshot
+	key, err := readSource(ctx, src, receipt, apply, &quota)
 	if err != nil {
 		return err
 	}
@@ -176,6 +177,16 @@ func transfer(ctx context.Context, source *pgx.Conn, db *gorm.DB, id int, apply 
 	})
 	if err != nil {
 		return err
+	}
+	if quota.ResetAt != 0 {
+		quota.SubjectRef, quota.IdentityQuality = subject, account.Quality
+		if err := model.RecordChannelQuotaSnapshotWithContext(ctx, &quota); err != nil {
+			return err
+		}
+		state, err := model.ReadCodexQuotaRouteState(ctx, dst, subject, "", time.Now().Unix())
+		if err != nil || !state.Blocked || state.ResetAt != quota.ResetAt {
+			return denied
+		}
 	}
 	if !apply {
 		return nil // both transactions roll back

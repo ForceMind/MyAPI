@@ -412,6 +412,7 @@ const (
 )
 
 const MsgAccountThresholdUnavailable = "account_threshold.unavailable"
+const MsgCodexQuotaExhausted = "codex_quota.exhausted"
 const MsgCodexMigrationUnavailable = "codex_migration.unavailable"
 
 const (

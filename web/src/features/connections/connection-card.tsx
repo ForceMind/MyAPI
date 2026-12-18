@@ -160,6 +160,8 @@ export function ConnectionCard(props: {
       </div>
       <div className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'>
         <ConnectionStatusBadge
+          windows={props.windows}
+          now={props.now}
           status={connection.status}
           recentRequests={props.recentRequests}
         />
