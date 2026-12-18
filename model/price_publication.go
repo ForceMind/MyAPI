@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/pkg/billingexpr"
+	"github.com/ForceMind/MyAPI/setting/billing_setting"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -228,6 +230,16 @@ func validateLockedPriceChangesTx(tx *gorm.DB, values map[string]string) error {
 	for name, binding := range before.State.Models {
 		if binding.Locked && (modes[name] != before.Modes[name] || expressions[name] != before.Expressions[name]) {
 			return ErrPricePublicationLocked
+		}
+	}
+	if modeChanged || expressionChanged {
+		for name, mode := range modes {
+			// A legacy orphan must not prevent incremental repair of other models.
+			if mode != billing_setting.BillingModeTieredExpr || strings.TrimSpace(expressions[name]) != "" ||
+				(mode == before.Modes[name] && expressions[name] == before.Expressions[name]) {
+				continue
+			}
+			return &TypedBulkFieldError{Kind: ErrTypedBulkInvalidValue, Key: publicationExpressionKey, Reason: fmt.Sprintf("%v for model %q", billing_setting.ErrInvalidBillingExpression, name)}
 		}
 	}
 	return nil

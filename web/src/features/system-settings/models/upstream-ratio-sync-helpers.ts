@@ -40,6 +40,23 @@ export type ModelRow = {
 
 export type ResolutionsMap = Record<string, Record<string, number | string>>
 
+type PriceMaps = Record<string, Record<string, number | string>>
+
+export function buildPriceSyncUpdates(current: PriceMaps, next: PriceMaps) {
+  const modes = 'billing_setting.billing_mode'
+  const expressions = 'billing_setting.billing_expr'
+  for (const [model, mode] of Object.entries(next[modes])) {
+    if (mode !== 'tiered_expr') continue
+    const expr = next[expressions][model]
+    if (mode === current[modes][model] && expr === current[expressions][model]) continue
+    if (typeof expr !== 'string' || !expr.trim() || expr === 'same') return null
+  }
+  // Do not overwrite untouched maps from a stale settings tab.
+  return Object.entries(next)
+    .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(current[key]))
+    .map(([key, value]) => ({ key, value: JSON.stringify(value) }))
+}
+
 export type ResolutionSelection = {
   model: string
   ratioType: RatioType
@@ -261,6 +278,11 @@ function applyResolutionSelectionToDraft(
     }
   })
 
+  if (category === 'tiered') {
+    // Switching source must never reuse an expression selected from another one.
+    delete newModelRes['billing_mode']
+    delete newModelRes['billing_expr']
+  }
   newModelRes[finalType] = finalValue
 
   if (category === 'tiered' && modelDiffs) {

@@ -30,6 +30,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { resetModelRatios } from '../api'
 import { SettingsPageTitleStatusPortal } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
+import { useUpdateTypedBulkOptions } from '../hooks/use-typed-bulk-options'
 import { useUpdateOption } from '../hooks/use-update-option'
 import { positiveIntegerSchema } from '../utils/numeric-field'
 import { GroupRatioForm } from './group-ratio-form'
@@ -163,6 +164,7 @@ export function RatioSettingsCard({
 }: RatioSettingsCardProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
+  const updateBilling = useUpdateTypedBulkOptions()
   const queryClient = useQueryClient()
   const [confirmOpen, setConfirmOpen] = useState(false)
 
@@ -359,14 +361,26 @@ export function RatioSettingsCard({
       }
 
       for (const key of updates) {
-        const apiKey = apiKeyMap[key as string] || (key as string)
-        await updateOption.mutateAsync({ key: apiKey, value: normalized[key] })
+        if (!apiKeyMap[key]) {
+          await updateOption.mutateAsync({ key, value: normalized[key] })
+        }
+      }
+      const billing = updates.filter((key) => apiKeyMap[key])
+      if (billing.length > 0) {
+        const result = await updateBilling.mutateAsync(
+          billing.map((key) => ({
+            key: apiKeyMap[key],
+            type: 'string',
+            value: normalized[key],
+          }))
+        )
+        if (!result.success) return
       }
 
       modelNormalizedDefaults.current = normalized
       setSavedModelValues(normalized)
     },
-    [t, updateOption]
+    [t, updateBilling, updateOption]
   )
 
   const saveGroupRatios = useCallback(
@@ -444,7 +458,7 @@ export function RatioSettingsCard({
           savedValues={savedModelValues}
           onSave={saveModelRatios}
           onReset={handleResetRatios}
-          isSaving={updateOption.isPending}
+          isSaving={updateOption.isPending || updateBilling.isPending}
           isResetting={resetMutation.isPending}
           variant={tab === 'unset-models' ? 'unset' : 'default'}
         />

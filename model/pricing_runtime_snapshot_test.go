@@ -7,11 +7,51 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ForceMind/MyAPI/setting/billing_setting"
 	"github.com/ForceMind/MyAPI/setting/ratio_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestModelPricingTieredModeRequiresExpressionInCommittedState(t *testing.T) {
+	db := accessProfileTestDB(t)
+	require.NoError(t, db.AutoMigrate(&Option{}))
+	swapOptionMapForTest(t, map[string]string{})
+	previous := snapshotFamilyConfig(t, "billing_setting")
+	t.Cleanup(func() { restoreFamilyConfig(t, "billing_setting", previous) })
+
+	const modes = `{"fixture":"tiered_expr"}`
+	require.ErrorIs(t, UpdateOption(publicationModeKey, modes), ErrTypedBulkInvalidValue)
+	item := func(key, value string) TypedBulkOption {
+		raw, err := common.Marshal(value)
+		require.NoError(t, err)
+		return TypedBulkOption{Key: key, Type: TypedBulkValueTypeString, Value: raw}
+	}
+	const expr = `{"fixture":"tier(\"base\", p * 2)"}`
+	rev, _, err := UpdateOptionsTypedBulk([]TypedBulkOption{
+		item(publicationModeKey, modes), item(publicationExpressionKey, expr),
+	}, nil)
+	require.NoError(t, err)
+	_, _, err = UpdateOptionsTypedBulk([]TypedBulkOption{
+		item(publicationExpressionKey, `{"fixture":"  "}`),
+	}, &rev)
+	require.ErrorIs(t, err, ErrTypedBulkInvalidValue)
+	require.ErrorIs(t, UpdateOption(publicationExpressionKey, "{}"), ErrTypedBulkInvalidValue)
+	var saved Option
+	require.NoError(t, db.Where(map[string]any{"key": publicationExpressionKey}).First(&saved).Error)
+	assert.JSONEq(t, expr, saved.Value)
+	assert.Equal(t, billing_setting.BillingModeTieredExpr, billing_setting.GetBillingMode("fixture"))
+	value, ok := billing_setting.GetBillingExpr("fixture")
+	require.True(t, ok)
+	assert.Equal(t, `tier("base", p * 2)`, value)
+
+	_, _, err = UpdateOptionsTypedBulk([]TypedBulkOption{
+		item(publicationModeKey, "{}"), item(publicationExpressionKey, "{}"),
+	}, &rev)
+	require.NoError(t, err)
+	assert.Equal(t, billing_setting.BillingModeRatio, billing_setting.GetBillingMode("fixture"))
+}
 
 func TestModelPricingSnapshotFollowsCommittedOptionBatch(t *testing.T) {
 	db := accessProfileTestDB(t)

@@ -29,6 +29,7 @@ import {
   getUpstreamChannels,
   updateSystemOption,
 } from '../api'
+import { useUpdateTypedBulkOptions } from '../hooks/use-typed-bulk-options'
 import type {
   DifferencesMap,
   RatioType,
@@ -55,6 +56,7 @@ import {
   applyResolutionRemovalPlan,
   applyResolutionSelection,
   applyResolutionSelections,
+  buildPriceSyncUpdates,
   deleteResolutionField,
   type ResolutionRemovalPlan,
   type ResolutionSelection,
@@ -192,10 +194,20 @@ export function UpstreamRatioSync({ modelRatios }: UpstreamRatioSyncProps) {
     },
   })
 
+  const updateBilling = useUpdateTypedBulkOptions()
   const { mutate: syncMutate, isPending: isSyncPending } = useMutation({
     mutationFn: async (updates: Array<{ key: string; value: string }>) => {
+      const billing = updates.filter(({ key }) => key.startsWith('billing_setting.'))
       for (const update of updates) {
-        await updateSystemOption(update)
+        if (update.key.startsWith('billing_setting.')) continue
+        const result = await updateSystemOption(update)
+        if (!result.success) throw new Error(result.message)
+      }
+      if (billing.length > 0) {
+        const result = await updateBilling.mutateAsync(
+          billing.map((item) => ({ ...item, type: 'string' }))
+        )
+        if (!result.success) throw new Error(result.message)
       }
     },
     onSuccess: () => {
@@ -220,6 +232,7 @@ export function UpstreamRatioSync({ modelRatios }: UpstreamRatioSyncProps) {
       setResolutions({})
     },
     onError: (error: Error) => {
+      queryClient.invalidateQueries({ queryKey: ['system-options'] })
       toast.error(error.message || t('Failed to sync prices'))
     },
   })
@@ -378,10 +391,11 @@ export function UpstreamRatioSync({ modelRatios }: UpstreamRatioSyncProps) {
         })
       })
 
-      const updates = Object.entries(finalRatios).map(([key, value]) => ({
-        key,
-        value: JSON.stringify(value, null, 2),
-      }))
+      const updates = buildPriceSyncUpdates(currentRatios, finalRatios)
+      if (!updates) {
+        toast.error(t('Failed to sync prices'))
+        return false
+      }
 
       return new Promise<boolean>((resolve) => {
         syncMutate(updates, {
