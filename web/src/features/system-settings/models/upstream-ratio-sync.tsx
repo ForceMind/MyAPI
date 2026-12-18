@@ -404,7 +404,7 @@ export function UpstreamRatioSync({ modelRatios }: UpstreamRatioSyncProps) {
         })
       })
     },
-    [resolutions, syncMutate]
+    [resolutions, syncMutate, t]
   )
 
   const findSourceChannel = (
