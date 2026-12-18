@@ -7,6 +7,7 @@ import (
 	"github.com/ForceMind/MyAPI/constant"
 	"github.com/ForceMind/MyAPI/model"
 	"github.com/ForceMind/MyAPI/setting/billing_setting"
+	"github.com/ForceMind/MyAPI/setting/ratio_setting"
 	"gorm.io/gorm"
 )
 
@@ -69,10 +70,24 @@ func ReadTokenBudgetCapabilities(ctx context.Context, db *gorm.DB, policy model.
 			if !caps.Strict && !caps.Threshold {
 				return none, nil
 			}
-			if caps.Fee {
+			if !caps.Strict {
+				caps.Fee = false
+				continue
+			}
+			if pricing.GetBillingMode(a.Model) == billing_setting.BillingModeTieredExpr {
 				expr, ok := pricing.GetBillingExpr(a.Model)
+				if !ok || strings.TrimSpace(expr) == "" {
+					return none, nil
+				}
 				_, published := model.PublishedModelPriceForExpression(a.Model, expr)
-				caps.Fee = caps.Strict && ok && published && a.Model == target && pricing.GetBillingMode(a.Model) == billing_setting.BillingModeTieredExpr
+				caps.Fee = caps.Fee && published && a.Model == target
+			} else {
+				_, perCall := ratio_setting.GetModelPrice(a.Model, false)
+				ratio, configured, _ := ratio_setting.GetModelRatio(a.Model)
+				if perCall || !configured || ratio <= 0 {
+					return none, nil
+				}
+				caps.Fee = false
 			}
 		}
 	}

@@ -51,7 +51,15 @@ function renderTask(element: ReactNode) {
 }
 
 it('budget guidance and forms share one body while title and refresh or close remain outside it', async () => {
-  renderTask(<TokenBudgetDialog tokenId={21} onClose={() => {}} />)
+  renderTask(
+    <TokenBudgetDialog
+      tokenId={21}
+      onClose={() => {}}
+      quotaEditor={<ApiKeysMutateDrawer open embeddedQuota currentRow={key} onOpenChange={() => {}} />}
+    />
+  )
+  expect(await screen.findByRole('switch', { name: 'No ordinary quota cap' })).toBeVisible()
+  expect(screen.getAllByRole('dialog')).toHaveLength(1)
   await screen.findByRole('button', { name: 'Save' })
   const body = screen.getByRole('region', { name: 'Usage budget task' })
   body.focus()
