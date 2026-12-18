@@ -4,7 +4,7 @@
 
 ### 三账号迁回 MyAPI（2026-12-17）
 
-4. 复核确认剩余账号是七天额度耗尽，旧工具仅看限制时间导致误拒。已实现带额度暂停迁回、区分频率错误、连接状态与测试提示修正。首轮 2e79e17 [三库迁回](https://github.com/ForceMind/MyAPI/actions/runs/50217249160)、[Full](https://github.com/ForceMind/MyAPI/actions/runs/50217280143) 通过，[常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/50217249135) 仅前端嵌套条件 lint 失败。已拆分分支并补测五小时窗口不能解除七天暂停。待复验同版制品，再更新生产并核对自然采样、续期及恢复调度。
+4. 复核确认剩余账号是七天额度耗尽，旧工具仅看限制时间导致误拒。已实现带额度暂停迁回、区分频率错误、连接状态与测试提示修正。首轮 2e79e17 [三库迁回](https://github.com/ForceMind/MyAPI/actions/runs/50217249160)、[Full](https://github.com/ForceMind/MyAPI/actions/runs/50217280143) 通过，[常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/50217249135) 仅前端嵌套条件 lint 失败。已拆分分支并补测五小时窗口不能解除七天暂停。858bc63 [常规 CI 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50221918947)、[三库迁回与故障演练](https://github.com/ForceMind/MyAPI/actions/runs/50221918901)、[Full 镜像](https://github.com/ForceMind/MyAPI/actions/runs/50221921201) 全通过。服务器已核验两份制品，内存副本 `check 3` 通过。自动审批未放行停服迁移，需原服务器会话直接确认生产切换。未执行 `apply-offline`，现网仍为两条独立，一条旧端续期。
 
 目标已改为迁回原有授权，不再要求三个账号重新登录。生产 Full 已部署 1a28e36，切换后核账正常，已完成两条渠道的原凭据交接，未完成全部独立运行验收。
 
