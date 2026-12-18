@@ -1,17 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SummaryDisclosure } from '@/components/summary-disclosure'
 import { Button } from '@/components/ui/button'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+  Sheet as Dialog,
+  SheetContent as DialogContent,
+  SheetDescription as DialogDescription,
+  SheetFooter as DialogFooter,
+  SheetHeader as DialogHeader,
+  SheetTitle as DialogTitle,
+} from '@/components/ui/sheet'
 import { TokenBudgetEvidence } from '@/features/usage-logs/components/token-budget-evidence'
 import { UsageReviewForm } from '@/features/usage-logs/components/usage-review-form'
 import { UsageSettlementStatus } from '@/features/usage-logs/components/usage-settlement-status'
@@ -33,6 +33,7 @@ import {
 
 export function TokenBudgetDialog(props: {
   tokenId: number
+  quotaEditor?: ReactNode
   onClose: () => void
 }) {
   const userId = useAuthStore((state) => state.auth.user?.id)
@@ -43,6 +44,7 @@ export function TokenBudgetDialog(props: {
     <TokenBudgetSession
       key={`${userId}:${role}:${sessionId}:${props.tokenId}`}
       tokenId={props.tokenId}
+      quotaEditor={props.quotaEditor}
       userId={userId}
       role={role}
       sessionId={sessionId}
@@ -53,6 +55,7 @@ export function TokenBudgetDialog(props: {
 
 function TokenBudgetSession(props: {
   tokenId: number
+  quotaEditor?: ReactNode
   userId: number
   role: number
   sessionId: string | null
@@ -160,6 +163,9 @@ function TokenBudgetSession(props: {
     mutation.mutate(operation.current)
   }
   const data = query.data
+  const strict = data?.capabilities?.strict || data?.policy.enabled
+  const fee = data?.capabilities?.fee || data?.policy.fee_enabled
+  const threshold = data?.capabilities?.threshold || data?.policy.account_threshold_enabled
   const pending = data?.pending
   const busy = mutation.isPending || query.isFetching
   const automaticSettlement =
@@ -173,42 +179,42 @@ function TokenBudgetSession(props: {
       }}
     >
       <DialogContent
-        className='flex h-dvh max-h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-auto sm:max-h-[90dvh] sm:max-w-xl sm:rounded-xl [&_[data-slot=button]]:min-h-11 [&_[data-slot=button]]:min-w-11 [&_[data-slot=input]]:min-h-11 [&_[data-slot=select-trigger]]:min-h-11 [&_[data-slot=native-select]]:min-h-11 [&_[data-slot=checkbox]]:after:-inset-3.5 [&_[data-slot=radio-group-item]]:after:-inset-3.5 [&_[data-slot=dialog-close]]:min-h-11 [&_[data-slot=dialog-close]]:min-w-11'
+        className='flex h-dvh max-h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-[620px] [&_[data-slot=button]]:min-h-11 [&_[data-slot=button]]:min-w-11 [&_[data-slot=input]]:min-h-11 [&_[data-slot=select-trigger]]:min-h-11 [&_[data-slot=native-select]]:min-h-11 [&_[data-slot=checkbox]]:after:-inset-3.5 [&_[data-slot=radio-group-item]]:after:-inset-3.5 [&_[data-slot=dialog-close]]:min-h-11 [&_[data-slot=dialog-close]]:min-w-11'
         showCloseButton={!mutation.isPending}
       >
         <DialogHeader className='min-w-0 shrink-0 border-b px-4 py-4 pr-16 sm:px-6 sm:pr-16'>
           <DialogTitle className='pr-12'>
             {t('API Key usage budgets')}
           </DialogTitle>
-          <DialogDescription>
-            {t(
-              'Actual input plus output tokens. Cache and reasoning are already included.'
-            )}
-          </DialogDescription>
+          <DialogDescription>{t('Existing quota limits remain active.')}</DialogDescription>
         </DialogHeader>
         <section role='region' tabIndex={0} aria-label={t('Usage budget task')} className='flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-5 [overflow-wrap:anywhere] sm:px-6'>
-        <section
+        {data?.policy.user_id === props.userId && props.quotaEditor}
+        {(strict || fee || threshold) && <section
           aria-label={t('Budget types and scope')}
-          className='flex min-w-0 flex-col gap-2 rounded-md border p-3 text-sm'
+          className='bg-primary/5 flex min-w-0 flex-col gap-2 rounded-md border p-3 text-sm'
         >
-          <p>
+          {strict && fee && <p>
             {t(
               'Strict Token and USD budgets apply to this Key and can be enabled together.'
             )}
-          </p>
-          <p>
+          </p>}
+          {threshold && <p>
             {t(
               'Codex account thresholds check upstream account windows before a request. They are not per-Key percentage budgets and cannot be combined with strict Token or USD budgets.'
             )}
-          </p>
+          </p>}
           <p className='text-muted-foreground text-xs'>
             {t(
               'Saving a budget does not qualify every model or request. The server checks the selected route, request fields and usage evidence.'
             )}
           </p>
-        </section>
-        {!data?.policy.account_threshold_enabled && (
+        </section>}
+        {(strict || fee) && !data?.policy.account_threshold_enabled && (
           <>
+            <p className='text-muted-foreground text-xs'>
+              {t('Actual input plus output tokens. Cache and reasoning are already included.')}
+            </p>
             <p className='text-muted-foreground text-xs'>
               {t('Official OpenAI Responses')}: max_output_tokens
             </p>
@@ -248,9 +254,14 @@ function TokenBudgetSession(props: {
             </SummaryDisclosure>
           </>
         )}
-        <p className='text-muted-foreground text-xs'>
-          {t('Existing quota limits remain active.')}
-        </p>
+        {data && ((data.policy.enabled && !data.capabilities?.strict) ||
+          (data.policy.fee_enabled && !data.capabilities?.fee) ||
+          (data.policy.account_threshold_enabled && !data.capabilities?.threshold)) && (
+          <p role='status' className='text-destructive text-sm'>{t('Unsupported active rules can only be disabled.')}</p>
+        )}
+        {data && !strict && !fee && !threshold && (
+          <p className='text-muted-foreground text-sm'>{t('No compatible budget rules for this Key.')}</p>
+        )}
         <SummaryDisclosure summary={t('Budget accounting details')}>
           <p className='text-muted-foreground text-xs'>
             {t(
@@ -267,7 +278,7 @@ function TokenBudgetSession(props: {
         {!data && !query.isError && <p role='status'>{t('Loading...')}</p>}
         {data && (
           <>
-            <section className='min-w-0 space-y-2 rounded-md border p-3 text-sm'>
+            {threshold && <section className='min-w-0 space-y-2 rounded-md border p-3 text-sm'>
               <p>
                 {t('Account safety threshold')}:{' '}
                 {data.policy.account_threshold_enabled
@@ -291,8 +302,8 @@ function TokenBudgetSession(props: {
                   )}
                 </p>
               )}
-            </section>
-            <dl className='grid min-w-0 grid-cols-3 gap-2 text-sm'>
+            </section>}
+            {(strict || fee || data.policy.used > 0 || data.policy.reserved > 0) && <dl className='grid min-w-0 grid-cols-3 gap-2 text-sm'>
               <div className='min-w-0'>
                 <dt>{t('Used tokens')}</dt>
                 <dd className='font-medium break-all'>
@@ -314,8 +325,8 @@ function TokenBudgetSession(props: {
                   {data.policy.limit.toLocaleString()}
                 </dd>
               </div>
-            </dl>
-            <dl className='grid min-w-0 grid-cols-3 gap-2 text-sm'>
+            </dl>}
+            {(fee || /[1-9]/.test(data.policy.fee_used_usd + data.policy.fee_reserved_usd)) && <dl className='grid min-w-0 grid-cols-3 gap-2 text-sm'>
               <div className='min-w-0'>
                 <dt>{t('Used USD')}</dt>
                 <dd className='font-medium break-all'>
@@ -337,7 +348,7 @@ function TokenBudgetSession(props: {
                   {data.policy.fee_limit_usd}
                 </dd>
               </div>
-            </dl>
+            </dl>}
 
             {pending && (
               <section className='min-w-0 space-y-2 rounded-md border p-3'>
@@ -426,9 +437,10 @@ function TokenBudgetSession(props: {
                   )}
               </section>
             )}
-            {props.role === 100 && !pending && (
+            {props.role === 100 && !pending && (strict || fee || threshold) && (
               <TokenBudgetPolicyForm
                 key={data.policy.revision}
+                capabilities={data.capabilities}
                 policy={data.policy}
                 busy={busy}
                 locked={locked}

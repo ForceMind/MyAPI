@@ -12,6 +12,7 @@ vi.mock('@/lib/api', () => ({
   api: { get: vi.fn(), put: vi.fn(), post: vi.fn() },
 }))
 const initial = {
+  capabilities: { strict: true, fee: true, threshold: true },
   policy: {
     token_id: 3,
     user_id: 2,
@@ -62,6 +63,31 @@ function renderBudget(onClose = vi.fn()) {
     ),
   }
 }
+
+test('Codex only offers the account threshold and hides both strict rules', async () => {
+  vi.mocked(api.get).mockResolvedValue({ data: { success: true, data: {
+    ...initial, capabilities: { strict: false, fee: false, threshold: true },
+  } } })
+  renderBudget()
+  expect(await screen.findByRole('checkbox', { name: 'Enable account safety threshold' })).toBeVisible()
+  expect(screen.queryByLabelText('Enable strict Token budget')).toBeNull()
+  expect(screen.queryByLabelText('Enable USD fee budget')).toBeNull()
+})
+
+test('an incompatible saved rule can only be turned off', async () => {
+  vi.mocked(api.get).mockResolvedValue({ data: { success: true, data: {
+    ...initial, capabilities: { strict: false, fee: false, threshold: false },
+    policy: { ...initial.policy, enabled: true },
+  } } })
+  renderBudget()
+  const toggle = await screen.findByRole('checkbox', { name: 'Enable strict Token budget' })
+  expect(screen.getByLabelText('Token total limit')).toHaveAttribute('readonly')
+  await userEvent.setup().click(toggle)
+  expect(toggle).not.toBeChecked()
+  await userEvent.setup().click(toggle)
+  expect(toggle).not.toBeChecked()
+  expect(api.put).not.toHaveBeenCalled()
+})
 
 test('requires confirmation and preserves used counters when enabling a token budget', async () => {
   const user = userEvent.setup()

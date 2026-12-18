@@ -501,8 +501,8 @@ export const ModelPricingEditorPanel = forwardRef<
           className='flex min-h-0 flex-1 flex-col'
           autoComplete='off'
         >
-          <div role='region' tabIndex={0} aria-label={t('Model pricing details')} className='min-h-0 flex-1 overflow-y-auto p-4 pb-6 [overflow-wrap:anywhere]'>
-            <div className='grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(220px,260px)]'>
+          <div role='region' tabIndex={0} aria-label={t('Model pricing details')} className='@container min-h-0 flex-1 overflow-y-auto p-4 pb-6 [overflow-wrap:anywhere]'>
+            <div className='grid min-w-0 grid-cols-1 items-start gap-4 @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(220px,260px)]'>
               <FieldGroup>
                 {warnings.length > 0 && (
                   <Alert variant='destructive'>
@@ -571,7 +571,7 @@ export const ModelPricingEditorPanel = forwardRef<
                         </FieldDescription>
                       </Field>
 
-                      <div className='grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(400px,1fr))]'>
+                      <div className='grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,400px),1fr))] gap-3'>
                         {laneConfigs.map((lane) => {
                           const disabled =
                             lane.key === 'audioOutput' &&
@@ -655,7 +655,7 @@ export const ModelPricingEditorPanel = forwardRef<
                 </Tabs>
               </FieldGroup>
 
-              <aside className='bg-muted/20 sticky top-0 rounded-lg border'>
+              <aside className='bg-muted/20 @min-[44rem]:sticky top-0 rounded-lg border'>
                 <div className='border-b px-3 py-2'>
                   <div className='text-sm font-medium'>{t('Preview')}</div>
                 </div>

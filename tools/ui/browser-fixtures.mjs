@@ -125,7 +125,7 @@ export function createUIFixture({ role = 100, language = 'en', setupComplete = t
       }
       if (personalPolicy && path === '/api/token/21/budget' && role > 0) {
         if (url.search) return { violation: 'Unexpected budget query' }
-        return { status: 200, body: ok({ policy: { token_id: 21, user_id: user.id, enabled: true, account_threshold_enabled: false, account_min_remaining_bps: 1000, account_max_age_seconds: 300, fee_enabled: true, fee_limit_usd: '10.000000', fee_used_usd: '1.000000', fee_reserved_usd: '0.000000', limit: 10000, used: 1000, reserved: 0, pending_request_id: '', revision: 1 }, pending: null }) }
+        return { status: 200, body: ok({ capabilities: { strict: true, fee: true, threshold: false }, policy: { token_id: 21, user_id: user.id, enabled: true, account_threshold_enabled: false, account_min_remaining_bps: 1000, account_max_age_seconds: 300, fee_enabled: true, fee_limit_usd: '10.000000', fee_used_usd: '1.000000', fee_reserved_usd: '0.000000', limit: 10000, used: 1000, reserved: 0, pending_request_id: '', revision: 1 }, pending: null }) }
       }
       if (role === 0 && !publicReads.has(path)) return { violation: `Anonymous private request: ${method} ${path}` }
       if (role === 1 && !publicReads.has(path) && !ownerReads.has(path) && !(settlementReviews && settlementDetails.has(path))) return { violation: `Ordinary user requested admin data: ${method} ${path}` }

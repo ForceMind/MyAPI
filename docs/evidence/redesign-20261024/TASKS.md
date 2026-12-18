@@ -2,6 +2,14 @@
 
 ## 当前任务清单
 
+### Key 额度管理合并（2026-12-18）
+
+1. 白底右侧抽屉视觉方向已确认。已有 Key 从一个「额度管理」抽屉维护普通额度及适用规则。普通额度和高级规则分区保存，沿用各自权限。蓝色突出操作，绿色标记启用，浅蓝说明渠道限制。示例数值不作为默认配置。
+2. 交互线稿已确认。列表与详情进入同一抽屉，编辑已有 Key 时跳转同一入口，新建保留初始额度。无权限只读，分区保存、回读并防重复，冲突时不覆盖。按 Key 实际可用渠道判断，Codex 仅展示普通额度与账户安全阈值，符合条件的官方直连显示可用严格预算。混合或未知渠道不开放未经确认支持的规则。既有冲突配置允许有权者关闭，不静默修改。
+3. 开发中，保存时服务端重验，不放宽转发、权限、并发及账务保护。在 Actions 验证渠道兼容、旧配置退出、三库和界面回归。
+
+4. 定价页仅修复模式列截断及预览遮挡，按编辑区实际宽度分栏。八个模型已由维护者同步，授权只读核对发现阶梯模式缺表达式，已告知维护者，未改计费或生产。
+
 ### 三账号迁回 MyAPI（2026-12-17）
 
 4. 复核确认剩余账号是七天额度耗尽，旧工具仅看限制时间导致误拒。已实现带额度暂停迁回、区分频率错误、连接状态与测试提示修正。首轮 2e79e17 [三库迁回](https://github.com/ForceMind/MyAPI/actions/runs/50217249160)、[Full](https://github.com/ForceMind/MyAPI/actions/runs/50217280143) 通过，[常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/50217249135) 仅前端嵌套条件 lint 失败。已拆分分支并补测五小时窗口不能解除七天暂停。858bc63 [常规 CI 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50221918947)、[三库迁回与故障演练](https://github.com/ForceMind/MyAPI/actions/runs/50221918901)、[Full 镜像](https://github.com/ForceMind/MyAPI/actions/runs/50221921201) 全通过。服务器已核验两份制品，内存副本 `check 3` 通过。服务器会话直接授权后已迁回三条渠道。2026-12-18 三条独立绑定、最近两轮采样成功，续期任务已启动，暂无自然转发或实际续期记录。新七天窗口提前恢复，858bc63 仍被旧重置时间拦截，聚合同时返回历史耗尽记录。已修正路由与聚合恢复条件，d0de955 [三库](https://github.com/ForceMind/MyAPI/actions/runs/50276267684)、[常规 CI 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50276271762)、[Full](https://github.com/ForceMind/MyAPI/actions/runs/50276271593) 已通过。

@@ -8,6 +8,11 @@ import { createOperationId } from '@/lib/operation-id'
 
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
 const budgetViewSchema = z.object({
+  capabilities: z.object({
+    strict: z.boolean(),
+    fee: z.boolean(),
+    threshold: z.boolean(),
+  }).optional(),
   policy: z.object({
     token_id: z.number().int().positive(),
     user_id: z.number().int().positive(),

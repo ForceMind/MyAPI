@@ -30,6 +30,7 @@ const originalAuth = useAuthStore.getState()
 const confirmedPolicy =
   'I confirm all running instances support this budget and I understand its request restrictions.'
 const baseView = {
+  capabilities: { strict: true, fee: true, threshold: false },
   policy: {
     token_id: 3,
     user_id: 1,

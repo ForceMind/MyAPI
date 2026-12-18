@@ -51,6 +51,14 @@ export function ApiKeysDialogs(props: {
       )}
       {open === 'budget' && currentRow && (
         <TokenBudgetDialog
+          quotaEditor={
+            <ApiKeysMutateDrawer
+              open
+              embeddedQuota
+              currentRow={currentRow}
+              onOpenChange={() => setOpen(null)}
+            />
+          }
           tokenId={currentRow.id}
           onClose={() => setOpen(null)}
         />
@@ -68,6 +76,7 @@ export function ApiKeysDialogs(props: {
         />
       )}
       <ApiKeysMutateDrawer
+        onManageQuota={() => setOpen('budget')}
         open={open === 'create' || open === 'update'}
         onOpenChange={(isOpen) => !isOpen && setOpen(null)}
         currentRow={open === 'update' ? currentRow || undefined : undefined}

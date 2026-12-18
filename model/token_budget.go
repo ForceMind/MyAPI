@@ -359,6 +359,11 @@ func ReadTokenBudget(ctx context.Context, db *gorm.DB, actorID, tokenID int) (*T
 }
 
 func ConfigureTokenBudget(ctx context.Context, db *gorm.DB, actorID int, input TokenBudgetPolicyInput) (*TokenBudget, error) {
+	return ConfigureTokenBudgetChecked(ctx, db, actorID, input, nil)
+}
+
+// Validate the effective policy after receipt replay and while holding the Key lock.
+func ConfigureTokenBudgetChecked(ctx context.Context, db *gorm.DB, actorID int, input TokenBudgetPolicyInput, validate func(*gorm.DB, TokenBudget) error) (*TokenBudget, error) {
 	if db == nil {
 		return nil, gorm.ErrInvalidDB
 	}
@@ -451,6 +456,13 @@ func ConfigureTokenBudget(ctx context.Context, db *gorm.DB, actorID int, input T
 			}
 			if len(bindings) != 0 {
 				return ErrSubscriptionShareConflict
+			}
+		}
+		if validate != nil && (input.Enabled || budget.FeeEnabled || budget.AccountThresholdEnabled) {
+			next := *budget
+			next.Enabled, next.Limit = input.Enabled, input.Limit
+			if err := validate(tx, next); err != nil {
+				return err
 			}
 		}
 		previous := budget.Revision

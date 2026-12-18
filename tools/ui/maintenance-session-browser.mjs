@@ -140,6 +140,7 @@ try {
           personalPolicy: true,
         })
         const budget = {
+          capabilities: { strict: true, fee: true, threshold: false },
           policy: {
             token_id: 21,
             user_id: 1,

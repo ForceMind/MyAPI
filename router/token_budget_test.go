@@ -19,7 +19,7 @@ import (
 )
 
 func TestTokenBudgetActualRoutesAndUnlimitedKeyAdmission(t *testing.T) {
-	setupRelayRouterTestDB(t)
+	setupChatBudgetFlow(t)
 	require.NoError(t, i18n.Init())
 	db := model.DB
 	require.NoError(t, db.AutoMigrate(&model.TokenBudgetReservation{}, &model.TokenBudgetPolicyChange{}))
@@ -43,7 +43,7 @@ func TestTokenBudgetActualRoutesAndUnlimitedKeyAdmission(t *testing.T) {
 			ownerID = user.Id
 		}
 	}
-	key := model.Token{UserId: ownerID, Key: "budgetrelayfixture", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}
+	key := model.Token{UserId: ownerID, Key: "budgetrelayfixture", ModelLimitsEnabled: true, ModelLimits: model.TokenBudgetOpenAIChatModel, Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}
 	require.NoError(t, db.Create(&key).Error)
 	engine := gin.New()
 	engine.Use(func(c *gin.Context) { common.SetContextKey(c, constant.ContextKeyAuditLogged, true); c.Next() })
@@ -160,6 +160,9 @@ func TestAccountThresholdPolicyActualRoutesAndAdmission(t *testing.T) {
 			ownerID = user.Id
 		}
 	}
+	channel := model.Channel{Type: constant.ChannelTypeCodex, Status: common.ChannelStatusEnabled, Models: "fixture", Group: "default", Key: "synthetic", BaseURL: common.GetPointer("https://chatgpt.com")}
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, channel.AddAbilities(nil))
 	key := model.Token{UserId: ownerID, Key: "thresholdrelayfixture", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}
 	require.NoError(t, db.Create(&key).Error)
 	engine := gin.New()
@@ -187,6 +190,8 @@ func TestAccountThresholdPolicyActualRoutesAndAdmission(t *testing.T) {
 	}
 	path := fmt.Sprintf("/api/token/%d/budget", key.Id)
 	body := `{"id":"` + strings.Repeat("e", 64) + `","expected_revision":0,"enabled":false,"limit":0,"confirmed":true,"account_threshold":{"enabled":true,"minimum_remaining_bps":2001,"max_age_seconds":120}}`
+	strict := `{"id":"` + strings.Repeat("f", 64) + `","expected_revision":0,"enabled":true,"limit":100,"confirmed":true}`
+	require.Equal(t, http.StatusBadRequest, request(http.MethodPut, path, "threshold-pat-root", "http://myapi.local", strict).Code)
 	assert.Equal(t, http.StatusForbidden, request(http.MethodPut, path, "threshold-pat-owner", "http://myapi.local", body).Code)
 	for _, origin := range []string{"", "http://evil.invalid"} {
 		assert.Equal(t, http.StatusForbidden, request(http.MethodPut, path, "threshold-pat-root", origin, body).Code)
@@ -210,5 +215,20 @@ func TestAccountThresholdPolicyActualRoutesAndAdmission(t *testing.T) {
 	response := request(http.MethodGet, path, "threshold-pat-owner", "", "")
 	assert.Equal(t, http.StatusOK, response.Code)
 	assert.Contains(t, response.Body.String(), `"account_threshold_enabled":true`)
+	assert.Contains(t, response.Body.String(), `"capabilities":{"strict":false,"fee":false,"threshold":true}`)
 	assert.Equal(t, http.StatusNoContent, request(http.MethodPost, "/v1/responses", "sk-thresholdrelayfixture", "", "{}").Code)
+
+	// The same Key gains a second, incompatible route while its editor is open.
+	other := model.Channel{Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Models: "fixture", Group: "default", Key: "synthetic", BaseURL: common.GetPointer("https://api.openai.com")}
+	require.NoError(t, db.Create(&other).Error)
+	require.NoError(t, other.AddAbilities(nil))
+	response = request(http.MethodGet, path, "threshold-pat-owner", "", "")
+	require.Equal(t, http.StatusOK, response.Code)
+	assert.Contains(t, response.Body.String(), `"capabilities":{"strict":false,"fee":false,"threshold":false}`)
+	change := strings.Replace(strings.Replace(body, strings.Repeat("e", 64), strings.Repeat("a", 64), 1), `"expected_revision":0`, `"expected_revision":1`, 1)
+	require.Equal(t, http.StatusBadRequest, request(http.MethodPut, path, "threshold-pat-root", "http://myapi.local", change).Code)
+	disable := strings.Replace(change, `"enabled":true`, `"enabled":false`, 1)
+	response = request(http.MethodPut, path, "threshold-pat-root", "http://myapi.local", disable)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), `"account_threshold_enabled":false`)
 }

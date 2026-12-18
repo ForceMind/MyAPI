@@ -461,8 +461,11 @@ func TestChatBudgetActualApplicationRejectsUnqualifiedTargets(t *testing.T) {
 			if base == "" {
 				base = "https://api.openai.com"
 			}
+			// Establish a supported policy before simulating a subsequent route change.
+			require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", f.channel.Id).Updates(map[string]any{"base_url": "https://api.openai.com", "model_mapping": "", "param_override": ""}).Error)
+			token := f.token(t, model.TokenBudgetOpenAIChatModel)
+			require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", token.Id).Update("model_limits", test.limits).Error)
 			require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", f.channel.Id).Updates(map[string]any{"base_url": base, "model_mapping": test.mapping, "param_override": test.override}).Error)
-			token := f.token(t, test.limits)
 			response := f.request(http.MethodPost, "/v1/chat/completions", "sk-"+token.Key, strings.Replace(chatFlowRequest, model.TokenBudgetOpenAIChatModel, test.public, 1))
 			require.Equal(t, test.status, response.Code, response.Body.String())
 			require.Zero(t, f.hits.Load())

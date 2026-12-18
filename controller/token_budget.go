@@ -8,6 +8,7 @@ import (
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/logger"
 	"github.com/ForceMind/MyAPI/model"
+	"github.com/ForceMind/MyAPI/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -23,7 +24,15 @@ func GetTokenBudget(c *gin.Context) {
 		usageReviewError(c, err)
 		return
 	}
-	common.ApiSuccess(c, view)
+	caps, err := service.ReadTokenBudgetCapabilities(c.Request.Context(), model.DB, view.Policy)
+	if err != nil {
+		// Preserve access to usage reconciliation even for a retired route.
+		caps = service.TokenBudgetCapabilities{}
+	}
+	common.ApiSuccess(c, struct {
+		*model.TokenBudgetView
+		Capabilities service.TokenBudgetCapabilities `json:"capabilities"`
+	}{view, caps})
 }
 
 func UpdateTokenBudget(c *gin.Context) {
@@ -67,7 +76,7 @@ func UpdateTokenBudget(c *gin.Context) {
 		}
 		threshold = &model.AccountQuotaThresholdPolicyInput{Enabled: *value.Enabled, MinimumRemainingBPS: *value.MinimumRemainingBPS, MaxAgeSeconds: *value.MaxAgeSeconds}
 	}
-	_, err = model.ConfigureTokenBudget(c.Request.Context(), model.DB, c.GetInt("id"), model.TokenBudgetPolicyInput{ID: request.ID, TokenID: tokenID, ExpectedRevision: request.ExpectedRevision, Enabled: *request.Enabled, Limit: *request.Limit, Fee: fee, AccountThreshold: threshold})
+	_, err = model.ConfigureTokenBudgetChecked(c.Request.Context(), model.DB, c.GetInt("id"), model.TokenBudgetPolicyInput{ID: request.ID, TokenID: tokenID, ExpectedRevision: request.ExpectedRevision, Enabled: *request.Enabled, Limit: *request.Limit, Fee: fee, AccountThreshold: threshold}, service.ValidateTokenBudgetCapabilities)
 	if err != nil {
 		usageReviewError(c, err)
 		return

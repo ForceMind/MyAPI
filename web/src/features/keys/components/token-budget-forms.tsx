@@ -24,6 +24,7 @@ import type { TokenBudgetView } from '../token-budget-api'
 
 export function TokenBudgetPolicyForm(props: {
   policy: TokenBudgetView['policy']
+  capabilities: TokenBudgetView['capabilities']
   busy: boolean
   locked: boolean
   onSubmit: (value: TokenBudgetPolicyValues) => void
@@ -64,147 +65,160 @@ export function TokenBudgetPolicyForm(props: {
       })}
     >
       <FieldGroup>
-        <Field orientation='horizontal'>
-          <Checkbox
-            id={`${id}-enabled`}
-            checked={form.watch('enabled')}
-            onCheckedChange={(value) => {
-              form.setValue('enabled', value === true)
-              void form.trigger('accountThresholdEnabled')
-            }}
-            disabled={props.busy || props.locked}
-          />
-          <FieldLabel htmlFor={`${id}-enabled`}>
-            {t('Enable strict Token budget')}
-          </FieldLabel>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor={`${id}-limit`}>
-            {t('Token total limit')}
-          </FieldLabel>
-          <Input
-            id={`${id}-limit`}
-            inputMode='numeric'
-            {...form.register('limit')}
-            disabled={props.busy}
-            readOnly={props.locked}
-            aria-invalid={!!form.formState.errors.limit}
-          />
-          {form.formState.errors.limit && (
-            <FieldError>{t('Please enter a valid number')}</FieldError>
-          )}
-        </Field>
-        <Field orientation='horizontal'>
-          <Checkbox
-            id={`${id}-fee-enabled`}
-            checked={form.watch('feeEnabled')}
-            onCheckedChange={(value) => {
-              form.setValue('feeEnabled', value === true)
-              void form.trigger('accountThresholdEnabled')
-            }}
-            disabled={props.busy || props.locked}
-          />
-          <FieldLabel htmlFor={`${id}-fee-enabled`}>
-            {t('Enable USD fee budget')}
-          </FieldLabel>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor={`${id}-fee-limit`}>
-            {t('USD total limit')}
-          </FieldLabel>
-          <Input
-            id={`${id}-fee-limit`}
-            inputMode='decimal'
-            {...form.register('feeLimit')}
-            disabled={props.busy}
-            readOnly={props.locked}
-            maxLength={128}
-            aria-invalid={!!form.formState.errors.feeLimit}
-          />
-          {form.formState.errors.feeLimit && (
-            <FieldError>{t('Please enter a valid number')}</FieldError>
-          )}
-        </Field>
-        <p className='text-muted-foreground text-xs'>
-          {t(
-            'Fee budgets require an exact reported model, Standard tier and explicit cache-read/write counts; missing evidence pauses this key.'
-          )}
-        </p>
-        <p className='text-muted-foreground text-xs'>
-          {t('Fee requests must explicitly set service_tier=default.')}
-        </p>
-        <fieldset className='min-w-0 space-y-3 rounded-md border p-3'>
-          <legend className='px-1 text-sm'>
-            {t('Account safety threshold')}
-          </legend>
-          <p className='text-muted-foreground text-xs'>
-            {t(
-              'Native Codex only. Each account window must have fresh evidence above this threshold before dispatch. Missing, expired or reset observations block the account.'
-            )}
-          </p>
-          <p className='text-muted-foreground text-xs'>
-            {t(
-              'This is not a per-key budget and cannot guarantee the remaining percentage after a request.'
-            )}
-          </p>
-          <Field orientation='horizontal'>
-            <Checkbox
-              id={`${id}-threshold-enabled`}
-              checked={form.watch('accountThresholdEnabled')}
-              onCheckedChange={(value) => {
-                form.setValue('accountThresholdEnabled', value === true)
-                void form.trigger('accountThresholdEnabled')
-              }}
-              disabled={props.busy || props.locked}
-            />
-            <FieldLabel htmlFor={`${id}-threshold-enabled`}>
-              {t('Enable account safety threshold')}
-            </FieldLabel>
-          </Field>
-          {form.formState.errors.accountThresholdEnabled && (
-            <FieldError>
-              {t(
-                'Account thresholds cannot be combined with Token or USD budgets on this key.'
+        {(props.capabilities?.strict || props.policy.enabled) && (
+          <>
+            <Field orientation='horizontal'>
+              <Checkbox
+                id={`${id}-enabled`}
+                checked={form.watch('enabled')}
+                onCheckedChange={(value) => {
+                  form.setValue('enabled', value === true)
+                  void form.trigger('accountThresholdEnabled')
+                }}
+                disabled={props.busy || props.locked || (!props.capabilities?.strict && !form.watch('enabled'))}
+              />
+              <FieldLabel htmlFor={`${id}-enabled`}>
+                {t('Enable strict Token budget')}
+              </FieldLabel>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${id}-limit`}>
+                {t('Token total limit')}
+              </FieldLabel>
+              <Input
+                id={`${id}-limit`}
+                inputMode='numeric'
+                {...form.register('limit')}
+                disabled={props.busy}
+                readOnly={props.locked || !props.capabilities?.strict}
+                aria-invalid={!!form.formState.errors.limit}
+              />
+              {form.formState.errors.limit && (
+                <FieldError>{t('Please enter a valid number')}</FieldError>
               )}
-            </FieldError>
-          )}
-          <Field>
-            <FieldLabel htmlFor={`${id}-threshold-percent`}>
-              {t('Minimum remaining percentage')}
-            </FieldLabel>
-            <Input
-              id={`${id}-threshold-percent`}
-              inputMode='decimal'
-              maxLength={6}
-              {...form.register('minimumRemainingPercent')}
-              disabled={props.busy}
-              readOnly={props.locked}
-              aria-invalid={!!form.formState.errors.minimumRemainingPercent}
-            />
-            {form.formState.errors.minimumRemainingPercent && (
-              <FieldError>
-                {t('Use 0 to 100 percent with at most two decimal places.')}
-              </FieldError>
-            )}
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={`${id}-threshold-age`}>
-              {t('Maximum observation age (seconds)')}
-            </FieldLabel>
-            <Input
-              id={`${id}-threshold-age`}
-              inputMode='numeric'
-              maxLength={4}
-              {...form.register('maxAgeSeconds')}
-              disabled={props.busy}
-              readOnly={props.locked}
-              aria-invalid={!!form.formState.errors.maxAgeSeconds}
-            />
-            {form.formState.errors.maxAgeSeconds && (
-              <FieldError>{t('Use 30 to 3600 seconds.')}</FieldError>
-            )}
-          </Field>
-        </fieldset>
+            </Field>
+          </>
+        )}
+        {(props.capabilities?.fee || props.policy.fee_enabled) && (
+          <>
+            <Field orientation='horizontal'>
+              <Checkbox
+                id={`${id}-fee-enabled`}
+                checked={form.watch('feeEnabled')}
+                onCheckedChange={(value) => {
+                  form.setValue('feeEnabled', value === true)
+                  void form.trigger('accountThresholdEnabled')
+                }}
+                disabled={props.busy || props.locked || (!props.capabilities?.fee && !form.watch('feeEnabled'))}
+              />
+              <FieldLabel htmlFor={`${id}-fee-enabled`}>
+                {t('Enable USD fee budget')}
+              </FieldLabel>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${id}-fee-limit`}>
+                {t('USD total limit')}
+              </FieldLabel>
+              <Input
+                id={`${id}-fee-limit`}
+                inputMode='decimal'
+                {...form.register('feeLimit')}
+                disabled={props.busy}
+                readOnly={props.locked || !props.capabilities?.fee}
+                maxLength={128}
+                aria-invalid={!!form.formState.errors.feeLimit}
+              />
+              {form.formState.errors.feeLimit && (
+                <FieldError>{t('Please enter a valid number')}</FieldError>
+              )}
+            </Field>
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Fee budgets require an exact reported model, Standard tier and explicit cache-read/write counts; missing evidence pauses this key.'
+              )}
+            </p>
+            <p className='text-muted-foreground text-xs'>
+              {t('Fee requests must explicitly set service_tier=default.')}
+            </p>
+          </>
+        )}
+        {(props.capabilities?.threshold || props.policy.account_threshold_enabled) && (
+          <>
+            <fieldset className='min-w-0 space-y-3 rounded-md border p-3'>
+              <legend className='px-1 text-sm'>
+                {t('Account safety threshold')}
+              </legend>
+              <p className='text-muted-foreground text-xs'>
+                {t(
+                  'Native Codex only. Each account window must have fresh evidence above this threshold before dispatch. Missing, expired or reset observations block the account.'
+                )}
+              </p>
+              <p className='text-muted-foreground text-xs'>
+                {t(
+                  'This is not a per-key budget and cannot guarantee the remaining percentage after a request.'
+                )}
+              </p>
+              <Field orientation='horizontal'>
+                <Checkbox
+                  id={`${id}-threshold-enabled`}
+                  checked={form.watch('accountThresholdEnabled')}
+                  onCheckedChange={(value) => {
+                    form.setValue('accountThresholdEnabled', value === true)
+                    void form.trigger('accountThresholdEnabled')
+                  }}
+                  disabled={props.busy || props.locked || (!props.capabilities?.threshold && !form.watch('accountThresholdEnabled'))}
+                />
+                <FieldLabel htmlFor={`${id}-threshold-enabled`}>
+                  {t('Enable account safety threshold')}
+                </FieldLabel>
+              </Field>
+              {form.formState.errors.accountThresholdEnabled && (
+                <FieldError>
+                  {t(
+                    'Account thresholds cannot be combined with Token or USD budgets on this key.'
+                  )}
+                </FieldError>
+              )}
+              <Field>
+                <FieldLabel htmlFor={`${id}-threshold-percent`}>
+                  {t('Minimum remaining percentage')}
+                </FieldLabel>
+                <Input
+                  id={`${id}-threshold-percent`}
+                  inputMode='decimal'
+                  maxLength={6}
+                  {...form.register('minimumRemainingPercent')}
+                  disabled={props.busy}
+                  readOnly={props.locked || !props.capabilities?.threshold}
+                  aria-invalid={!!form.formState.errors.minimumRemainingPercent}
+                />
+                {form.formState.errors.minimumRemainingPercent && (
+                  <FieldError>
+                    {t('Use 0 to 100 percent with at most two decimal places.')}
+                  </FieldError>
+                )}
+              </Field>
+              <Field>
+                <FieldLabel htmlFor={`${id}-threshold-age`}>
+                  {t('Maximum observation age (seconds)')}
+                </FieldLabel>
+                <Input
+                  id={`${id}-threshold-age`}
+                  inputMode='numeric'
+                  maxLength={4}
+                  {...form.register('maxAgeSeconds')}
+                  disabled={props.busy}
+                  readOnly={props.locked || !props.capabilities?.threshold}
+                  aria-invalid={!!form.formState.errors.maxAgeSeconds}
+                />
+                {form.formState.errors.maxAgeSeconds && (
+                  <FieldError>{t('Use 30 to 3600 seconds.')}</FieldError>
+                )}
+              </Field>
+            </fieldset>
+          </>
+        )}
+
         <Field orientation='horizontal'>
           <Checkbox
             id={`${id}-confirmed`}

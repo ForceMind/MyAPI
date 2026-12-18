@@ -103,6 +103,8 @@ type ApiKeyMutateDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   currentRow?: ApiKey
+  embeddedQuota?: boolean
+  onManageQuota?: () => void
   onEditModelScope?: (key: ApiKey) => void
   onReviewSavedKeys?: (name: string) => Promise<void>
 }
@@ -125,6 +127,8 @@ export function ApiKeysMutateDrawer({
   open,
   onOpenChange,
   currentRow,
+  embeddedQuota,
+  onManageQuota,
   onEditModelScope,
   onReviewSavedKeys,
 }: ApiKeyMutateDrawerProps) {
@@ -270,11 +274,13 @@ export function ApiKeysMutateDrawer({
     defaultValues: getApiKeyFormDefaultValues(defaultUseAutoGroup),
   })
 
+  const openedBalance = useRef(0)
   const quotaDirty = Boolean(form.formState.dirtyFields.remain_quota_dollars)
   const formDirty = form.formState.isDirty
   const editNeedsReview = currentRowId !== undefined && editReviewIds.has(currentRowId)
 
   const resetFromSavedKey = useCallback((saved: ApiKey) => {
+    openedBalance.current = saved.remain_quota
     openedQuotaVersion.current = saved.quota_version
     openedMetadataFingerprint.current = saved.metadata_fingerprint
     openedModelScope.current = {
@@ -405,7 +411,7 @@ export function ApiKeysMutateDrawer({
         // Metadata edits must not write a stale balance back over consumption.
         // Keep the version captured with the form, even if its query refetches.
         let updatePayload: ApiKeyUpdateData
-        const quotaEdit = !data.unlimited_quota && quotaDirty
+        const quotaEdit = embeddedQuota || (!data.unlimited_quota && quotaDirty)
         if (quotaEdit) {
           const quotaVersion = openedQuotaVersion.current
           const metadataFingerprint = openedMetadataFingerprint.current
@@ -415,6 +421,7 @@ export function ApiKeysMutateDrawer({
           }
           const quotaPayload = {
             ...basePayload,
+            remain_quota: data.unlimited_quota || !quotaDirty ? openedBalance.current : basePayload.remain_quota,
             id: currentRow.id,
             quota_version: quotaVersion,
             metadata_fingerprint: metadataFingerprint,
@@ -468,6 +475,18 @@ export function ApiKeysMutateDrawer({
           quotaAttemptRef.current = null
           toast.success(t(SUCCESS_MESSAGES.API_KEY_UPDATED))
           triggerRefresh()
+          if (embeddedQuota) {
+            const saved = await getApiKey(currentRow.id, undefined, { disableDuplicate: true }).catch(() => null)
+            if (!isCurrentSession() || generation !== drawerGeneration.current) return
+            if (saved?.success && saved.data?.id === currentRow.id) {
+              queryClient.setQueryData(['api-key', currentRow.id], saved)
+              resetFromSavedKey(saved.data)
+            } else {
+              unresolvedEdits.current.add(currentRow.id)
+              setEditReviewIds(new Set(unresolvedEdits.current))
+            }
+            return
+          }
           if (continueToModelScope && onEditModelScope) {
             if (generation !== drawerGeneration.current) return
             const saved = result.data?.id === currentRow.id
@@ -652,6 +671,99 @@ export function ApiKeysMutateDrawer({
           apiKeyData?.data?.model_limits ?? currentRow?.model_limits ?? '',
       }
     : null
+
+  const quotaSection = (
+      <SideDrawerSection>
+        <SideDrawerSectionHeader
+          title={t('Quota Settings')}
+          description={t(
+            'Internal quota is a price-converted allowance, not a count of actual input and output tokens.'
+          )}
+          icon={<WalletCards className='size-4' />}
+          iconTone='success'
+        />
+        {!unlimitedQuota && (
+          <FormField
+            control={form.control}
+            name='remain_quota_dollars'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{quotaLabel}</FormLabel>
+                <FormControl>
+                  <Input
+                    {...field}
+                    type='number'
+                    step={tokensOnly ? 1 : 0.01}
+                    placeholder={quotaPlaceholder}
+                    onChange={(e) =>
+                      field.onChange(
+                        Number.parseFloat(e.target.value) || 0
+                      )
+                    }
+                  />
+                </FormControl>
+                <FormDescription>
+                  {tokensOnly
+                    ? t('Enter internal quota units')
+                    : t('Enter the quota amount in {{currency}}', {
+                        currency: currencyLabel,
+                      })}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        )}
+
+        <FormField
+          control={form.control}
+          name='unlimited_quota'
+          render={({ field }) => (
+            <FormItem className={sideDrawerSwitchItemClassName()}>
+              <div className='flex flex-col gap-0.5'>
+                <FormLabel className='text-sm'>
+                  {t('No ordinary quota cap')}
+                </FormLabel>
+                <FormDescription className='text-xs'>
+                  {t(
+                    'Only the ordinary Key quota cap is removed. Model access, strict budgets and account safety thresholds still apply.'
+                  )}
+                </FormDescription>
+              </div>
+              <FormControl>
+                <Switch
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                />
+              </FormControl>
+            </FormItem>
+          )}
+        />
+      </SideDrawerSection>
+  )
+
+  if (embeddedQuota) {
+    if (editNeedsReview) {
+      return <Button disabled={isReadingSavedEdit} onClick={() => void reviewSavedEdit()}>{t('Read saved setting')}</Button>
+    }
+    if (!isFormInitialized) {
+      return apiKeyFetched && !apiKeyFetching
+        ? <p role='alert'>{t(ERROR_MESSAGES.LOAD_FAILED)}</p>
+        : <p role='status'>{t('Loading...')}</p>
+    }
+    return (
+      <Form {...form}>
+        <form onSubmit={onSubmit} className='space-y-3 rounded-lg border p-4'>
+          <fieldset disabled={isSubmitting} className='min-w-0'>
+            {quotaSection}
+          </fieldset>
+          <Button type='submit' disabled={isSubmitting || !formDirty}>
+            {isSubmitting ? t('Saving...') : t('Save changes')}
+          </Button>
+        </form>
+      </Form>
+    )
+  }
 
   return (
     <Sheet
@@ -963,73 +1075,11 @@ export function ApiKeysMutateDrawer({
               )}
             </SideDrawerSection>
 
-            <SideDrawerSection>
-              <SideDrawerSectionHeader
-                title={t('Quota Settings')}
-                description={t(
-                  'Internal quota is a price-converted allowance, not a count of actual input and output tokens.'
-                )}
-                icon={<WalletCards className='size-4' />}
-                iconTone='success'
-              />
-              {!unlimitedQuota && (
-                <FormField
-                  control={form.control}
-                  name='remain_quota_dollars'
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{quotaLabel}</FormLabel>
-                      <FormControl>
-                        <Input
-                          {...field}
-                          type='number'
-                          step={tokensOnly ? 1 : 0.01}
-                          placeholder={quotaPlaceholder}
-                          onChange={(e) =>
-                            field.onChange(
-                              Number.parseFloat(e.target.value) || 0
-                            )
-                          }
-                        />
-                      </FormControl>
-                      <FormDescription>
-                        {tokensOnly
-                          ? t('Enter internal quota units')
-                          : t('Enter the quota amount in {{currency}}', {
-                              currency: currencyLabel,
-                            })}
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-
-              <FormField
-                control={form.control}
-                name='unlimited_quota'
-                render={({ field }) => (
-                  <FormItem className={sideDrawerSwitchItemClassName()}>
-                    <div className='flex flex-col gap-0.5'>
-                      <FormLabel className='text-sm'>
-                        {t('No ordinary quota cap')}
-                      </FormLabel>
-                      <FormDescription className='text-xs'>
-                        {t(
-                          'Only the ordinary Key quota cap is removed. Model access, strict budgets and account safety thresholds still apply.'
-                        )}
-                      </FormDescription>
-                    </div>
-                    <FormControl>
-                      <Switch
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                  </FormItem>
-                )}
-              />
-            </SideDrawerSection>
+            {isUpdate && onManageQuota ? (
+              <Button type='button' variant='outline' disabled={formDirty || isSubmitting || editNeedsReview} onClick={onManageQuota}>
+                <WalletCards /> {t('Usage budgets')}
+              </Button>
+            ) : quotaSection}
 
             <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
               <SideDrawerSection>

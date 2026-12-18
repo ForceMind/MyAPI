@@ -18,6 +18,7 @@ import (
 	"github.com/ForceMind/MyAPI/service/accesspolicy"
 	"github.com/ForceMind/MyAPI/setting"
 	"github.com/ForceMind/MyAPI/setting/ratio_setting"
+	"gorm.io/gorm"
 	"github.com/gin-gonic/gin"
 )
 
@@ -98,6 +99,10 @@ func assignedAccessPolicyView(row model.AssignedAccessPolicy) (AssignedAccessPol
 }
 
 func LoadAssignedAccessState(ctx context.Context, userID, tokenID int) (AssignedAccessState, error) {
+	return loadAssignedAccessState(ctx, model.DB, userID, tokenID)
+}
+
+func loadAssignedAccessState(ctx context.Context, db *gorm.DB, userID, tokenID int) (AssignedAccessState, error) {
 	state := AssignedAccessState{
 		User:  AssignedAccessPolicyView{Subject: "user", SubjectID: userID, AssignedPolicy: accesspolicy.AssignedPolicy{Enabled: true}},
 		Token: AssignedAccessPolicyView{Subject: "token", SubjectID: tokenID, AssignedPolicy: accesspolicy.AssignedPolicy{Enabled: true}},
@@ -107,7 +112,7 @@ func LoadAssignedAccessState(ctx context.Context, userID, tokenID int) (Assigned
 	}
 	// Both subject constraints come from one statement's snapshot. Two reads
 	// could otherwise combine an old user grant with a newly widened Key.
-	rows, err := model.ReadAssignedAccessPolicies(ctx, model.DB, userID, tokenID)
+	rows, err := model.ReadAssignedAccessPolicies(ctx, db, userID, tokenID)
 	if err != nil {
 		return state, err
 	}

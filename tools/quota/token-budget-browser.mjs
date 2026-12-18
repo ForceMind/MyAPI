@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 
 export function tokenBudgetBrowserFixture() {
   const policy = { account_threshold_enabled: false, account_min_remaining_bps: 2000, account_max_age_seconds: 300, token_id: 1, user_id: 1, enabled: false, limit: 2000000, used: 0, reserved: 0, pending_request_id: '', revision: 0, fee_enabled: false, fee_limit_usd: '0', fee_used_usd: '0', fee_reserved_usd: '0' }
-  const state = { policy, pending: null }
+  const state = { capabilities: { strict: true, fee: true, threshold: true }, policy, pending: null }
   const writes = []
   let sequence = 0
   return {
