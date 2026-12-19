@@ -9,7 +9,7 @@
 - [ ] 新开关 `MYAPI_CODEX_SESSION_AFFINITY_ENABLED` 默认关闭，沿用总亲和开关。Codex Chat 转 Responses 和原生 Responses 在非透传模式下优先识别会话头、prompt_cache_key，再按首条用户内容推断。用户、Key 和凭据版本隔离。管理员日志仅增加会话指纹和切换标记。无明确标识时，同首条内容可能合并，历史被裁剪时可能拆开。有效期与容量沿用亲和缓存，内存重启不保留。
 - [ ] 经确认，已耗尽账号在选择时排除，明确账号级 429 且未输出时按已有重试预算最多换一次。其他 429、断流、超时、未知续接归属不换号重放。上游 instructions 增加不含账号原文的固定前缀，同时隔离 session、thread 和 prompt_cache_key。增加少量输入，实际缓存命中由上游决定。仅在 Actions 验证合成流量，无生产写入。
 - [x] 亲和设置页修复 JSON 草稿追加规则丢失、无效来源导致渲染失败、缓存计数漏掉 Chat 与 Redis 容量显示为零的问题。显示尚未更新的有效容量与 TTL。新增内存、Redis 与 Chromium 回归，待 Actions 验证。
-- [ ] 排查界面和逻辑。Actions 50428668775 验证基线，修复后核对 dev CI 和浏览器结果。生产仅只读。
+- [ ] 基线 Actions 50428668775 的 12 个作业通过，前端额度测试缺少 GET /api/token/auto-groups，七语种标题仍查旧 dialog，且后续编辑关闭的额度框。补齐合成响应，按 sheet 实际入口检查相同断言，待 dev CI 与 Chromium 复验。生产仅只读。
 
 ### Full 合并上线（2026-12-18）
 

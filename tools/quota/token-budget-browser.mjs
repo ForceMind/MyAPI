@@ -18,6 +18,10 @@ export function tokenBudgetBrowserFixture() {
     async route(route, url) {
       const path = url.pathname.replace(/\/$/, '')
       const key = { id: 1, name: 'budget-browser-fixture', key: 'masked', status: 1, remain_quota: 1000, used_quota: 0, unlimited_quota: false, expired_time: -1, created_time: 1, accessed_time: 1, group: 'default', model_limits_enabled: false }
+      if (path === '/api/token/auto-groups' && route.request().method() === 'GET' && !url.search) {
+        await route.fulfill({ json: { success: true, data: { groups: ['default'], max_count: 5 } } })
+        return true
+      }
       if (path === '/api/token') {
         await route.fulfill({ json: { success: true, data: { items: [key], total: 1, page: 1, page_size: 10 } } })
         return true

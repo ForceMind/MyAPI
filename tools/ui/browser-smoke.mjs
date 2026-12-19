@@ -193,19 +193,19 @@ async function screenshot(page, name, { shell = true, touch = false, headingLeve
   persist()
 }
 
-async function assertPersonalHeadingClear(dialog, name) {
-  const title = dialog.locator('[data-slot="dialog-title"]')
+async function assertPersonalHeadingClear(dialog, name, kind = 'dialog') {
+  const title = dialog.locator(`[data-slot="${kind}-title"]`)
   await title.scrollIntoViewIfNeeded()
-  const geometry = await dialog.evaluate(element => {
-    const title = element.querySelector('[data-slot="dialog-title"]')
-    const close = element.querySelector('[data-slot="dialog-close"]')
+  const geometry = await dialog.evaluate((element, kind) => {
+    const title = element.querySelector(`[data-slot="${kind}-title"]`)
+    const close = element.querySelector(`[data-slot="${kind}-close"]`)
     const bounds = title.getBoundingClientRect()
     const closeBox = close.getBoundingClientRect()
     const range = document.createRange()
     range.selectNodeContents(title)
     const lines = [...range.getClientRects()].filter(line => line.width > 0 && line.height > 0)
     return { text: title.textContent, lines: lines.length, readable: title.scrollWidth <= title.clientWidth + 1 && title.scrollHeight <= title.clientHeight + 1 && getComputedStyle(title).textOverflow !== 'ellipsis', clear: lines.length > 0 && lines.every(line => line.left >= bounds.left - 1 && line.right <= bounds.right + 1 && !(line.left < closeBox.right + 2 && line.right > closeBox.left - 2 && line.top < closeBox.bottom + 2 && line.bottom > closeBox.top - 2)) }
-  })
+  }, kind)
   assert(geometry.readable && geometry.clear, `${name}: actual heading text must wrap clear of the close button: ${JSON.stringify(geometry)}`)
   ;(report.personalLayouts ||= []).push({ name, heading: geometry })
 }
@@ -1427,7 +1427,7 @@ try {
       if (!phone) await page.getByRole('menuitem', { name: label('Usage budgets', language), exact: true }).click()
       const budget = page.getByRole('dialog', { name: label('API Key usage budgets', language), exact: true })
       await budget.getByRole('region', { name: label('Budget types and scope', language), exact: true }).waitFor()
-      await assertPersonalHeadingClear(budget, `budget-title-${language}-${width}`)
+      await assertPersonalHeadingClear(budget, `budget-title-${language}-${width}`, 'sheet')
       await budget.getByText(label('Strict Token and USD budgets apply to this Key and can be enabled together.', language), { exact: true }).waitFor()
       await assertPersonalCopyReadable(budget.getByRole('region', { name: label('Budget types and scope', language), exact: true }), `personal-budget-${language}-${width}`)
       await screenshot(page, `personal-budget-scope-${language}-${width}`, { touch: width === 320 })
@@ -1443,6 +1443,8 @@ try {
       await screenshot(page, `personal-internal-quota-${language}-${width}`, { touch: width === 320 })
       const geometry = await budget.evaluate(element => ({ width: element.clientWidth, scroll: element.scrollWidth }))
       assert(geometry.scroll <= geometry.width + 1, 'budget dialog must not horizontally clip translated scope')
+      await quotaInput.fill('1234')
+      assert.equal(await quotaInput.inputValue(), '1234')
       await page.keyboard.press('Escape')
       await budget.waitFor({ state: 'hidden' })
       await settled(page)
@@ -1460,12 +1462,12 @@ try {
       await screenshot(page, `personal-key-expiry-${language}-${width}`, { touch: width === 320 })
       await drawer.getByRole('button', { name: label('1 Month', language), exact: true }).click()
       await drawer.getByRole('button', { name: label('Never', language), exact: true }).click()
-      await quotaInput.fill('1234')
       await footer.getByRole('button', { name: label('Close', language), exact: true }).click()
       await drawer.waitFor({ state: 'hidden' })
-      await editEntry.click()
+      await budgetEntry.click()
+      if (!phone) await page.getByRole('menuitem', { name: label('Usage budgets', language), exact: true }).click()
       await quotaInput.waitFor()
-      assert.equal(await quotaInput.inputValue(), '1000', 'closing the Key drawer discards an unsaved quota draft')
+      assert.equal(await quotaInput.inputValue(), '1000', 'closing the quota drawer discards an unsaved quota draft')
       assertSettlementReadOnly(start)
       await context.close(); contexts.delete(context)
     })
