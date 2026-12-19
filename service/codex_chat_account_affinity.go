@@ -17,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const codexChatCachePrefix = "codex-chat:v1:"
 const codexChatAffinityScopeKey = "codex_chat_affinity_scope"
 
 type codexChatAffinityScope struct {
@@ -62,7 +63,7 @@ func codexChatAffinityScopeFromRequest(c *gin.Context, modelName string) (codexC
 
 func (scope codexChatAffinityScope) cacheKey(group string) string {
 	digest := sha256.Sum256(append(scope.digest[:], group...))
-	return "codex-chat:v1:" + hex.EncodeToString(digest[:])
+	return codexChatCachePrefix + hex.EncodeToString(digest[:])
 }
 
 func codexChatAffinityChannelEligible(channel *model.Channel, modelName string) bool {

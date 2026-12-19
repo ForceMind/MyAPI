@@ -457,6 +457,24 @@ try {
       await open(page, section.path, { title: label(section.title) })
       assert.equal(new URL(page.url()).pathname, section.path, `registered settings section ${section.path} is reachable`)
       assert.equal(await page.getByText(label('Unable to load settings'), { exact: true }).count(), 0, `${section.path} does not silently become an error surface`)
+      if (section.path === '/system-settings/models/channel-affinity') {
+        await page.getByRole('button', { name: 'JSON', exact: true }).click()
+        const draft = page.locator('#channel-affinity-rules-json')
+        const visual = page.getByRole('button', { name: label('Visual'), exact: true })
+        await draft.fill('[{"key_sources":[null]}]')
+        await visual.click()
+        assert.equal(await draft.inputValue(), '[{"key_sources":[null]}]', 'invalid sources leave the JSON draft editable')
+        const original = { name: 'synthetic-chat-rule', model_regex: ['^gpt-'], key_sources: [{ type: 'request_header', key: 'Session_id' }] }
+        await draft.fill(JSON.stringify([original]))
+        await page.getByRole('button', { name: label('Fill Templates'), exact: true }).click()
+        await page.getByRole('dialog').getByRole('button', { name: label('Continue'), exact: true }).click()
+        await page.waitForFunction(() => document.querySelector('#channel-affinity-rules-json')?.value.includes('prompt_cache_key'))
+        const rules = JSON.parse(await draft.inputValue())
+        assert.equal(rules.length, 3)
+        assert.deepEqual(rules[0], original, 'template insertion preserves the current JSON draft')
+        await visual.click()
+        await page.getByText(original.name, { exact: true }).waitFor()
+      }
       if (section.path === '/system-settings/billing/payment') {
         const mode = page.getByRole('combobox', { name: label('User funding mode'), exact: true })
         await mode.waitFor()

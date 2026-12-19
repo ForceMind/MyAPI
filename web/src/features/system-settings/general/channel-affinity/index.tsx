@@ -44,19 +44,56 @@ import { useUpdateOption } from '../../hooks/use-update-option'
 import { getCacheStats, clearAllCache, clearRuleCache } from './api'
 import { RULE_TEMPLATES, cloneTemplate, makeUniqueName } from './constants'
 import { RuleEditorDialog } from './rule-editor-dialog'
-import type { AffinityRule, CacheStats, ChannelAffinitySettings } from './types'
+import type {
+  AffinityRule,
+  CacheStats,
+  ChannelAffinitySettings,
+  KeySource,
+} from './types'
 
-function parseRules(jsonStr: string): AffinityRule[] {
+function parseRules(jsonStr: string): AffinityRule[] | null {
   try {
-    const arr = JSON.parse(jsonStr || '[]')
-    if (!Array.isArray(arr)) return []
-    return arr.map(
-      (r: Record<string, unknown>, i: number) =>
-        ({ id: i, ...r }) as AffinityRule
-    )
+    const arr: unknown = JSON.parse(jsonStr)
+    if (!Array.isArray(arr)) return null
+    for (const rule of arr) {
+      if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return null
+      if (rule.name != null && typeof rule.name !== 'string') return null
+      for (const list of [
+        rule.model_regex,
+        rule.path_regex,
+        rule.user_agent_include,
+      ]) {
+        if (
+          list != null &&
+          (!Array.isArray(list) ||
+            list.some((v: unknown) => typeof v !== 'string'))
+        ) {
+          return null
+        }
+      }
+      const sources = rule.key_sources
+      if (
+        sources != null &&
+        (!Array.isArray(sources) ||
+          sources.some(
+            (src: KeySource) =>
+              !src ||
+              typeof src.type !== 'string' ||
+              (src.key != null && typeof src.key !== 'string') ||
+              (src.path != null && typeof src.path !== 'string')
+          ))
+      ) {
+        return null
+      }
+    }
+    return arr.map((rule, id) => ({ ...rule, id }))
   } catch {
-    return []
+    return null
   }
+}
+
+function formatRules(rules: AffinityRule[]) {
+  return JSON.stringify(rules.map(({ id: _, ...rest }) => rest), null, 2)
 }
 
 function RuleBadgeList(props: { items: string[] }) {
@@ -141,20 +178,12 @@ export function ChannelAffinitySection(props: Props) {
   const [defaultTtl, setDefaultTtl] = useState(
     props.defaultValues['channel_affinity_setting.default_ttl_seconds']
   )
-  const [rules, setRules] = useState<AffinityRule[]>(() =>
-    parseRules(props.defaultValues['channel_affinity_setting.rules'])
+  const savedRules = props.defaultValues['channel_affinity_setting.rules'] || '[]'
+  const [rules, setRules] = useState(() => parseRules(savedRules) ?? [])
+  const [editMode, setEditMode] = useState<'visual' | 'json'>(() =>
+    parseRules(savedRules) ? 'visual' : 'json'
   )
-
-  const [editMode, setEditMode] = useState<'visual' | 'json'>('visual')
-  const [jsonText, setJsonText] = useState(() =>
-    JSON.stringify(
-      parseRules(props.defaultValues['channel_affinity_setting.rules']).map(
-        ({ id: _, ...r }) => r
-      ),
-      null,
-      2
-    )
-  )
+  const [jsonText, setJsonText] = useState(savedRules)
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null)
   const [cacheLoading, setCacheLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -178,25 +207,27 @@ export function ChannelAffinitySection(props: Props) {
     setDefaultTtl(
       props.defaultValues['channel_affinity_setting.default_ttl_seconds']
     )
-    const parsed = parseRules(
-      props.defaultValues['channel_affinity_setting.rules']
-    )
-    setRules(parsed)
-    setJsonText(
-      JSON.stringify(
-        parsed.map(({ id: _, ...r }) => r),
-        null,
-        2
-      )
-    )
-  }, [props.defaultValues])
+    const parsed = parseRules(savedRules)
+    setRules(parsed ?? [])
+    setJsonText(parsed ? formatRules(parsed) : savedRules)
+    if (!parsed) setEditMode('json')
+  }, [
+    props.defaultValues['channel_affinity_setting.enabled'],
+    props.defaultValues['channel_affinity_setting.switch_on_success'],
+    props.defaultValues['channel_affinity_setting.keep_on_channel_disabled'],
+    props.defaultValues['channel_affinity_setting.max_entries'],
+    props.defaultValues['channel_affinity_setting.default_ttl_seconds'],
+    savedRules,
+  ])
 
   const refreshCache = useCallback(async () => {
     setCacheLoading(true)
     try {
       const res = await getCacheStats()
-      if (res.success) setCacheStats(res.data || null)
+      if (!res.success) throw new Error()
+      setCacheStats(res.data || null)
     } catch {
+      setCacheStats(null)
       toast.error(t('Failed to refresh cache stats'))
     } finally {
       setCacheLoading(false)
@@ -207,9 +238,30 @@ export function ChannelAffinitySection(props: Props) {
     refreshCache()
   }, [refreshCache])
 
+  const currentRules = () => {
+    if (editMode === 'visual') return rules
+    const parsed = parseRules(jsonText)
+    if (!parsed) toast.error(t('Invalid rules JSON format'))
+    return parsed
+  }
+
+  const replaceRules = (next: AffinityRule[]) => {
+    setRules(next)
+    if (editMode === 'json') setJsonText(formatRules(next))
+  }
+
+  const addRule = (template: string | null) => {
+    if (!currentRules()) return
+    setEditingRule(null)
+    setRuleTemplateKey(template)
+    setRuleEditorOpen(true)
+  }
+
   const appendCliTemplates = () => {
+    const current = currentRules()
+    if (!current) return
     const existingNames = new Set(
-      rules.map((r) => (r.name || '').trim()).filter((x) => x.length > 0)
+      current.map((r) => (r.name || '').trim()).filter((x) => x.length > 0)
     )
 
     const templates = Object.values(RULE_TEMPLATES).map((tpl) => {
@@ -219,15 +271,17 @@ export function ChannelAffinitySection(props: Props) {
       return { ...base, name }
     })
 
-    setRules((prev) =>
-      [...prev, ...templates].map((r, idx) => ({ ...r, id: idx }))
+    replaceRules(
+      [...current, ...templates].map((r, idx) => ({ ...r, id: idx }))
     )
     toast.success(t('Templates appended'))
     setFillTemplateDialogOpen(false)
   }
 
   const handleFillTemplates = () => {
-    if (rules.length === 0) {
+    const current = currentRules()
+    if (!current) return
+    if (current.length === 0) {
       appendCliTemplates()
     } else {
       setFillTemplateDialogOpen(true)
@@ -235,22 +289,9 @@ export function ChannelAffinitySection(props: Props) {
   }
 
   const handleSave = async () => {
-    let rulesJson: string
-    if (editMode === 'json') {
-      try {
-        const parsed = JSON.parse(jsonText)
-        if (!Array.isArray(parsed)) {
-          toast.error(t('Rules JSON must be an array'))
-          return
-        }
-        rulesJson = JSON.stringify(parsed)
-      } catch {
-        toast.error(t('Invalid rules JSON format'))
-        return
-      }
-    } else {
-      rulesJson = serializeRules(rules)
-    }
+    const current = currentRules()
+    if (!current) return
+    const rulesJson = serializeRules(current)
 
     setSaving(true)
     try {
@@ -323,6 +364,7 @@ export function ChannelAffinitySection(props: Props) {
         await updateOption.mutateAsync(u)
       }
       toast.success(t('Saved successfully'))
+      void refreshCache()
     } catch {
       toast.error(t('Failed to save'))
     } finally {
@@ -331,17 +373,12 @@ export function ChannelAffinitySection(props: Props) {
   }
 
   const handleRuleSave = (rule: AffinityRule) => {
-    setRules((prev) => {
-      const existIdx = prev.findIndex(
-        (r) => r.id === rule.id || (rule.name && r.name === editingRule?.name)
-      )
-      if (existIdx >= 0) {
-        const next = [...prev]
-        next[existIdx] = { ...rule, id: existIdx }
-        return next
-      }
-      return [...prev, { ...rule, id: prev.length }]
-    })
+    const current = currentRules()
+    if (!current) return
+    const next = [...current]
+    const id = editingRule?.id ?? next.length
+    next[id] = { ...rule, id }
+    replaceRules(next)
     setEditingRule(null)
   }
 
@@ -372,33 +409,15 @@ export function ChannelAffinitySection(props: Props) {
   }
 
   const switchToJsonMode = () => {
-    setJsonText(
-      JSON.stringify(
-        rules.map(({ id: _, ...r }) => r),
-        null,
-        2
-      )
-    )
+    setJsonText(formatRules(rules))
     setEditMode('json')
   }
 
   const switchToVisualMode = () => {
-    try {
-      const parsed = JSON.parse(jsonText)
-      if (!Array.isArray(parsed)) {
-        toast.error(t('Rules JSON must be an array'))
-        return
-      }
-      setRules(
-        parsed.map(
-          (r: Record<string, unknown>, i: number) =>
-            ({ id: i, ...r }) as AffinityRule
-        )
-      )
-      setEditMode('visual')
-    } catch {
-      toast.error(t('Invalid rules JSON format'))
-    }
+    const parsed = currentRules()
+    if (!parsed) return
+    setRules(parsed)
+    setEditMode('visual')
   }
 
   return (
@@ -412,6 +431,14 @@ export function ChannelAffinitySection(props: Props) {
           </AlertDescription>
         </Alert>
 
+        {cacheStats?.rebuild_required && (
+          <Alert>
+            <AlertDescription>
+              {t('Active')} · {t('Max Entries')} {cacheStats.active_cache_capacity}
+              {' · '}{t('Default TTL (seconds)')} {cacheStats.active_default_ttl_seconds}
+            </AlertDescription>
+          </Alert>
+        )}
         {/* Basic Settings */}
         <div className='grid grid-cols-1 gap-4 md:grid-cols-3'>
           <SettingsSwitchField
@@ -482,31 +509,13 @@ export function ChannelAffinitySection(props: Props) {
               {t('Add Rule')}
             </DropdownMenuTrigger>
             <DropdownMenuContent>
-              <DropdownMenuItem
-                onClick={() => {
-                  setEditingRule(null)
-                  setRuleTemplateKey(null)
-                  setRuleEditorOpen(true)
-                }}
-              >
+              <DropdownMenuItem onClick={() => addRule(null)}>
                 {t('Blank Rule')}
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  setEditingRule(null)
-                  setRuleTemplateKey('codexCli')
-                  setRuleEditorOpen(true)
-                }}
-              >
+              <DropdownMenuItem onClick={() => addRule('codexCli')}>
                 Codex CLI
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  setEditingRule(null)
-                  setRuleTemplateKey('claudeCli')
-                  setRuleEditorOpen(true)
-                }}
-              >
+              <DropdownMenuItem onClick={() => addRule('claudeCli')}>
                 Claude CLI
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -538,8 +547,10 @@ export function ChannelAffinitySection(props: Props) {
           </Button>
           {cacheStats && (
             <span className='text-muted-foreground text-xs'>
-              {t('Cache Entries')}: {cacheStats.total} /{' '}
-              {cacheStats.cache_capacity}
+              {t('Cache Entries')}: {cacheStats.total}
+              {cacheStats.cache_capacity > 0 && ` / ${cacheStats.cache_capacity}`}
+              {cacheStats.codex_chat_entries != null &&
+                ` · Codex Chat: ${cacheStats.codex_chat_entries}`}
             </span>
           )}
         </SettingsPageActionsPortal>

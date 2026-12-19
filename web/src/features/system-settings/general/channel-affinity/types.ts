@@ -45,6 +45,10 @@ export interface CacheStats {
   by_rule_name: Record<string, number>
   cache_capacity: number
   cache_algo: string
+  codex_chat_entries?: number
+  active_cache_capacity?: number
+  active_default_ttl_seconds?: number
+  rebuild_required?: boolean
 }
 
 export interface ChannelAffinitySettings {

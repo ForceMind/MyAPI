@@ -90,6 +90,7 @@ type ChannelAffinityCacheStats struct {
 	ByRuleName    map[string]int `json:"by_rule_name"`
 	CacheCapacity int            `json:"cache_capacity"`
 	CacheAlgo     string         `json:"cache_algo"`
+	CodexChat     *int           `json:"codex_chat_entries,omitempty"`
 	// ActiveCacheCapacity 当前生效缓存实例构造时使用的容量参数。
 	ActiveCacheCapacity int `json:"active_cache_capacity"`
 	// ActiveDefaultTTLSeconds 当前生效缓存实例构造时使用的默认 TTL（秒）。
@@ -214,8 +215,8 @@ func GetChannelAffinityCacheStats() ChannelAffinityCacheStats {
 		}
 	}
 
-	cache := getChannelAffinityCache()
 	instance := getChannelAffinityCacheInstance()
+	cache := instance.cache
 	mainCap, _ := cache.Capacity()
 	mainAlgo, _ := cache.Algorithm()
 
@@ -281,7 +282,22 @@ func GetChannelAffinityCacheStats() ChannelAffinityCacheStats {
 		byRuleName[ruleName]++
 	}
 
+	// Chat has no integer channel entry. Exclude companion bindings for
+	// normal rules, which are already counted in the channel cache.
+	var chatEntries *int
+	if accountKeys, err := instance.accounts.Keys(); err == nil {
+		count := 0
+		prefix := instance.accounts.FullKey(codexChatCachePrefix)
+		for _, key := range accountKeys {
+			if strings.HasPrefix(key, prefix) {
+				count++
+			}
+		}
+		chatEntries = &count
+	}
+
 	return ChannelAffinityCacheStats{
+		CodexChat:     chatEntries,
 		Enabled:       setting.Enabled,
 		Total:         total,
 		Unknown:       unknown,
