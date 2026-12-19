@@ -95,6 +95,40 @@ func TestChannelAccountAffinityCooldownAndLifecycle(t *testing.T) {
 	assert.False(t, found)
 }
 
+func TestCodexSessionFirstBindingAndStaleSwitch(t *testing.T) {
+	for _, backend := range []string{"memory", "redis"} {
+		t.Run(backend, func(t *testing.T) {
+			old, enabled := common.RDB, common.RedisEnabled
+			common.RedisEnabled = backend == "redis"
+			if common.RedisEnabled {
+				client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+				common.RDB = client
+				t.Cleanup(func() { require.NoError(t, client.Close()) })
+			}
+			t.Cleanup(func() {
+				common.RDB, common.RedisEnabled = old, enabled
+				RebuildChannelAffinityCache()
+			})
+			RebuildChannelAffinityCache()
+			ctx := context.Background()
+			first := codexSessionRoute{cache: getChannelAffinityCacheInstance(), key: "codex-session:v1:synthetic"}
+			stale := first
+			a := channelAccountAffinity{ChannelID: 1, Identity: "a", SessionKey: first.key}
+			b := channelAccountAffinity{ChannelID: 2, Identity: "b", SessionKey: first.key}
+			require.True(t, first.claim(ctx, a))
+			require.False(t, stale.claim(ctx, b), "another cold selection must not overwrite A")
+			require.True(t, stale.claim(ctx, a), "overlapping requests may use the same account")
+			first.bound = a
+			require.True(t, first.claim(ctx, b))
+			require.False(t, first.claim(ctx, a), "late A cannot undo an accepted switch")
+			actual, ok, err := first.cache.accounts.Get(first.key)
+			require.NoError(t, err)
+			require.True(t, ok)
+			require.Equal(t, b, actual)
+		})
+	}
+}
+
 func TestChannelAccountAffinityRedisCompanionTTLAndRebuild(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})

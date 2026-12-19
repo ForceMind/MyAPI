@@ -176,6 +176,13 @@ func Distribute() func(c *gin.Context) {
 			if selectGroup != "" {
 				policyGroup = selectGroup
 			}
+			channel = service.SelectCodexSession(c, channel, policyGroup, modelRequest.Model)
+			if channel == nil {
+				abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
+					"Group": policyGroup, "Model": modelRequest.Model,
+				}), types.ErrorCodeGetChannelFailed)
+				return
+			}
 			if applyAccessPolicyDecision(c, policyGroup, modelRequest.Model) {
 				return
 			}

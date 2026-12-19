@@ -288,8 +288,9 @@ func GetChannelAffinityCacheStats() ChannelAffinityCacheStats {
 	if accountKeys, err := instance.accounts.Keys(); err == nil {
 		count := 0
 		prefix := instance.accounts.FullKey(codexChatCachePrefix)
+		sessions := instance.accounts.FullKey("codex-session:v1:")
 		for _, key := range accountKeys {
-			if strings.HasPrefix(key, prefix) {
+			if strings.HasPrefix(key, prefix) || strings.HasPrefix(key, sessions) {
 				count++
 			}
 		}
@@ -764,6 +765,9 @@ func GetPreferredChannelByAffinity(c *gin.Context, modelName string, usingGroup 
 }
 
 func ShouldSkipRetryAfterChannelAffinityFailure(c *gin.Context) bool {
+	if route := codexSession(c); route != nil && route.switching {
+		return false
+	}
 	if c == nil {
 		return false
 	}
@@ -853,6 +857,13 @@ func AppendChannelAffinityAdminInfo(c *gin.Context, adminInfo map[string]interfa
 	if c == nil || adminInfo == nil {
 		return
 	}
+	if route := codexSession(c); route != nil {
+		adminInfo["codex_session"] = map[string]any{
+			"key_fp":   common.GenerateHMAC("affinity-log:" + route.key)[:24],
+			"switched": route.switched,
+		}
+		return
+	}
 	anyInfo, ok := c.Get(ginKeyChannelAffinityLogInfo)
 	if !ok || anyInfo == nil {
 		return
@@ -861,6 +872,9 @@ func AppendChannelAffinityAdminInfo(c *gin.Context, adminInfo map[string]interfa
 }
 
 func RecordChannelAffinity(c *gin.Context, channelID int) {
+	if codexSession(c) != nil {
+		return
+	}
 	if channelID <= 0 {
 		return
 	}

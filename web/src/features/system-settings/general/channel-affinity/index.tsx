@@ -550,7 +550,7 @@ export function ChannelAffinitySection(props: Props) {
               {t('Cache Entries')}: {cacheStats.total}
               {cacheStats.cache_capacity > 0 && ` / ${cacheStats.cache_capacity}`}
               {cacheStats.codex_chat_entries != null &&
-                ` · Codex Chat: ${cacheStats.codex_chat_entries}`}
+                ` · ${t('Codex')}: ${cacheStats.codex_chat_entries}`}
             </span>
           )}
         </SettingsPageActionsPortal>

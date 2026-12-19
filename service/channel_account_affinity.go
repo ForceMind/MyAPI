@@ -13,9 +13,11 @@ import (
 // Companion only: the existing integer cache remains readable by old callers.
 // Account identity is private, never added to the affinity log metadata.
 type channelAccountAffinity struct {
-	ChannelID int    `json:"channel_id"`
-	Identity  string `json:"account_identity"`
-	CodexChat bool   `json:"codex_chat,omitempty"`
+	ChannelID  int    `json:"channel_id"`
+	Identity   string `json:"account_identity"`
+	CodexChat  bool   `json:"codex_chat,omitempty"`
+	Group      string `json:"group,omitempty"`
+	SessionKey string `json:"session_key,omitempty"`
 }
 
 func (channelAccountAffinity) String() string     { return "channelAccountAffinity{Private:[REDACTED]}" }

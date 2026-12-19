@@ -369,7 +369,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if service.FinalizeTextUsageDispatch(c, relayInfo) || service.FinalizeRealtimeUsageDispatch(c, relayInfo) {
 			break
 		}
-		if relayInfo.StrictTokenBudget || !shouldRetry(c, newAPIError, maxRetries-attempt) {
+		if relayInfo.StrictTokenBudget || !service.CodexSessionRetryAllowed(c, newAPIError) || !shouldRetry(c, newAPIError, maxRetries-attempt) {
 			break
 		}
 		failover.FinishAttempt(c, "retryable_refusal", newAPIError.StatusCode, true)

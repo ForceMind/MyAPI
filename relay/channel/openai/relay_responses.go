@@ -34,6 +34,7 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		return nil, types.WithOpenAIError(*oaiError, resp.StatusCode)
 	}
 
+	service.RecordCodexResponseOwner(c, responsesResponse.ID)
 	// 写入新的 response body
 	service.IOCopyBytesGracefully(c, resp, responseBody)
 
@@ -117,6 +118,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		switch streamResponse.Type {
 		case "response.completed", "response.done":
 			if streamResponse.Response != nil {
+				service.RecordCodexResponseOwner(c, streamResponse.Response.ID)
 				if streamResponse.Response.Usage != nil {
 					*usage = responsesUsageForBilling(streamResponse.Response.Usage)
 					markResponsesUsageEvidence(usage, []byte(data), true)

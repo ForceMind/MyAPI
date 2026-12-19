@@ -1,0 +1,293 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ForceMind/MyAPI/common"
+	"github.com/ForceMind/MyAPI/constant"
+	"github.com/ForceMind/MyAPI/model"
+	relaycommon "github.com/ForceMind/MyAPI/relay/common"
+	"github.com/ForceMind/MyAPI/relaykit/dto"
+	"github.com/ForceMind/MyAPI/relaykit/types"
+	"github.com/ForceMind/MyAPI/setting/model_setting"
+	"github.com/ForceMind/MyAPI/setting/operation_setting"
+	"github.com/gin-gonic/gin"
+)
+
+const codexSessionKey = "codex_session_route"
+
+type codexSessionRoute struct {
+	cache                   *channelAffinityCacheInstance
+	key, namespace, group   string
+	bound                   channelAccountAffinity
+	continuation, switching bool
+	switched                bool
+}
+
+func codexSession(c *gin.Context) *codexSessionRoute {
+	if c == nil {
+		return nil
+	}
+	raw, _ := c.Get(codexSessionKey)
+	route, _ := raw.(*codexSessionRoute)
+	return route
+}
+
+func codexDigest(parts ...string) string {
+	data, _ := common.Marshal(parts)
+	return common.GenerateHMAC("codex-session-v1:" + string(data))
+}
+
+func codexSessionSeed(c *gin.Context) (string, string, bool) {
+	var req struct {
+		PromptCacheKey string          `json:"prompt_cache_key"`
+		Previous       string          `json:"previous_response_id"`
+		Messages       []dto.Message   `json:"messages"`
+		Input          json.RawMessage `json:"input"`
+	}
+	if common.UnmarshalBodyReusable(c, &req) != nil {
+		return "", "", false
+	}
+	for _, name := range []string{"Session_id", "Thread_id", "Conversation_id", "X-Session-Affinity", "X-Session-Id", "X-Opencode-Session", "X-Conversation-Id"} {
+		if id := strings.TrimSpace(c.GetHeader(name)); id != "" {
+			return codexDigest("session", id), req.Previous, true
+		}
+	}
+	if key := strings.TrimSpace(req.PromptCacheKey); key != "" {
+		return codexDigest("prompt", key), req.Previous, true
+	}
+	if c.Request.URL.Path == "/v1/responses" {
+		var text string
+		if common.Unmarshal(req.Input, &text) == nil && text != "" {
+			data, _ := common.Marshal(text)
+			return codexDigest("message", string(data)), req.Previous, true
+		}
+		if common.Unmarshal(req.Input, &req.Messages) != nil {
+			return "", req.Previous, true
+		}
+	}
+	for _, msg := range req.Messages {
+		if msg.Role == "user" && msg.Content != nil {
+			data, err := common.Marshal(msg.Content)
+			if err == nil {
+				return codexDigest("message", string(data)), req.Previous, true
+			}
+			break
+		}
+	}
+	return "", req.Previous, true
+}
+
+// SelectCodexSession runs inside the already authorized routing group. A missing
+// continuation owner or a stale account must not become a random fallback.
+func SelectCodexSession(c *gin.Context, fallback *model.Channel, group, name string) *model.Channel {
+	path := c.Request.URL.Path
+	if fallback.Type != constant.ChannelTypeCodex || (path != "/v1/chat/completions" && path != "/v1/responses") ||
+		!common.GetEnvOrDefaultBool("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", false) || UpstreamAcceptanceModeEnabled() ||
+		!operation_setting.GetChannelAffinitySetting().Enabled {
+		return fallback
+	}
+	if path == "/v1/chat/completions" && !codexChatAffinityChannelEligible(fallback, name) ||
+		fallback.GetSetting().PassThroughBodyEnabled || model_setting.GetGlobalSettings().PassThroughRequestEnabled {
+		return fallback
+	}
+	user, token := common.GetContextKeyInt(c, constant.ContextKeyUserId), common.GetContextKeyInt(c, constant.ContextKeyTokenId)
+	if user <= 0 || token <= 0 {
+		return nil
+	}
+	seed, previous, valid := codexSessionSeed(c)
+	if !valid {
+		return nil
+	}
+	ns := codexDigest(strconv.Itoa(user), strconv.Itoa(token), strconv.FormatInt(common.GetContextKeyInt64(c, constant.ContextKeyTokenCredentialVersion), 10))
+	route := &codexSessionRoute{cache: getChannelAffinityCacheInstance(), namespace: ns, group: group}
+	if previous != "" {
+		owner, found, err := route.cache.accounts.Get("response:" + codexDigest(ns, previous))
+		if err != nil || !found || owner.SessionKey == "" || owner.Group != group {
+			return nil
+		}
+		route.key, route.bound, route.continuation = owner.SessionKey, owner, true
+	} else {
+		if seed == "" {
+			// One-shot requests without usable input must never share a binding.
+			seed = c.GetString(common.RequestIdKey)
+			if seed == "" {
+				return nil
+			}
+		}
+		route.key = "codex-session:v1:" + codexDigest(ns, seed)
+	}
+	c.Set(codexSessionKey, route)
+	binding, found, err := route.cache.accounts.Get(route.key)
+	if err != nil || route.continuation && (!found || binding != route.bound) {
+		return nil
+	}
+	if !found {
+		return fallback
+	}
+	if binding.Group != group || binding.Identity == "" {
+		return nil
+	}
+	route.bound = binding
+	channel, err := model.CacheGetChannel(binding.ChannelID)
+	if err != nil || channel == nil || channel.Type != constant.ChannelTypeCodex || channel.Status != common.ChannelStatusEnabled {
+		return nil
+	}
+	if _, specified := common.GetContextKey(c, constant.ContextKeyTokenSpecificChannelId); specified && channel.Id != fallback.Id {
+		return nil
+	}
+	ctx := c.Request.Context()
+	if !route.continuation && codexBoundQuotaExhausted(ctx, channel, binding.Identity) {
+		route.switching = true
+		return fallback
+	}
+	if codexChatAffinityChannelWithinGroup(ctx, channel.Id, group, name, path) == nil ||
+		ValidateAssignedAccessSelection(c, channel, name) != nil || channel.GetSetting().PassThroughBodyEnabled ||
+		(path == "/v1/chat/completions" && !codexChatAffinityChannelEligible(channel, name)) ||
+		!applyEligibleChannelAccountAffinity(c, channel, binding, "/v1/responses") {
+		return nil
+	}
+	return channel
+}
+
+func codexBoundQuotaExhausted(ctx context.Context, channel *model.Channel, identity string) bool {
+	diag, err := InspectCodexQuotaRouting(ctx, channel)
+	if err != nil {
+		return false
+	}
+	keys := []string{channel.Key}
+	if channel.ChannelInfo.IsMultiKey {
+		keys = channel.GetKeys()
+	}
+	for _, item := range diag.Keys {
+		if item.ReasonCode == CodexRouteKeyQuotaExhausted && item.Index >= 0 && item.Index < len(keys) && RelayAccountIdentity(channel, keys[item.Index]) == identity {
+			return true
+		}
+	}
+	return false
+}
+
+// Prevent two concurrent first requests from sending to different accounts.
+// Only scoped session keys use this compare-and-swap, never legacy entries.
+var codexSessionMu sync.Mutex
+
+func (r *codexSessionRoute) claim(ctx context.Context, next channelAccountAffinity) bool {
+	cache := r.cache.accounts
+	ttl := time.Duration(r.cache.defaultTTLSeconds) * time.Second
+	if common.RedisEnabled && common.RDB != nil {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		old, _ := common.Marshal(r.bound)
+		value, _ := common.Marshal(next)
+		const script = `local v=redis.call("GET",KEYS[1])
+if (not v and ARGV[1]=="0") or v==ARGV[2] or v==ARGV[3] then
+ redis.call("SET",KEYS[1],ARGV[3],"EX",ARGV[4])
+ return 1
+end
+return 0`
+		ok, err := common.RDB.Eval(ctx, script, []string{cache.FullKey(r.key)}, strconv.Itoa(len(r.bound.Identity)), string(old), string(value), int64(ttl/time.Second)).Int()
+		return err == nil && ok == 1
+	}
+	codexSessionMu.Lock()
+	defer codexSessionMu.Unlock()
+	current, found, err := cache.Get(r.key)
+	if err != nil || !found && r.bound.Identity != "" || found && current != r.bound && current != next {
+		return false
+	}
+	return cache.SetWithTTL(r.key, next, ttl) == nil
+}
+
+// IsolateCodexSession operates on the final outbound copy, never on the client
+// history. A retry rebuilds this copy from the original request.
+func IsolateCodexSession(c *gin.Context, info *relaycommon.RelayInfo, data []byte) ([]byte, error) {
+	r := codexSession(c)
+	if r == nil {
+		return data, nil
+	}
+	identity := RelayAccountIdentity(&model.Channel{Type: info.ChannelType}, info.ApiKey)
+	if identity == "" || info.ChannelType != constant.ChannelTypeCodex {
+		return nil, ErrRelayEligibilityChanged
+	}
+	var body map[string]json.RawMessage
+	if err := common.Unmarshal(data, &body); err != nil || body == nil {
+		return nil, ErrRelayEligibilityChanged
+	}
+	var instructions string
+	if raw := body["instructions"]; len(raw) > 0 && common.Unmarshal(raw, &instructions) != nil {
+		return nil, ErrRelayEligibilityChanged
+	}
+	prefix := "[cache:" + codexDigest("prefix", r.namespace, identity)[:16] + "]\n"
+	body["instructions"], _ = common.Marshal(prefix + instructions)
+	body["prompt_cache_key"], _ = common.Marshal(codexDigest("cache", r.key, identity))
+	return common.Marshal(body)
+}
+
+// BindCodexSession runs after channel and key selection, before any upstream I/O.
+func BindCodexSession(c *gin.Context, req *http.Request, info *relaycommon.RelayInfo) bool {
+	r := codexSession(c)
+	if r == nil {
+		return true
+	}
+	if info.ChannelType != constant.ChannelTypeCodex || info.ChannelSetting.PassThroughBodyEnabled ||
+		(info.UsingGroup != "" && info.UsingGroup != "auto" && info.UsingGroup != r.group) {
+		return false
+	}
+	identity := RelayAccountIdentity(&model.Channel{Type: info.ChannelType}, info.ApiKey)
+	next := channelAccountAffinity{ChannelID: info.ChannelId, Identity: identity, Group: r.group, SessionKey: r.key}
+	if r.bound.Identity != "" {
+		if r.switching && identity == r.bound.Identity || !r.switching && next != r.bound {
+			return false
+		}
+	}
+	if identity == "" || !r.claim(c.Request.Context(), next) {
+		return false
+	}
+	sid := codexDigest("session", r.key, identity)
+	req.Header.Set("Session_id", sid)
+	if req.Header.Get("Thread_id") != "" {
+		req.Header.Set("Thread_id", sid)
+	}
+	// Upstream turn state belongs to the old account after a switch.
+	if r.switching {
+		req.Header.Del("X-Codex-Turn-State")
+	}
+	r.switched = r.switching
+	r.bound = next
+	return true
+}
+
+func RecordCodexResponseOwner(c *gin.Context, id string) {
+	r := codexSession(c)
+	if r != nil && r.bound.Identity != "" && id != "" {
+		err := r.cache.accounts.SetWithTTL("response:"+codexDigest(r.namespace, id), r.bound, time.Duration(r.cache.defaultTTLSeconds)*time.Second)
+		if err != nil {
+			common.SysError("Codex response owner cache write failed")
+		}
+	}
+}
+
+func CodexSessionRetryAllowed(c *gin.Context, apiErr *types.NewAPIError) bool {
+	r := codexSession(c)
+	if r == nil {
+		return true
+	}
+	state := RelayFailoverFromContext(c.Request.Context())
+	if state == nil || !state.ResponseRefused || len(state.Attempts) != 1 || r.continuation ||
+		apiErr.UpstreamStatusCode != http.StatusTooManyRequests || apiErr.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	provider := apiErr.ToOpenAIError()
+	code := string(apiErr.GetErrorCode())
+	if code != model.CodexQuotaRouteLimitCode && provider.Type != model.CodexQuotaRouteLimitCode &&
+		provider.Type != "account_rate_limit_exceeded" && code != "account_rate_limit_exceeded" {
+		return false
+	}
+	r.switching = true
+	return true
+}
