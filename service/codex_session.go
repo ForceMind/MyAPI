@@ -28,6 +28,8 @@ type codexSessionRoute struct {
 	bound                   channelAccountAffinity
 	continuation, switching bool
 	switched                bool
+	outboundIdentity        string
+	previousDigest          string
 }
 
 func codexSession(c *gin.Context) *codexSessionRoute {
@@ -113,6 +115,7 @@ func SelectCodexSession(c *gin.Context, fallback *model.Channel, group, name str
 			return nil
 		}
 		route.key, route.bound, route.continuation = owner.SessionKey, owner, true
+		route.previousDigest = codexDigest(ns, previous)
 	} else {
 		if seed == "" {
 			// One-shot requests without usable input must never share a binding.
@@ -218,6 +221,14 @@ func IsolateCodexSession(c *gin.Context, info *relaycommon.RelayInfo, data []byt
 	if err := common.Unmarshal(data, &body); err != nil || body == nil {
 		return nil, ErrRelayEligibilityChanged
 	}
+	var previous string
+	if raw := body["previous_response_id"]; len(raw) > 0 && common.Unmarshal(raw, &previous) != nil {
+		return nil, ErrRelayEligibilityChanged
+	}
+	if (previous != "") != r.continuation || r.continuation && codexDigest(r.namespace, previous) != r.previousDigest {
+		return nil, ErrRelayEligibilityChanged
+	}
+	r.outboundIdentity = identity
 	var instructions string
 	if raw := body["instructions"]; len(raw) > 0 && common.Unmarshal(raw, &instructions) != nil {
 		return nil, ErrRelayEligibilityChanged
@@ -226,6 +237,23 @@ func IsolateCodexSession(c *gin.Context, info *relaycommon.RelayInfo, data []byt
 	body["instructions"], _ = common.Marshal(prefix + instructions)
 	body["prompt_cache_key"], _ = common.Marshal(codexDigest("cache", r.key, identity))
 	return common.Marshal(body)
+}
+
+// ApplyCodexSessionHeaders finalizes account isolation before dispatch guards
+// inspect the request. BindCodexSession then verifies the same wire identity.
+func ApplyCodexSessionHeaders(c *gin.Context, req *http.Request) {
+	r := codexSession(c)
+	if r == nil || r.outboundIdentity == "" {
+		return
+	}
+	sid := codexDigest("session", r.key, r.outboundIdentity)
+	req.Header.Set("Session_id", sid)
+	if req.Header.Get("Thread_id") != "" {
+		req.Header.Set("Thread_id", sid)
+	}
+	if r.switching {
+		req.Header.Del("X-Codex-Turn-State")
+	}
 }
 
 // BindCodexSession runs after channel and key selection, before any upstream I/O.
@@ -245,17 +273,10 @@ func BindCodexSession(c *gin.Context, req *http.Request, info *relaycommon.Relay
 			return false
 		}
 	}
-	if identity == "" || !r.claim(c.Request.Context(), next) {
+	if identity == "" || r.outboundIdentity != identity ||
+		req.Header.Get("Session_id") != codexDigest("session", r.key, identity) ||
+		!r.claim(c.Request.Context(), next) {
 		return false
-	}
-	sid := codexDigest("session", r.key, identity)
-	req.Header.Set("Session_id", sid)
-	if req.Header.Get("Thread_id") != "" {
-		req.Header.Set("Thread_id", sid)
-	}
-	// Upstream turn state belongs to the old account after a switch.
-	if r.switching {
-		req.Header.Del("X-Codex-Turn-State")
 	}
 	r.switched = r.switching
 	r.bound = next

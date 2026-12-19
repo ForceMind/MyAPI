@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCodexSessionSwitchOnlyOnConfirmedAccountRefusal(t *testing.T) {
+func TestCodexChatSessionSwitchOnlyOnConfirmedAccountRefusal(t *testing.T) {
 	for _, code := range []string{"usage_limit_reached", "account_rate_limit_exceeded", "rate_limit_exceeded", "unknown"} {
 		t.Run(code, func(t *testing.T) {
 			t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
@@ -68,7 +68,7 @@ func TestCodexSessionSwitchOnlyOnConfirmedAccountRefusal(t *testing.T) {
 	}
 }
 
-func TestCodexSessionStopsAfterSecondRefusal(t *testing.T) {
+func TestCodexChatSessionStopsAfterSecondRefusal(t *testing.T) {
 	t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
 	f := newCodexSessionHeadersFixture(t, codexTwinModel, false, false, "", func(f *codexSessionHeadersFixture) {
 		f.observedBodies = make(chan []byte, 4)
@@ -86,7 +86,7 @@ func TestCodexSessionStopsAfterSecondRefusal(t *testing.T) {
 	require.Equal(t, "B", sends[1].Account)
 }
 
-func TestCodexSessionResponsesOwnerAndIsolation(t *testing.T) {
+func TestCodexSessionHeadersResponsesOwnerAndIsolation(t *testing.T) {
 	t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
 	f := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
 	codexTwinAddAccount(t, f, true)

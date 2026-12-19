@@ -182,17 +182,17 @@ function TokenBudgetSession(props: {
         className='flex h-dvh max-h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-[620px] [&_[data-slot=button]]:min-h-11 [&_[data-slot=button]]:min-w-11 [&_[data-slot=input]]:min-h-11 [&_[data-slot=select-trigger]]:min-h-11 [&_[data-slot=native-select]]:min-h-11 [&_[data-slot=checkbox]]:after:-inset-3.5 [&_[data-slot=radio-group-item]]:after:-inset-3.5 [&_[data-slot=dialog-close]]:min-h-11 [&_[data-slot=dialog-close]]:min-w-11'
         showCloseButton={!mutation.isPending}
       >
-        <DialogHeader className='min-w-0 shrink-0 border-b px-4 py-4 pr-16 sm:px-6 sm:pr-16'>
+        <DialogHeader className='min-w-0 shrink-0 border-b px-4 py-3 pr-16 sm:px-6 sm:py-4 sm:pr-16'>
           <DialogTitle className='pr-12'>
             {t('API Key usage budgets')}
           </DialogTitle>
           <DialogDescription>{t('Existing quota limits remain active.')}</DialogDescription>
         </DialogHeader>
-        <section role='region' tabIndex={0} aria-label={t('Usage budget task')} className='flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-5 [overflow-wrap:anywhere] sm:px-6'>
+        <section role='region' tabIndex={0} aria-label={t('Usage budget task')} className='flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-4 py-3 [overflow-wrap:anywhere] sm:gap-4 sm:px-6 sm:py-5'>
         {data?.policy.user_id === props.userId && props.quotaEditor}
         {(strict || fee || threshold) && <section
           aria-label={t('Budget types and scope')}
-          className='bg-primary/5 flex min-w-0 flex-col gap-2 rounded-md border p-3 text-sm'
+          className='bg-primary/5 flex min-w-0 flex-col gap-1 rounded-md border p-2 text-sm sm:gap-2 sm:p-3'
         >
           {strict && fee && <p>
             {t(
