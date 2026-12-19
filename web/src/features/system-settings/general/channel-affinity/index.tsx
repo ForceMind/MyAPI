@@ -162,21 +162,28 @@ interface Props {
 export function ChannelAffinitySection(props: Props) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
+  const {
+    'channel_affinity_setting.enabled': savedEnabled,
+    'channel_affinity_setting.switch_on_success': savedSwitch,
+    'channel_affinity_setting.keep_on_channel_disabled': savedKeep,
+    'channel_affinity_setting.max_entries': savedMax,
+    'channel_affinity_setting.default_ttl_seconds': savedTtl,
+  } = props.defaultValues
 
   const [enabled, setEnabled] = useState(
-    props.defaultValues['channel_affinity_setting.enabled']
+    savedEnabled
   )
   const [switchOnSuccess, setSwitchOnSuccess] = useState(
-    props.defaultValues['channel_affinity_setting.switch_on_success']
+    savedSwitch
   )
   const [keepOnChannelDisabled, setKeepOnChannelDisabled] = useState(
-    props.defaultValues['channel_affinity_setting.keep_on_channel_disabled']
+    savedKeep
   )
   const [maxEntries, setMaxEntries] = useState(
-    props.defaultValues['channel_affinity_setting.max_entries']
+    savedMax
   )
   const [defaultTtl, setDefaultTtl] = useState(
-    props.defaultValues['channel_affinity_setting.default_ttl_seconds']
+    savedTtl
   )
   const savedRules = props.defaultValues['channel_affinity_setting.rules'] || '[]'
   const [rules, setRules] = useState(() => parseRules(savedRules) ?? [])
@@ -196,27 +203,27 @@ export function ChannelAffinitySection(props: Props) {
   const [fillTemplateDialogOpen, setFillTemplateDialogOpen] = useState(false)
 
   useEffect(() => {
-    setEnabled(props.defaultValues['channel_affinity_setting.enabled'])
+    setEnabled(savedEnabled)
     setSwitchOnSuccess(
-      props.defaultValues['channel_affinity_setting.switch_on_success']
+      savedSwitch
     )
     setKeepOnChannelDisabled(
-      props.defaultValues['channel_affinity_setting.keep_on_channel_disabled']
+      savedKeep
     )
-    setMaxEntries(props.defaultValues['channel_affinity_setting.max_entries'])
+    setMaxEntries(savedMax)
     setDefaultTtl(
-      props.defaultValues['channel_affinity_setting.default_ttl_seconds']
+      savedTtl
     )
     const parsed = parseRules(savedRules)
     setRules(parsed ?? [])
     setJsonText(parsed ? formatRules(parsed) : savedRules)
     if (!parsed) setEditMode('json')
   }, [
-    props.defaultValues['channel_affinity_setting.enabled'],
-    props.defaultValues['channel_affinity_setting.switch_on_success'],
-    props.defaultValues['channel_affinity_setting.keep_on_channel_disabled'],
-    props.defaultValues['channel_affinity_setting.max_entries'],
-    props.defaultValues['channel_affinity_setting.default_ttl_seconds'],
+    savedEnabled,
+    savedSwitch,
+    savedKeep,
+    savedMax,
+    savedTtl,
     savedRules,
   ])
 
@@ -297,7 +304,7 @@ export function ChannelAffinitySection(props: Props) {
     try {
       const updates: { key: string; value: string }[] = []
 
-      if (enabled !== props.defaultValues['channel_affinity_setting.enabled']) {
+      if (enabled !== savedEnabled) {
         updates.push({
           key: 'channel_affinity_setting.enabled',
           value: String(enabled),
@@ -305,7 +312,7 @@ export function ChannelAffinitySection(props: Props) {
       }
       if (
         switchOnSuccess !==
-        props.defaultValues['channel_affinity_setting.switch_on_success']
+        savedSwitch
       ) {
         updates.push({
           key: 'channel_affinity_setting.switch_on_success',
@@ -314,7 +321,7 @@ export function ChannelAffinitySection(props: Props) {
       }
       if (
         keepOnChannelDisabled !==
-        props.defaultValues['channel_affinity_setting.keep_on_channel_disabled']
+        savedKeep
       ) {
         updates.push({
           key: 'channel_affinity_setting.keep_on_channel_disabled',
@@ -323,7 +330,7 @@ export function ChannelAffinitySection(props: Props) {
       }
       if (
         maxEntries !==
-        props.defaultValues['channel_affinity_setting.max_entries']
+        savedMax
       ) {
         updates.push({
           key: 'channel_affinity_setting.max_entries',
@@ -332,7 +339,7 @@ export function ChannelAffinitySection(props: Props) {
       }
       if (
         defaultTtl !==
-        props.defaultValues['channel_affinity_setting.default_ttl_seconds']
+        savedTtl
       ) {
         updates.push({
           key: 'channel_affinity_setting.default_ttl_seconds',
