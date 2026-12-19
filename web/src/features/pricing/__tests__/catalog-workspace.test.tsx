@@ -152,7 +152,10 @@ describe('model catalog shared navigation', () => {
     await screen.findByRole('alert')
     pricingRequest = async () => ({ data: emptyPricing })
     await user.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(await screen.findByRole('heading', { name: 'No models are available in this catalog.' })).toBeVisible()
+    const heading = await screen.findByRole('heading', {
+      name: 'No models are available in this catalog.',
+    })
+    await waitFor(() => expect(heading).toBeVisible())
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -163,7 +166,10 @@ describe('model catalog shared navigation', () => {
     expect(screen.queryByText('Returned models')).not.toBeInTheDocument()
     expect(screen.queryByText('This site currently has 0 models enabled')).not.toBeInTheDocument()
     await act(async () => { resolve({ data: emptyPricing }) })
-    expect(await screen.findByRole('heading', { name: 'No models are available in this catalog.' })).toBeVisible()
+    const heading = await screen.findByRole('heading', {
+      name: 'No models are available in this catalog.',
+    })
+    await waitFor(() => expect(heading).toBeVisible())
   })
 
   it('shows application-level read failures as retryable errors', async () => {

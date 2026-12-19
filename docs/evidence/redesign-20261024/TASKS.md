@@ -11,6 +11,7 @@
 - [x] 亲和设置页修复 JSON 草稿追加规则丢失、无效来源导致渲染失败、缓存计数漏掉 Chat 与 Redis 容量显示为零的问题。显示尚未更新的有效容量与 TTL。内存、Redis 与 Chromium 回归通过。
 - [x] 基线 Actions 50428668775 的 12 个作业通过，前端额度测试缺少 GET /api/token/auto-groups，七语种标题仍查旧 dialog，且后续编辑关闭的额度框。补齐合成响应，按 sheet 实际入口检查相同断言，b84efa4 常规 CI 50434475325 全通过，Chromium 50437712980 通过 33 条共享流程与 42 个设置入口，320px 额度说明下沿 875px 被页脚遮挡。收紧手机间距，保留字号、触控区与遮挡断言。发送前校验会话头和请求体使用同一账号，续接归属不允许被参数覆盖。生产仅只读。
 - [x] 最终代码 `39e9880b62e0ea5ae9babc3270f58822a88016a1` 通过 [常规 CI 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50442289279)、[双端联调](https://github.com/ForceMind/MyAPI/actions/runs/50442289228) 和 [含 Chromium 的 13 项](https://github.com/ForceMind/MyAPI/actions/runs/50444840134)。假上游核验 `usage_limit_reached`、`account_rate_limit_exceeded` 仅切一次，成功只扣一笔，普通及未知 429 不切号。原生续接必须命中同一账号。回归覆盖现有测试与上述场景，未主动访问真实供应商，未验证真实上游缓存命中或上线效果。
+- [x] 文档跟进 121d1eb 的 Actions 50448306809 暴露目录空状态测试时序问题。PageTransition 初始透明度为 0，标题挂载后仍需等待可见。加载完成和重试两条路径沿用相邻测试的 waitFor 可见性断言，产品代码不变。
 
 ### Full 合并上线（2026-12-18）
 
