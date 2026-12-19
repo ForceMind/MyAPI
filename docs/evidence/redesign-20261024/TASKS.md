@@ -8,8 +8,9 @@
 - [x] 历史。New API v1.0.0-rc.25 与 0d7af396（8 月 28 日）默认规则文件同一 blob a925a847，Codex 只匹配 Responses 的 prompt_cache_key。018e453f（10 月 5 日）新增多账号故障切换，6d0cc40b（12 月 5 日）增加 Chat 成功后优先复用。sub2api aa5d53fe 还识别多个会话头并优先续接，账号不合格时也可回退。未定位到一次确定的线上回归提交。
 - [x] 新开关 `MYAPI_CODEX_SESSION_AFFINITY_ENABLED` 默认关闭，沿用总亲和开关。Codex Chat 转 Responses 和原生 Responses 在非透传模式下优先识别会话头、prompt_cache_key，再按首条用户内容推断。用户、Key 和凭据版本隔离。管理员日志仅增加会话指纹和切换标记。无明确标识时，同首条内容可能合并，历史被裁剪时可能拆开。有效期与容量沿用亲和缓存，内存重启不保留。
 - [x] 经确认，已耗尽账号在选择时排除，明确账号级 429 且未输出时按已有重试预算最多换一次。其他 429、断流、超时、未知续接归属不换号重放。上游 instructions 增加不含账号原文的固定前缀，同时隔离 session、thread 和 prompt_cache_key。增加少量输入，实际缓存命中由上游决定。仅在 Actions 验证合成流量，无生产写入。
-- [x] 亲和设置页修复 JSON 草稿追加规则丢失、无效来源导致渲染失败、缓存计数漏掉 Chat 与 Redis 容量显示为零的问题。显示尚未更新的有效容量与 TTL。新增内存、Redis 与 Chromium 回归，待 Actions 验证。
-- [ ] 基线 Actions 50428668775 的 12 个作业通过，前端额度测试缺少 GET /api/token/auto-groups，七语种标题仍查旧 dialog，且后续编辑关闭的额度框。补齐合成响应，按 sheet 实际入口检查相同断言，b84efa4 常规 CI 50434475325 全通过，Chromium 50437712980 通过 33 条共享流程与 42 个设置入口，320px 额度说明下沿 875px 被页脚遮挡。收紧手机间距，保留字号、触控区与遮挡断言。发送前校验会话头和请求体使用同一账号，续接归属不允许被参数覆盖。待最终 Actions 复验，生产仅只读。
+- [x] 亲和设置页修复 JSON 草稿追加规则丢失、无效来源导致渲染失败、缓存计数漏掉 Chat 与 Redis 容量显示为零的问题。显示尚未更新的有效容量与 TTL。内存、Redis 与 Chromium 回归通过。
+- [x] 基线 Actions 50428668775 的 12 个作业通过，前端额度测试缺少 GET /api/token/auto-groups，七语种标题仍查旧 dialog，且后续编辑关闭的额度框。补齐合成响应，按 sheet 实际入口检查相同断言，b84efa4 常规 CI 50434475325 全通过，Chromium 50437712980 通过 33 条共享流程与 42 个设置入口，320px 额度说明下沿 875px 被页脚遮挡。收紧手机间距，保留字号、触控区与遮挡断言。发送前校验会话头和请求体使用同一账号，续接归属不允许被参数覆盖。生产仅只读。
+- [x] 最终代码 `39e9880b62e0ea5ae9babc3270f58822a88016a1` 通过 [常规 CI 12 项](https://github.com/ForceMind/MyAPI/actions/runs/50442289279)、[双端联调](https://github.com/ForceMind/MyAPI/actions/runs/50442289228) 和 [含 Chromium 的 13 项](https://github.com/ForceMind/MyAPI/actions/runs/50444840134)。假上游核验 `usage_limit_reached`、`account_rate_limit_exceeded` 仅切一次，成功只扣一笔，普通及未知 429 不切号。原生续接必须命中同一账号。回归覆盖现有测试与上述场景，未主动访问真实供应商，未验证真实上游缓存命中或上线效果。
 
 ### Full 合并上线（2026-12-18）
 
