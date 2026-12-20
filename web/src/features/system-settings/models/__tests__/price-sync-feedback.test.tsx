@@ -15,7 +15,7 @@ vi.mock('../upstream-ratio-sync-table', () => ({
   UpstreamRatioSyncTable: (props: {
     onSelectValue: (model: string, field: string, value: string, source: string) => void
   }) => (
-    <button onClick={() => props.onSelectValue('synthetic', 'billing_expr', 'tokens', 'fixture')}>
+    <button type="button" onClick={() => props.onSelectValue('synthetic', 'billing_expr', 'tokens', 'fixture')}>
       Select expression
     </button>
   ),
