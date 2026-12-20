@@ -41,12 +41,24 @@ func codexSession(c *gin.Context) *codexSessionRoute {
 	return route
 }
 
+// CodexSessionActive reports whether this request has an actual route binding
+// policy. A global flag alone does not cover channel and protocol exclusions.
+func CodexSessionActive(c *gin.Context) bool {
+	return codexSession(c) != nil
+}
+
 func codexDigest(parts ...string) string {
 	data, _ := common.Marshal(parts)
 	return common.GenerateHMAC("codex-session-v1:" + string(data))
 }
 
 func codexSessionSeed(c *gin.Context) (string, string, bool) {
+	if c.Request.URL.Path == "/v1/chat/completions" {
+		raw, _ := c.Get(codexChatAffinityScopeKey)
+		if scope, ok := raw.(codexChatAffinityScope); ok && scope.sessionSeed != "" {
+			return scope.sessionSeed, "", true
+		}
+	}
 	var req struct {
 		PromptCacheKey string          `json:"prompt_cache_key"`
 		Previous       string          `json:"previous_response_id"`
@@ -56,34 +68,38 @@ func codexSessionSeed(c *gin.Context) (string, string, bool) {
 	if common.UnmarshalBodyReusable(c, &req) != nil {
 		return "", "", false
 	}
+	return codexSessionSeedFromInput(c, req.PromptCacheKey, req.Messages, req.Input), req.Previous, true
+}
+
+func codexSessionSeedFromInput(c *gin.Context, promptCacheKey string, messages []dto.Message, input json.RawMessage) string {
 	for _, name := range []string{"Session_id", "Thread_id", "Conversation_id", "X-Session-Affinity", "X-Session-Id", "X-Opencode-Session", "X-Conversation-Id"} {
 		if id := strings.TrimSpace(c.GetHeader(name)); id != "" {
-			return codexDigest("session", id), req.Previous, true
+			return codexDigest("session", id)
 		}
 	}
-	if key := strings.TrimSpace(req.PromptCacheKey); key != "" {
-		return codexDigest("prompt", key), req.Previous, true
+	if key := strings.TrimSpace(promptCacheKey); key != "" {
+		return codexDigest("prompt", key)
 	}
 	if c.Request.URL.Path == "/v1/responses" {
 		var text string
-		if common.Unmarshal(req.Input, &text) == nil && text != "" {
+		if common.Unmarshal(input, &text) == nil && text != "" {
 			data, _ := common.Marshal(text)
-			return codexDigest("message", string(data)), req.Previous, true
+			return codexDigest("message", string(data))
 		}
-		if common.Unmarshal(req.Input, &req.Messages) != nil {
-			return "", req.Previous, true
+		if common.Unmarshal(input, &messages) != nil {
+			return ""
 		}
 	}
-	for _, msg := range req.Messages {
+	for _, msg := range messages {
 		if msg.Role == "user" && msg.Content != nil {
 			data, err := common.Marshal(msg.Content)
 			if err == nil {
-				return codexDigest("message", string(data)), req.Previous, true
+				return codexDigest("message", string(data))
 			}
 			break
 		}
 	}
-	return "", req.Previous, true
+	return ""
 }
 
 // SelectCodexSession runs inside the already authorized routing group. A missing

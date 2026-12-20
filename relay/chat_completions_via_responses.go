@@ -80,6 +80,11 @@ func seedCodexChatCacheIdentity(c *gin.Context, info *relaycommon.RelayInfo, req
 		!common.GetEnvOrDefaultBool("MYAPI_CODEX_CHAT_DEFAULT_CACHE_IDENTITY_ENABLED", false) {
 		return
 	}
+	// The final session owns both values. Only override rules can consume
+	// legacy defaults between this point and IsolateCodexSession.
+	if len(info.ParamOverride) == 0 && len(info.HeadersOverride) == 0 && !info.UseRuntimeHeadersOverride && service.CodexSessionActive(c) {
+		return
+	}
 	// Never derive an account namespace from rotating access/refresh tokens.
 	key, err := codex.ParseOAuthKey(info.ApiKey)
 	if err != nil || strings.TrimSpace(key.AccountID) == "" {

@@ -22,12 +22,11 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import useDialogState from '@/hooks/use-dialog'
-import { getFreshAuthHeaders } from '@/lib/auth-session'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { fetchTokenKey, fetchTokenKeysBatch } from '../api'
 import { ERROR_MESSAGES } from '../constants'
-import { useKeyMaintenanceSession } from '../hooks/use-key-maintenance-session'
+import { readKeyForCopy, useKeyMaintenanceSession } from '../hooks/use-key-maintenance-session'
 import type { ApiKey, ApiKeysDialogType } from '../types'
 
 type ApiKeysContextType = {
@@ -101,17 +100,14 @@ export function ApiKeysProvider(props: {
       const request = (async () => {
         setLoadingKeys((prev) => ({ ...prev, [id]: true }))
         try {
-          // Refresh before the sensitive read. Never replay a rejected reveal.
-          if (useAuthStore.getState().auth.accessToken) {
-            await getFreshAuthHeaders()
-            if (!isCurrentSession()) return null
-          }
-          const res = await fetchTokenKey(id, {
-            skipErrorHandler: true,
-            skipBusinessError: true,
-            skipAuthRefresh: true,
-          })
-          if (!isCurrentSession()) return null
+          const res = await readKeyForCopy(isCurrentSession, () =>
+            fetchTokenKey(id, {
+              skipErrorHandler: true,
+              skipBusinessError: true,
+              skipAuthRefresh: true,
+            })
+          )
+          if (!res || !isCurrentSession()) return null
           if (res.success && res.data?.key) {
             const fullKey = `sk-${res.data.key}`
             setResolvedKeys((prev) => ({ ...prev, [id]: fullKey }))
@@ -164,12 +160,14 @@ export function ApiKeysProvider(props: {
       }
 
       try {
-        const res = await fetchTokenKeysBatch(uncachedIds, {
-          skipErrorHandler: true,
-          skipBusinessError: true,
-          skipAuthRefresh: true,
-        })
-        if (!isCurrentSession()) return {}
+        const res = await readKeyForCopy(isCurrentSession, () =>
+          fetchTokenKeysBatch(uncachedIds, {
+            skipErrorHandler: true,
+            skipBusinessError: true,
+            skipAuthRefresh: true,
+          })
+        )
+        if (!res || !isCurrentSession()) return {}
         if (res.success && res.data?.keys) {
           const newKeys: Record<number, string> = {}
           for (const [idStr, key] of Object.entries(res.data.keys)) {

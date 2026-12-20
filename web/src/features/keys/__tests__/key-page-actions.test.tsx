@@ -16,6 +16,7 @@ import {
   readPlaygroundKeyHandoff,
 } from '@/features/playground/lib/playground-key-handoff'
 import { api } from '@/lib/api'
+import * as authSession from '@/lib/auth-session'
 import { useAuthStore } from '@/stores/auth-store'
 import { useInspectorStore } from '@/stores/inspector-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -209,6 +210,22 @@ test('copy reads this page’s Key only after a user click', async () => {
   )
   expect(mocks.post).toHaveBeenCalledOnce()
   expect(mocks.post).toHaveBeenCalledWith('/api/token/21/key', undefined, { skipAuthRefresh: true })
+})
+
+test('detail copy stops before reading a Key if the role changes during renewal', async () => {
+  mount()
+  const user = userEvent.setup()
+  const clipboard = vi.spyOn(navigator.clipboard, 'writeText')
+  const { page } = await openKeyPage()
+  useAuthStore.setState(({ auth }) => ({ auth: { ...auth, accessToken: 'expiring' } }))
+  const refresh = vi.spyOn(authSession, 'getFreshAuthHeaders').mockImplementation(async () => {
+    signIn(1)
+    return {}
+  })
+  await user.click(within(page).getByRole('button', { name: 'Copy Key' }))
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(mocks.post).not.toHaveBeenCalled()
+  expect(clipboard).not.toHaveBeenCalled()
 })
 
 test('an unknown status write locks the toggle until the current state is reloaded', async () => {

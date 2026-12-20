@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -21,8 +22,9 @@ const codexChatCachePrefix = "codex-chat:v1:"
 const codexChatAffinityScopeKey = "codex_chat_affinity_scope"
 
 type codexChatAffinityScope struct {
-	modelName string
-	digest    [sha256.Size]byte
+	modelName   string
+	digest      [sha256.Size]byte
+	sessionSeed string
 }
 
 func codexChatAffinityScopeFromRequest(c *gin.Context, modelName string) (codexChatAffinityScope, bool) {
@@ -31,7 +33,10 @@ func codexChatAffinityScopeFromRequest(c *gin.Context, modelName string) (codexC
 	if userID <= 0 || tokenID <= 0 {
 		return codexChatAffinityScope{}, false
 	}
-	var request dto.GeneralOpenAIRequest
+	var request struct {
+		dto.GeneralOpenAIRequest
+		Previous json.RawMessage `json:"previous_response_id"`
+	}
 	if common.UnmarshalBodyReusable(c, &request) != nil || request.Model == "" {
 		return codexChatAffinityScope{}, false
 	}
@@ -39,7 +44,7 @@ func codexChatAffinityScopeFromRequest(c *gin.Context, modelName string) (codexC
 	if session == "" {
 		session = strings.TrimSpace(c.GetHeader("Thread_id"))
 	}
-	input, ok := relaycommon.CodexChatSessionInput(&request, session)
+	input, ok := relaycommon.CodexChatSessionInput(&request.GeneralOpenAIRequest, session)
 	if !ok {
 		return codexChatAffinityScope{}, false
 	}
@@ -58,7 +63,13 @@ func codexChatAffinityScopeFromRequest(c *gin.Context, modelName string) (codexC
 		return codexChatAffinityScope{}, false
 	}
 	digest, err := common.CanonicalJSONObjectDigest(payload)
-	return codexChatAffinityScope{modelName: modelName, digest: digest}, err == nil
+	scope := codexChatAffinityScope{modelName: modelName, digest: digest}
+	// Share the decoded Chat input, not the legacy key or the request body.
+	// A continuation still needs the session parser's strict owner checks.
+	if err == nil && len(request.Previous) == 0 && common.GetEnvOrDefaultBool("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", false) {
+		scope.sessionSeed = codexSessionSeedFromInput(c, request.PromptCacheKey, request.Messages, nil)
+	}
+	return scope, err == nil
 }
 
 func (scope codexChatAffinityScope) cacheKey(group string) string {

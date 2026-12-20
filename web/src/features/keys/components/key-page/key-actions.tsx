@@ -30,7 +30,7 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { fetchTokenKey, updateApiKeyStatus } from '../../api'
 import { API_KEY_STATUS } from '../../constants'
-import { useKeyMaintenanceSession } from '../../hooks/use-key-maintenance-session'
+import { readKeyForCopy, useKeyMaintenanceSession } from '../../hooks/use-key-maintenance-session'
 import { getKeyCondition } from '../../lib/key-condition'
 import type { ApiKey } from '../../types'
 import { useApiKeys } from '../api-keys-provider'
@@ -77,8 +77,10 @@ export function KeyActions(props: {
     if (copying || !isCurrentSession()) return
     setCopying(true)
     try {
-      const response = await fetchTokenKey(props.apiKey.id, { skipAuthRefresh: true })
-      if (!isCurrentSession()) return
+      const response = await readKeyForCopy(isCurrentSession, () =>
+        fetchTokenKey(props.apiKey.id, { skipAuthRefresh: true })
+      )
+      if (!response || !isCurrentSession()) return
       if (!response.success || !response.data?.key) {
         throw new Error('Key unavailable')
       }

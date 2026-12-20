@@ -872,7 +872,7 @@ func AppendChannelAffinityAdminInfo(c *gin.Context, adminInfo map[string]interfa
 }
 
 func RecordChannelAffinity(c *gin.Context, channelID int) {
-	if codexSession(c) != nil {
+	if CodexSessionActive(c) {
 		return
 	}
 	if channelID <= 0 {

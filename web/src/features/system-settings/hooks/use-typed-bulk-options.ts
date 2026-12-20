@@ -117,7 +117,7 @@ function readRevision(data: TypedBulkRevisionResponse | undefined): number {
  * - 400: surfaces the server-side validation message.
  * - Success: stores the new revision and refreshes the system options cache.
  */
-export function useUpdateTypedBulkOptions() {
+export function useUpdateTypedBulkOptions(successMessage?: string) {
   const queryClient = useQueryClient()
   const reloadScope = useSettingsReloadScope()
   const initialAuth = useAuthStore.getState().auth
@@ -171,7 +171,7 @@ export function useUpdateTypedBulkOptions() {
         }
       }
 
-      if (isCurrent()) toast.success(i18next.t('Setting updated successfully'))
+      if (isCurrent()) toast.success(successMessage ?? i18next.t('Setting updated successfully'))
     },
     onError: (error: Error) => {
       markReportedOptionFailure(error)

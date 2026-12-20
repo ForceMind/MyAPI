@@ -68,6 +68,40 @@ func TestCodexChatSessionSwitchOnlyOnConfirmedAccountRefusal(t *testing.T) {
 	}
 }
 
+func TestCodexChatSessionMatchesWithAndWithoutLegacyAffinity(t *testing.T) {
+	t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
+	t.Setenv("MYAPI_CODEX_CHAT_ACCOUNT_AFFINITY_ENABLED", "true")
+	t.Setenv("MYAPI_CODEX_CHAT_DEFAULT_CACHE_IDENTITY_ENABLED", "true")
+	f := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
+	body := codexTwinChatBody(codexTwinModel, codexTwinFirstMessages)
+	explicit := strings.TrimSuffix(string(body), "}") + `,"prompt_cache_key":"synthetic-key"`
+	unknown := []byte(explicit + `,"previous_response_id":"unknown"}`)
+	codexTwinRequest(t, f, unknown, http.StatusServiceUnavailable, 0, false)
+	first, _, _ := codexTwinRequest(t, f, []byte(explicit+"}"), http.StatusOK, 1, false)
+	require.NotEmpty(t, first[0].Session)
+	require.NotEmpty(t, first[0].CacheKey)
+	require.NotEqual(t, "synthetic-key", first[0].CacheKey)
+	t.Setenv("MYAPI_CODEX_CHAT_ACCOUNT_AFFINITY_ENABLED", "false")
+	t.Setenv("MYAPI_CODEX_CHAT_DEFAULT_CACHE_IDENTITY_ENABLED", "false")
+	next, _, _ := codexTwinRequest(t, f, []byte(explicit+"}"), http.StatusOK, 1, false)
+	require.Equal(t, first[0], next[0])
+	distinct, _, _ := codexTwinRequest(t, f, body, http.StatusOK, 1, false)
+	require.NotEqual(t, first[0].CacheKey, distinct[0].CacheKey)
+	require.NotEqual(t, first[0].Session, distinct[0].Session)
+}
+
+func TestCodexChatSessionPreservesLegacyOverrideInput(t *testing.T) {
+	t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
+	t.Setenv("MYAPI_CODEX_CHAT_DEFAULT_CACHE_IDENTITY_ENABLED", "true")
+	f := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
+	override := `{"operations":[{"mode":"copy","from":"prompt_cache_key","to":"messages.0.content"}]}`
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", f.channelID).Update("param_override", override).Error)
+	sends, _, _ := codexTwinRequest(t, f, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, false)
+	require.Contains(t, sends[0].Instructions, "]\nmyapi-codex-")
+	require.NotEmpty(t, sends[0].CacheKey)
+	require.NotContains(t, sends[0].CacheKey, "myapi-codex-")
+}
+
 func TestCodexChatSessionStopsAfterSecondRefusal(t *testing.T) {
 	t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
 	f := newCodexSessionHeadersFixture(t, codexTwinModel, false, false, "", func(f *codexSessionHeadersFixture) {

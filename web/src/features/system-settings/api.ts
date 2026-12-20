@@ -60,7 +60,7 @@ export async function updateOptionsTypedBulk(
   const res = await api.put<TypedBulkOptionsUpdateResponse>(
     '/api/option/typed-bulk',
     request,
-    { skipErrorHandler: true, skipAuthRefresh: true }
+    { skipErrorHandler: true, skipBusinessError: true, skipAuthRefresh: true }
   )
   return res.data
 }

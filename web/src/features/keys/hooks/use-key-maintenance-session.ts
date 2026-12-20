@@ -8,7 +8,18 @@ License, or (at your option) any later version.
 */
 import { useCallback, useEffect, useRef } from 'react'
 
+import { getFreshAuthHeaders } from '@/lib/auth-session'
 import { useAuthStore } from '@/stores/auth-store'
+
+// Keep the last scope check and the sensitive read in the same synchronous turn.
+export async function readKeyForCopy<T>(
+  isCurrent: () => boolean,
+  read: () => Promise<T>
+): Promise<T | null> {
+  if (!isCurrent()) return null
+  if (useAuthStore.getState().auth.accessToken) await getFreshAuthHeaders()
+  return isCurrent() ? read() : null
+}
 
 export function useKeyMaintenanceSession(): () => boolean {
   const auth = useAuthStore.getState().auth

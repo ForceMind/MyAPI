@@ -232,6 +232,32 @@ test('an expired dashboard token is renewed before exactly one explicit Key read
   expect(requests).toEqual(['/api/user/auth/refresh', '/api/token/21/key'])
 })
 
+test.each(['original', 'replacement'])('batch reveal renews before reading with session %s', async (sid) => {
+  const user = userEvent.setup()
+  useAuthStore.getState().auth.setBundle({ ...bundle('original'), access_expires_at: 1 })
+  transport = async (config) => {
+    if (config.url === '/api/user/auth/refresh') {
+      refreshes.push(config)
+      return response(config, { success: true, data: { ...bundle(sid), access_token: 'renewed' } })
+    }
+    writes.push(config)
+    return response(config, { success: true, data: { keys: { 21: 'synthetic' } } })
+  }
+  render(<ApiKeysProvider><BatchReveal /></ApiKeysProvider>)
+  await user.click(screen.getByRole('button', { name: 'Reveal selected Keys' }))
+  await waitFor(() => expect(useAuthStore.getState().auth.accessToken).toBe('renewed'))
+  expect(refreshes).toHaveLength(1)
+  if (sid === 'replacement') {
+    expect(writes).toHaveLength(0)
+    return
+  }
+  await waitFor(() => expect(writes).toHaveLength(1))
+  expect(writes[0].url).toBe('/api/token/batch/keys')
+  expect(writes[0].headers.get('Authorization')).toBe('Bearer renewed')
+  expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/token/batch/keys', { ids: [21] },
+    expect.objectContaining({ skipAuthRefresh: true }))
+})
+
 test('a session change during preflight never reads the Key', async () => {
   const user = userEvent.setup()
   const copy = vi.spyOn(navigator.clipboard, 'writeText')

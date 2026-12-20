@@ -194,7 +194,7 @@ export function UpstreamRatioSync({ modelRatios }: UpstreamRatioSyncProps) {
     },
   })
 
-  const updateBilling = useUpdateTypedBulkOptions()
+  const updateBilling = useUpdateTypedBulkOptions(t('Prices synced successfully'))
   const { mutate: syncMutate, isPending: isSyncPending } = useMutation({
     mutationFn: async (updates: Array<{ key: string; value: string }>) => {
       const billing = updates.filter(({ key }) => key.startsWith('billing_setting.'))
@@ -203,16 +203,18 @@ export function UpstreamRatioSync({ modelRatios }: UpstreamRatioSyncProps) {
         const result = await updateSystemOption(update)
         if (!result.success) throw new Error(result.message)
       }
-      if (billing.length > 0) {
-        const result = await updateBilling.mutateAsync(
-          billing.map((item) => ({ ...item, type: 'string' }))
-        )
-        if (!result.success) throw new Error(result.message)
+      if (billing.length === 0) {
+        toast.success(t('Prices synced successfully'))
+        queryClient.invalidateQueries({ queryKey: ['system-options'] })
+        return
       }
+      // The revision-aware save owns feedback and refresh for the whole sync.
+      const result = await updateBilling.mutateAsync(
+        billing.map((item) => ({ ...item, type: 'string' }))
+      )
+      if (!result.success) throw new Error(result.message)
     },
     onSuccess: () => {
-      toast.success(t('Prices synced successfully'))
-      queryClient.invalidateQueries({ queryKey: ['system-options'] })
 
       setDifferences((prevDiffs) => {
         const newDiffs = { ...prevDiffs }
@@ -231,9 +233,10 @@ export function UpstreamRatioSync({ modelRatios }: UpstreamRatioSyncProps) {
 
       setResolutions({})
     },
-    onError: (error: Error) => {
+    onError: () => {
+      // The HTTP client or the bulk hook already reported the failure.
+      // Earlier non-billing writes may have succeeded before a rejection.
       queryClient.invalidateQueries({ queryKey: ['system-options'] })
-      toast.error(error.message || t('Failed to sync prices'))
     },
   })
 
