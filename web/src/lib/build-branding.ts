@@ -46,7 +46,10 @@ const buildBrandLogo = nonEmptyString(
 // They are treated as unset so a branded build does not regress to the legacy
 // product name/logo. A deliberately configured non-legacy runtime value always
 // remains authoritative.
-const LEGACY_SYSTEM_NAME_FALLBACKS = ['New API', 'NewAPI'] as const
+const LEGACY_SYSTEM_NAME_FALLBACKS = [
+  'New API', 'NewAPI', 'new-api', 'new_api',
+  'One API', 'OneAPI', 'one-api', 'one_api',
+] as const
 const LEGACY_LOGO_FALLBACKS = ['/logo.png', '/favicon.ico'] as const
 
 export const MYAPI_REPOSITORY_URL = 'https://github.com/ForceMind/MyAPI'

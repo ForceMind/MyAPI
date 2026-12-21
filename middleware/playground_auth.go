@@ -90,7 +90,7 @@ func PlaygroundKeyAuth() gin.HandlerFunc {
 			switch strings.ToLower(name) {
 			case "authorization", "cookie", "proxy-authorization", "x-api-key",
 				"x-goog-api-key", "mj-api-secret", "x-myapi-key-id", "x-auth-token", "x-access-token",
-				"sec-websocket-protocol", "new-api-user":
+				"sec-websocket-protocol", "new-api-user", "myapi-user":
 				delete(c.Request.Header, name)
 			}
 		}

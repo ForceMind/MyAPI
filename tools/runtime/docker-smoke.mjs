@@ -235,7 +235,7 @@ export async function probeRelayFixture({
   if (relay.status !== 200 || relay.body?.usage?.prompt_tokens !== 10 || relay.body?.usage?.completion_tokens !== 5 || relay.body?.usage?.total_tokens !== 15) {
     throw new Error('SMOKE_FIXTURE_RELAY_FAILED')
   }
-  const requestId = relay.headers.get('x-oneapi-request-id')
+  const requestId = relay.headers.get('x-myapi-request-id') || relay.headers.get('x-oneapi-request-id')
   if (typeof requestId !== 'string' || requestId.length === 0) throw new Error('SMOKE_FIXTURE_REQUEST_ID_MISSING')
 
   const logs = await waitForConsumeLog(expectSuccess, 'SMOKE_FIXTURE_CONSUME_LOG_MISMATCH', requestId, userHeaders)
@@ -368,7 +368,7 @@ export async function probeSelfUseRelayFixture({ baseUrl, edition, sha, username
     body: JSON.stringify({ model: fixture.model, messages: [{ role: 'user', content: 'synthetic zero-wallet request' }], max_tokens: 8, stream: false }),
   })
   if (relay.status !== 200 || relay.body?.usage?.prompt_tokens !== 10 || relay.body?.usage?.completion_tokens !== 5 || relay.body?.usage?.total_tokens !== 15) throw new Error('SMOKE_SELF_USE_RELAY_FAILED')
-  const requestId = relay.headers.get('x-oneapi-request-id')
+  const requestId = relay.headers.get('x-myapi-request-id') || relay.headers.get('x-oneapi-request-id')
   if (typeof requestId !== 'string' || !requestId) throw new Error('SMOKE_FIXTURE_REQUEST_ID_MISSING')
   const logs = await waitForConsumeLog(success, 'SMOKE_SELF_USE_LOG_MISMATCH', requestId, headers)
   const rows = fixturePageItems(logs)

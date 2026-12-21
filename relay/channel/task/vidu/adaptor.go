@@ -186,7 +186,7 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 	}
 	upstreamRequestID := ""
 	if resp.Header != nil {
-		upstreamRequestID = resp.Header.Get(common.RequestIdKey)
+		upstreamRequestID = common.GatewayRequestID(resp.Header)
 	}
 	parseInput := channel.TaskSubmitParseInput{
 		HTTPStatus:        resp.StatusCode,

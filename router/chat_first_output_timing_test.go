@@ -23,10 +23,45 @@ import (
 	"github.com/ForceMind/MyAPI/model"
 	"github.com/ForceMind/MyAPI/relay/helper"
 	"github.com/ForceMind/MyAPI/relaykit/dto"
+	"github.com/ForceMind/MyAPI/service"
 	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGatewayResponseMetadata(t *testing.T) {
+	for _, current := range []bool{false, true} {
+		headers := http.Header{}
+		headers.Set("X-Oneapi-Request-Id", "legacy-upstream")
+		headers.Set("X-New-Api-Version", "legacy-version")
+		headers.Set("X-New-Api-Other-Ratios", "legacy-ratios")
+		headers.Set("X-NewAPI-Trace", "old")
+		headers.Set("X-Test-Provider", "kept")
+		want := "legacy-upstream"
+		if current {
+			headers.Set("X-MyAPI-Request-Id", "current-upstream")
+			headers.Set("X-MyAPI-Version", "upstream-version")
+			want = "current-upstream"
+		}
+		require.Equal(t, want, common.GatewayRequestID(headers))
+		engine := gin.New()
+		engine.Use(middleware.RequestId(), middleware.Version())
+		engine.GET("/", func(c *gin.Context) {
+			service.IOCopyBytesGracefully(c, &http.Response{Header: headers, StatusCode: http.StatusOK}, []byte("{}"))
+			require.Equal(t, want, c.GetString(common.UpstreamRequestIdKey))
+		})
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		got := rec.Result().Header
+		require.Equal(t, common.Version, got.Get("X-MyAPI-Version"))
+		require.NotEmpty(t, got.Get("X-MyAPI-Request-Id"))
+		require.NotEqual(t, want, got.Get("X-MyAPI-Request-Id"))
+		require.Equal(t, "kept", got.Get("X-Test-Provider"))
+		for name := range got {
+			require.NotRegexp(t, "(?i)^x-(new|one)-?api-", name)
+		}
+	}
+}
 
 func captureChatTimingLogs(t *testing.T) func(event string) []string {
 	t.Helper()

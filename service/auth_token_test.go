@@ -117,6 +117,35 @@ func TestDashboardAccessTokenClassification(t *testing.T) {
 	assert.ErrorIs(t, err, ErrAuthTokenExpired)
 }
 
+func TestDashboardTokenBrandMigration(t *testing.T) {
+	useTestSessionSecret(t)
+	identity := AuthIdentity{UserID: 42, SessionID: "migration", UserAuthVersion: 1, SessionVersion: 1}
+	raw, _, err := IssueAccessToken(identity)
+	require.NoError(t, err)
+	claims, err := parseAuthClaims(raw, accessTokenUse, authSigningKey(accessTokenUse))
+	require.NoError(t, err)
+	require.Equal(t, "my-api", claims.Issuer)
+	require.Equal(t, jwt.ClaimStrings{"my-api-dashboard"}, claims.Audience)
+
+	claims.Issuer = "new-api"
+	mixed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(authSigningKey(accessTokenUse))
+	require.NoError(t, err)
+	_, internal, err := ParseDashboardAccessToken(mixed)
+	require.True(t, internal)
+	require.ErrorIs(t, err, ErrAuthTokenInvalid)
+
+	claims.Audience = jwt.ClaimStrings{"new-api-dashboard"}
+	legacy, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(authSigningKey(accessTokenUse))
+	require.NoError(t, err)
+	got, internal, err := ParseDashboardAccessToken(legacy)
+	require.NoError(t, err)
+	require.True(t, internal)
+	require.Equal(t, identity, got)
+	_, internal, err = ParseDashboardAccessToken(legacy + "x")
+	require.True(t, internal)
+	require.ErrorIs(t, err, ErrAuthTokenInvalid)
+}
+
 func TestSecurityProofBindsIdentityMethodAndScope(t *testing.T) {
 	useTestSessionSecret(t)
 	identity := AuthIdentity{UserID: 42, SessionID: "session-1", UserAuthVersion: 3, SessionVersion: 2}

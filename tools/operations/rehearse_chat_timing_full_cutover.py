@@ -157,7 +157,7 @@ def isolated_stream(mode, gate_binary):
             with client.getresponse() as response:
                 assert response.status == 200, f"Fixture relay returned HTTP {response.status}"
                 assert response.headers["Content-Type"].startswith("text/event-stream")
-                request_id = response.headers["X-Oneapi-Request-Id"]
+                request_id = response.headers.get("X-MyAPI-Request-Id") or response.headers["X-Oneapi-Request-Id"]
                 assert request_id and any(b"fixture-first-delta" in line for line in response)
                 print(json.dumps({"event": "first_delta", "request_id": request_id,
                                   "upstream_at": first_upstream_at, "client_at": time.time_ns() // 1_000_000}), flush=True)

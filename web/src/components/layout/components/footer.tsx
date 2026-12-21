@@ -54,6 +54,21 @@ const MYAPI_FOOTER_ATTRIBUTION_KEY = [
   'projectAttributionSuffix',
 ].join('.')
 
+export function OriginalProjectNotice() {
+  const { t } = useTranslation()
+  return (
+    <a
+      lang='en'
+      href='https://github.com/QuantumNous/new-api'
+      target='_blank'
+      rel='noopener noreferrer'
+      className='text-muted-foreground hover:text-foreground underline'
+    >
+      {t('Frontend design and development by New API contributors.')}
+    </a>
+  )
+}
+
 function FooterLinkItem(props: { link: FooterLink }) {
   const { t } = useTranslation()
   const isExternal = props.link.href.startsWith('http')
@@ -142,7 +157,8 @@ function ProjectAttribution(props: { currentYear: number; inline?: boolean }) {
       >
         {t('MyAPI')}
       </a>
-      . {t(MYAPI_FOOTER_ATTRIBUTION_KEY)}
+      . {t(MYAPI_FOOTER_ATTRIBUTION_KEY)}{' '}
+      <OriginalProjectNotice />
     </span>
   )
   if (props.inline) {

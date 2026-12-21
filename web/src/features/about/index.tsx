@@ -20,6 +20,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { PublicLayout } from '@/components/layout'
+import { OriginalProjectNotice } from '@/components/layout/components/footer'
 import { RichContent } from '@/components/rich-content'
 import { Button } from '@/components/ui/button'
 import {
@@ -39,6 +40,14 @@ import {
 import { isHttpUrl, isLikelyHtml } from '@/lib/content-format'
 
 import { getAboutContent } from './api'
+
+function AboutNotice() {
+  return (
+    <p className='text-muted-foreground mx-auto max-w-2xl py-3 text-center text-xs'>
+      <OriginalProjectNotice />
+    </p>
+  )
+}
 
 function EmptyAboutState() {
   const { t } = useTranslation()
@@ -154,6 +163,7 @@ export function About() {
     return (
       <PublicLayout>
         <EmptyAboutState />
+        <AboutNotice />
       </PublicLayout>
     )
   }
@@ -161,6 +171,7 @@ export function About() {
   if (isUrl) {
     return (
       <PublicLayout showMainContainer={false}>
+        <AboutNotice />
         <iframe
           src={rawContent}
           className='h-[calc(100svh-3.5rem)] w-full border-0'
@@ -174,6 +185,7 @@ export function About() {
   if (contentIsHtml) {
     return (
       <PublicLayout showMainContainer={false}>
+        <AboutNotice />
         <RichContent
           mode='html'
           htmlVariant='isolated'
@@ -186,6 +198,7 @@ export function About() {
 
   return (
     <PublicLayout>
+      <AboutNotice />
       <div className='min-w-0'>
         <RichContent
           mode='markdown'

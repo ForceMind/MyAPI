@@ -20,6 +20,11 @@ func TestChannelOwnerNameUsesAdaptorChannelName(t *testing.T) {
 		expected    string
 	}{
 		{
+			name:        "MyAPI",
+			channelType: constant.ChannelTypeNewAPI,
+			expected:    "myapi",
+		},
+		{
 			name:        "openai",
 			channelType: constant.ChannelTypeOpenAI,
 			expected:    "openai",

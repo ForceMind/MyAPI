@@ -93,7 +93,7 @@ test('a healthy host reports every check as ok', async () => {
     'Log directory',
     'Log disk space',
     'Access scope',
-    'Legacy NEW_API_* settings',
+    'Legacy deployment settings',
   ])
   assert.equal(byName['Docker daemon'].detail, '27.0.3')
   assert.equal(byName['Docker Compose'].detail, '2.29.1')
@@ -260,11 +260,11 @@ test('access scope warns when binding, LAN opt-in and public URL disagree', asyn
 
 test('legacy NEW_API_* variables get a migration hint', async () => {
   const none = await diagnose()
-  assert.equal(none.byName['Legacy NEW_API_* settings'].status, 'ok')
+  assert.equal(none.byName['Legacy deployment settings'].status, 'ok')
   const legacy = await diagnose({ legacyKeys: ['NEW_API_PORT', 'NEW_API_IMAGE'] })
-  assert.equal(legacy.byName['Legacy NEW_API_* settings'].status, 'warn')
-  assert.match(legacy.byName['Legacy NEW_API_* settings'].detail, /NEW_API_PORT, NEW_API_IMAGE/)
-  assert.equal(legacy.byName['Legacy NEW_API_* settings'].fix, 'run "myapi migrate --project-dir /srv/myapi" to write the MYAPI_* names')
+  assert.equal(legacy.byName['Legacy deployment settings'].status, 'warn')
+  assert.match(legacy.byName['Legacy deployment settings'].detail, /NEW_API_PORT, NEW_API_IMAGE/)
+  assert.equal(legacy.byName['Legacy deployment settings'].fix, 'run "myapi migrate --project-dir /srv/myapi" to write the MYAPI_* names')
 })
 
 test('the production command runner enforces its timeout and reports a missing executable', () => {

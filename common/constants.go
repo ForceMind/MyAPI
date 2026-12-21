@@ -231,7 +231,10 @@ var GeminiSafetySetting string
 var CohereSafetySetting string
 
 const (
-	RequestIdKey         = "X-Oneapi-Request-Id"
+	RequestIdKey         = "X-MyAPI-Request-Id"
+	LegacyRequestIdKey   = "X-Oneapi-Request-Id"
+	VersionHeader        = "X-MyAPI-Version"
+	OtherRatiosHeader    = "X-MyAPI-Other-Ratios"
 	UpstreamRequestIdKey = "X-Upstream-Request-Id"
 )
 

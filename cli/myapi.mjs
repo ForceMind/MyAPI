@@ -519,7 +519,7 @@ function migrateDeploymentEnv(args) {
     console.log(`Migrated deployment settings in ${paths.envFile}:`)
     for (const item of migrated) console.log(`  ${item}`)
   } else {
-    console.log(`No legacy NEW_API_* settings needed migration in ${paths.envFile}.`)
+    console.log(`No legacy deployment settings needed migration in ${paths.envFile}.`)
   }
   if (conflicts.length > 0) {
     console.error(
@@ -1546,7 +1546,7 @@ Usage:
 The CLI never deploys during npm install, never removes Docker volumes, and
 never prints SESSION_SECRET or API credentials. 'myapi up' pulls the pinned
 MyAPI image from GHCR. For a local build, run 'myapi build' first with
-MYAPI_BUILD_LOCAL=true (or a local/* image), then run 'myapi up'. Existing NEW_API_* deployment variables are read as
+MYAPI_BUILD_LOCAL=true (or a local/* image), then run 'myapi up'. Legacy deployment variables are read as
 compatibility aliases; migrate writes MYAPI_* settings. MYAPI_EDITION accepts
 full, lite, and lan (case-insensitive); lan is the Legacy alias of lite. Set
 MYAPI_EDITION=lite or lan for the restricted private edition (it keeps the host

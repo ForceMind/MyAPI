@@ -215,7 +215,7 @@ async function newSession(browser, origin, language = 'en', width = 1280, scope 
       const response = await nativeFetch(...args)
       const target = new URL(response.url)
       if (target.origin !== origin || target.pathname !== '/pg/chat/completions' || response.status < 400) return response
-      const requestId = response.headers.get('x-oneapi-request-id')
+      const requestId = response.headers.get('x-myapi-request-id') || response.headers.get('x-oneapi-request-id')
       if (!/^[A-Za-z0-9._:-]{1,160}$/.test(requestId || '')) return response
       // The SSE client may abort on rejection before CDP can retain its body.
       // Read a clone of this same real response first; return the original
@@ -602,7 +602,8 @@ async function sendPlayground(session, key, expectedCode) {
   const sent = request.postDataJSON()
   requireThat(sent?.model === model && sent.max_tokens === 8 && sent.stream === true &&
     request.headers()['x-myapi-key-id'] === String(key.id), 'REQUEST_MISMATCH')
-  const requestId = response.headers()['x-oneapi-request-id']
+  const headers = response.headers()
+  const requestId = headers['x-myapi-request-id'] || headers['x-oneapi-request-id']
   requireThat(typeof requestId === 'string' && /^[A-Za-z0-9._:-]{1,160}$/.test(requestId), 'REQUEST_MISMATCH')
   // The response can arrive before React attaches its new placeholder. Anchor
   // the current turn by its append index, never by the previous last message.

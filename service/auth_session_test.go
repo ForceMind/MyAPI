@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,73 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestLegacyRefreshCookieRotatesIntoCurrentSession(t *testing.T) {
+	useTestSessionSecret(t)
+	user := setupAuthSessionTestDB(t)
+	bundle, err := CreateLoginSession(user.Id, "password", "127.0.0.1", "synthetic")
+	require.NoError(t, err)
+	writer := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(writer)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/user/auth/refresh", nil)
+	c.Request.AddCookie(&http.Cookie{Name: "new_api_refresh", Value: bundle.RefreshToken})
+	raw, err := ReadRefreshCookie(c)
+	require.NoError(t, err)
+	rotated, _, err := RefreshLoginSession(raw, bundle.Session.SID, "127.0.0.1", "synthetic")
+	require.NoError(t, err)
+	require.NotEqual(t, raw, rotated.RefreshToken)
+	WriteRefreshCookie(c, rotated.RefreshToken)
+	next, _ := gin.CreateTestContext(httptest.NewRecorder())
+	next.Request = httptest.NewRequest(http.MethodPost, "/api/user/auth/refresh", nil)
+	for _, cookie := range writer.Result().Cookies() {
+		if cookie.MaxAge > 0 {
+			require.Equal(t, "myapi_refresh", cookie.Name)
+			next.Request.AddCookie(cookie)
+		}
+	}
+	read, err := ReadRefreshCookie(next)
+	require.NoError(t, err)
+	require.Equal(t, rotated.RefreshToken, read)
+	identity, err := ParseAccessToken(rotated.AccessToken)
+	require.NoError(t, err)
+	require.Equal(t, bundle.Session.SID, identity.SessionID)
+	_, _, err = ValidateLoginSession(identity)
+	require.NoError(t, err)
+}
+
+func TestRefreshCookieBrandMigration(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		writer := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(writer)
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/user/auth/refresh", nil)
+		if legacy {
+			c.Request.AddCookie(&http.Cookie{Name: "new_api_refresh", Value: "old"})
+			raw, err := ReadRefreshCookie(c)
+			require.NoError(t, err)
+			require.Equal(t, "old", raw)
+		}
+		c.Request.AddCookie(&http.Cookie{Name: "myapi_refresh", Value: "current"})
+		raw, err := ReadRefreshCookie(c)
+		require.NoError(t, err)
+		require.Equal(t, "current", raw)
+		WriteRefreshCookie(c, "next")
+		cookies := writer.Result().Cookies()
+		if legacy {
+			require.Len(t, cookies, 2)
+			require.Equal(t, "new_api_refresh", cookies[0].Name)
+			require.Negative(t, cookies[0].MaxAge)
+			require.Empty(t, cookies[0].Value)
+		} else {
+			require.Len(t, cookies, 1)
+		}
+		next := cookies[len(cookies)-1]
+		require.Equal(t, "myapi_refresh", next.Name)
+		require.Equal(t, "next", next.Value)
+		require.True(t, next.HttpOnly)
+		require.Equal(t, http.SameSiteStrictMode, next.SameSite)
+		require.Equal(t, "/api/user/auth", next.Path)
+	}
+}
 
 func setupAuthSessionTestDB(t *testing.T) *model.User {
 	t.Helper()

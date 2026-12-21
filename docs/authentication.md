@@ -2,6 +2,8 @@
 
 MyAPI 面板鉴权采用短期 Access Token、HttpOnly Refresh Cookie 与服务端登录会话控制面的组合。面板请求不再依赖 Gin session，也不再要求旧版兼容请求头（`New-Api-User`）。
 
+新签发的面板访问令牌与安全证明使用 `my-api` 签发者和 `my-api-dashboard` 受众。旧令牌只在原有效期内按原组合验证，禁止混用新旧值。浏览器使用 `myapi_refresh`，仅新 Cookie 缺失时读取 `new_api_refresh`。升级前参见[跨节点切换边界](BRAND_AUDIT.md#内部协议迁移边界)。
+
 ## 鉴权模型
 
 - Access Token 是有效期 15 分钟的 JWT，只保存在浏览器内存中，通过 `Authorization: Bearer <token>` 发送。

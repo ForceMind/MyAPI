@@ -1740,7 +1740,7 @@ for (const item of [{ status: 400, capture: true }, { status: 200, capture: fals
     const fixture = setupBrowser({ onInitScript(fn, args) { initialize = fn; options = args } })
     await browserSetup({ ...base, playwrightModule: fixture.module })
     const body = '{"error":{"code":"token_budget_unsupported_request","message":"synthetic"}}'
-    const response = new Response(body, { status: item.status, headers: { 'x-oneapi-request-id': 'observed-request' } })
+    const response = new Response(body, { status: item.status, headers: { 'x-myapi-request-id': 'observed-request' } })
     Object.defineProperty(response, 'url', { value: (item.foreign ? 'https://example.invalid' : base.baseUrl) + '/pg/chat/completions' })
     if (!item.capture) response.clone = () => assert.fail('successful streaming and foreign bodies must not be buffered')
     const window = { fetch: async () => response }

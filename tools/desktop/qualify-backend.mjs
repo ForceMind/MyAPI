@@ -117,7 +117,7 @@ function localAPI(port) {
                 return
               }
               demand(response.statusCode === 200 && (relay || value.success === true), 'DESKTOP_API_REJECTED')
-              resolve(relay ? { body: value, requestId: response.headers['x-oneapi-request-id'] } : value.data ?? null)
+              resolve(relay ? { body: value, requestId: response.headers['x-myapi-request-id'] || response.headers['x-oneapi-request-id'] } : value.data ?? null)
             } catch { reject(new Error(expectForbidden ? 'DESKTOP_ORDINARY_USER_ACCESS_BOUNDARY' : 'DESKTOP_API_REJECTED')) }
           })
         })

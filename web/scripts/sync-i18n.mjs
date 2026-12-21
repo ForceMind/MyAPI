@@ -49,6 +49,8 @@ const BRAND_AND_LITERAL_KEYS = new Set([
   'FastGPT',
   'Gemini',
   'Gemini Image 4K',
+  // Exact upstream attribution from NOTICE in every language.
+  'Frontend design and development by New API contributors.',
   'GitHub',
   'Jimeng',
   'JustSong',

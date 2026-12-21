@@ -26,8 +26,25 @@ import {
   resolveBrandName,
   resolveDocsLink,
 } from '@/lib/build-branding'
+import {
+  encodeChannelConnectionInfo,
+  parseChannelConnectionInfo,
+} from '@/lib/channel-connection-info'
 
 describe('build-time branding', () => {
+  it('exports MyAPI connection info and reads old clipboard entries', () => {
+    const data = { key: 'synthetic', url: 'https://example.test' }
+    const encoded = encodeChannelConnectionInfo(data.key, data.url)
+    expect(JSON.parse(encoded)).toEqual({ ...data, _type: 'myapi_channel_conn' })
+    expect(parseChannelConnectionInfo(encoded)).toEqual(data)
+    expect(
+      parseChannelConnectionInfo(JSON.stringify({ ...data, _type: 'newapi_channel_conn' }))
+    ).toEqual(data)
+    expect(
+      parseChannelConnectionInfo(JSON.stringify({ ...data, _type: 'unknown' }))
+    ).toBeNull()
+  })
+
   it('prefers a non-empty runtime system name', () => {
     expect(resolveBrandName('  Runtime API  ', 'Upstream API')).toBe(
       'Runtime API'
@@ -50,6 +67,9 @@ describe('build-time branding', () => {
     const buildName = getBuildBrandNameOverride()
     expect(resolveBrandName('New API', 'MyAPI')).toBe(buildName ?? 'MyAPI')
     expect(resolveBrandName('NewAPI', 'MyAPI')).toBe(buildName ?? 'MyAPI')
+    expect(resolveBrandName('OneAPI', 'MyAPI')).toBe(buildName ?? 'MyAPI')
+    expect(resolveBrandName('one-api', 'MyAPI')).toBe(buildName ?? 'MyAPI')
+    expect(resolveBrandName('OneAPI Labs', 'MyAPI')).toBe('OneAPI Labs')
   })
 
   it('applies the same precedence rules to logos', () => {

@@ -60,12 +60,12 @@ CI 应把 `blocking_count` 作为唯一失败条件；`findings` 中的 `legal`�
 
 | 协议/字段 | 当前用途 | 安全迁移方式 |
 | --- | --- | --- |
-| JWT issuer/audience 与签名域 | 令牌验证和跨节点会话一致性 | 先支持 MyAPI 新值签发与旧值只读验证，完成会话轮换后再退役旧值 |
-| `new_api_refresh` Cookie | 浏览器刷新会话 | 双 Cookie 读取、单一新 Cookie 签发，等待旧会话自然过期 |
-| `new-api:*` Redis namespace | 渠道亲和性、缓存和锁 | 双读/单写或版本化 namespace，避免切换时丢锁和缓存污染 |
+| JWT issuer/audience 与签名域 | 令牌验证和跨节点会话一致性 | 新签发使用 `my-api` 和 `my-api-dashboard`，按完整旧组合验证未过期令牌，签名域、用途、会话及版本校验不变 |
+| `new_api_refresh` Cookie | 浏览器刷新会话 | 仅签发 `myapi_refresh`。新值缺失时才读旧值，有旧 Cookie 的请求在轮换或清除时收到对应过期指令 |
+| `new-api:*` Redis namespace | 渠道亲和性、缓存和锁 | 内部保留，同源标签页的刷新锁和会话同步通道也保持不变，避免升级期间重复续期 |
 | `new_api_error`/`new_api_panic` | 客户端错误解析、服务端诊断与历史日志 | MyAPI 自有错误直接切换为 `myapi_error`/`myapi_panic`，保留 HTTP 状态、业务 `code` 和上游类型的既有处理规则。历史日志保留原值。 |
-| `X-New-Api-Other-Ratios` 等 wire header | 上游/客户端协议兼容 | 新旧 header 并读，明确弃用日期，不改变既有数值语义 |
+| `X-New-Api-Other-Ratios` 等 wire header | 上游/客户端协议兼容 | 只输出 `X-MyAPI-Version`、`X-MyAPI-Request-Id`、`X-MyAPI-Other-Ratios`。读取上游请求 ID 和配套验收工具优先新名，缺失时读 `X-Oneapi-Request-Id`。倍率值不变 |
 
-迁移前必须补充：影响面清单、双读优先级、回滚条件、跨节点部署演练和
-客户端兼容测试。法务保留项（`LICENSE`、`NOTICE`、源码版权头）不属于
-上述运行时迁移，须单独取得法律意见。
+旧客户端若直接查找旧响应头，应先升级为优先读新名、缺失再读旧名。复制连接写入 `myapi_channel_conn`，粘贴兼容 `newapi_channel_conn`。管理员自定义名称、第三方协议路径、旧数据库文件名和环境变量兼容读取不做批量替换。首页页脚和关于页按 `NOTICE` 保留原署名和链接。
+
+部署前需在隔离环境演练所有节点的协调切换。旧节点不能验证新签发的令牌，不能混合接收登录请求。升级后若刷新失败或请求追踪丢失，停止切换、恢复同版节点并核对客户端。退回旧版时已轮换的客户端可能需要重新登录。本批仅验证 dev 代码，不包含跨节点上线演练。

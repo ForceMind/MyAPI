@@ -1302,6 +1302,12 @@ func updateOptionMapWithRuntimeBridge(key string, value string, bridgePaymentRun
 }
 
 func normalizeOptionValue(key, value string) (string, error) {
+	if key == "SystemName" {
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "newapi", "new api", "new-api", "new_api", "oneapi", "one api", "one-api", "one_api":
+			return "MyAPI", nil
+		}
+	}
 	if pair, ok := groupRatioOptionPairForKey(key); ok {
 		return normalizeGroupRatioOptionValue(pair, value)
 	}

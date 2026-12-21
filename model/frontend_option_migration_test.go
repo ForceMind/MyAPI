@@ -11,6 +11,17 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestSystemNameCompatibility(t *testing.T) {
+	for _, name := range []string{"New API", "NewAPI", "one-api", " OneAPI ", "ONE_API"} {
+		got, err := normalizeOptionValue("SystemName", name)
+		require.NoError(t, err)
+		require.Equal(t, "MyAPI", got)
+	}
+	name, err := normalizeOptionValue("SystemName", "OneAPI Labs")
+	require.NoError(t, err)
+	require.Equal(t, "OneAPI Labs", name)
+}
+
 func useFrontendOptionMigrationDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	previousDB := DB

@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"math/rand"
 	"net"
+	"net/http"
 	"os"
 	"runtime/debug"
 	"strconv"
@@ -195,6 +196,14 @@ var requestIdPrefix = func() string {
 	}
 	return GetRandomString(8)
 }()
+
+// GatewayRequestID reads both generations of gateway response headers.
+func GatewayRequestID(header http.Header) string {
+	if id := header.Get(RequestIdKey); id != "" {
+		return id
+	}
+	return header.Get(LegacyRequestIdKey)
+}
 
 func NewRequestId() string {
 	return GetTimeString() + requestIdPrefix + GetRandomString(8)

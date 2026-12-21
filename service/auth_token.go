@@ -21,8 +21,10 @@ const (
 	RefreshReplayWindow   = 30 * time.Second
 	accessTokenUse        = "access"
 	securityProofTokenUse = "security_proof"
-	authTokenIssuer       = "new-api"
-	authTokenAudience     = "new-api-dashboard"
+	authTokenIssuer       = "my-api"
+	authTokenAudience     = "my-api-dashboard"
+	legacyTokenIssuer     = "new-api"
+	legacyTokenAudience   = "new-api-dashboard"
 )
 
 var (
@@ -99,7 +101,7 @@ func ParseAccessToken(raw string) (AuthIdentity, error) {
 	}, nil
 }
 
-// ParseDashboardAccessToken distinguishes new-api dashboard JWTs from opaque
+// ParseDashboardAccessToken distinguishes MyAPI dashboard JWTs from opaque
 // credentials. A token carrying the dashboard issuer, audience and a known
 // token use is always treated as internal, even when its signature, lifetime
 // or requested purpose is invalid, so it can never fall through to PAT or
@@ -116,13 +118,13 @@ func ParseDashboardAccessToken(raw string) (identity AuthIdentity, internal bool
 	}
 	audienceMatches := false
 	for _, audience := range claims.Audience {
-		if audience == authTokenAudience {
+		if audience == authTokenAudience || audience == legacyTokenAudience {
 			audienceMatches = true
 			break
 		}
 	}
 	knownTokenUse := claims.TokenUse == accessTokenUse || claims.TokenUse == securityProofTokenUse
-	if claims.Issuer != authTokenIssuer || !audienceMatches || !knownTokenUse {
+	if (claims.Issuer != authTokenIssuer && claims.Issuer != legacyTokenIssuer) || !audienceMatches || !knownTokenUse {
 		return AuthIdentity{}, false, nil
 	}
 	identity, err = ParseAccessToken(raw)
@@ -197,12 +199,21 @@ func parseAuthClaims(raw, expectedUse string, key []byte) (*authClaims, error) {
 		return nil, ErrAuthTokenInvalid
 	}
 	claims := &authClaims{}
-	parsed, err := jwt.ParseWithClaims(raw, claims, func(token *jwt.Token) (any, error) {
-		if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
-			return nil, fmt.Errorf("%w: unexpected signing method", ErrAuthTokenInvalid)
-		}
-		return key, nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithIssuer(authTokenIssuer), jwt.WithAudience(authTokenAudience), jwt.WithExpirationRequired(), jwt.WithIssuedAt(), jwt.WithLeeway(5*time.Second))
+	// Only exact issuer/audience pairs can verify. Keep the original signing
+	// domain and purpose separation while existing short-lived tokens expire.
+	verify := func(issuer, audience string) (*jwt.Token, error) {
+		return jwt.ParseWithClaims(raw, claims, func(token *jwt.Token) (any, error) {
+			if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
+				return nil, fmt.Errorf("%w: unexpected signing method", ErrAuthTokenInvalid)
+			}
+			return key, nil
+		}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithIssuer(issuer), jwt.WithAudience(audience), jwt.WithExpirationRequired(), jwt.WithIssuedAt(), jwt.WithLeeway(5*time.Second))
+	}
+	parsed, err := verify(authTokenIssuer, authTokenAudience)
+	if claims.Issuer == legacyTokenIssuer && errors.Is(err, jwt.ErrTokenInvalidIssuer) {
+		claims = &authClaims{}
+		parsed, err = verify(legacyTokenIssuer, legacyTokenAudience)
+	}
 	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {
 			return nil, ErrAuthTokenExpired

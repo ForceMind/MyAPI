@@ -12,7 +12,8 @@ import (
 	"github.com/google/uuid"
 )
 
-const RefreshCookieName = "new_api_refresh"
+const RefreshCookieName = "myapi_refresh"
+const legacyRefreshCookieName = "new_api_refresh"
 
 var (
 	ErrLoginSessionInvalid  = errors.New("login session is invalid")
@@ -288,6 +289,15 @@ func ListLoginSessions(userID int, currentSID string) ([]LoginSessionView, error
 	return views, nil
 }
 
+// ReadRefreshCookie never falls back from a present but invalid new cookie.
+func ReadRefreshCookie(c *gin.Context) (string, error) {
+	raw, err := c.Cookie(RefreshCookieName)
+	if errors.Is(err, http.ErrNoCookie) {
+		return c.Cookie(legacyRefreshCookieName)
+	}
+	return raw, err
+}
+
 func WriteRefreshCookie(c *gin.Context, rawToken string) {
 	expiresAt := time.Now().Add(LoginSessionTTL)
 	if sid, _, ok := splitRefreshToken(rawToken); ok {
@@ -299,6 +309,7 @@ func WriteRefreshCookie(c *gin.Context, rawToken string) {
 	if maxAge < 1 {
 		maxAge = 1
 	}
+	clearLegacyRefreshCookie(c)
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name:     RefreshCookieName,
 		Value:    rawToken,
@@ -312,8 +323,19 @@ func WriteRefreshCookie(c *gin.Context, rawToken string) {
 }
 
 func ClearRefreshCookie(c *gin.Context) {
+	expireRefreshCookie(c, RefreshCookieName)
+	clearLegacyRefreshCookie(c)
+}
+
+func clearLegacyRefreshCookie(c *gin.Context) {
+	if _, err := c.Cookie(legacyRefreshCookieName); err == nil {
+		expireRefreshCookie(c, legacyRefreshCookieName)
+	}
+}
+
+func expireRefreshCookie(c *gin.Context, name string) {
 	http.SetCookie(c.Writer, &http.Cookie{
-		Name:     RefreshCookieName,
+		Name:     name,
 		Value:    "",
 		Path:     "/api/user/auth",
 		MaxAge:   -1,

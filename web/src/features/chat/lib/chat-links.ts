@@ -161,7 +161,9 @@ export function resolveChatUrl({
 
   if (url.includes('{cherryConfig}')) {
     const payload = {
-      id: 'new-api',
+      id: 'my-api',
+      name: 'MyAPI',
+      type: 'openai',
       baseUrl: safeServerAddress,
       apiKey: safeApiKey,
     }
@@ -171,17 +173,20 @@ export function resolveChatUrl({
 
   if (url.includes('{aionuiConfig}')) {
     const payload = {
-      platform: 'new-api',
-      baseUrl: safeServerAddress,
-      apiKey: safeApiKey,
+      name: 'MyAPI',
+      platform: 'custom',
+      base_url: safeServerAddress,
+      api_key: safeApiKey,
     }
     const encoded = encodeURIComponent(toBase64(JSON.stringify(payload)))
     return replaceToken(url, '{aionuiConfig}', encoded)
   }
 
   if (url.includes('{deepchatConfig}')) {
+    // DeepChat treats an id as a built-in provider and rejects unknown IDs.
     const payload = {
-      id: 'new-api',
+      name: 'MyAPI',
+      type: 'openai-compatible',
       baseUrl: safeServerAddress,
       apiKey: safeApiKey,
     }

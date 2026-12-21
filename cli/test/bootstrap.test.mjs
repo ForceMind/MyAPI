@@ -125,7 +125,7 @@ test('doctor reports a healthy deployment without writing anything', async () =>
   const before = fileTree(fixture.project)
   const result = runCli(['doctor', '--project-dir', fixture.project], fixture.env)
   assert.equal(result.status, 0, result.output)
-  for (const name of ['MYAPI_EDITION', 'Docker daemon', 'Docker Compose', 'Listen port', 'Data directory', 'Data disk space', 'Log directory', 'Log disk space', 'Access scope', 'Legacy NEW_API_* settings']) {
+  for (const name of ['MYAPI_EDITION', 'Docker daemon', 'Docker Compose', 'Listen port', 'Data directory', 'Data disk space', 'Log directory', 'Log disk space', 'Access scope', 'Legacy deployment settings']) {
     assert.match(result.stdout, new RegExp(`^(?:OK|WARN)  ${name.replace(/[*]/g, '\\*')}: `, 'm'), name)
   }
   assert.match(result.stdout, /^OK  Docker Compose: 2\.29\.1$/m)
@@ -179,7 +179,7 @@ test('doctor rejects an unknown edition, flags legacy variables and inconsistent
   const legacy = doctorFixture({ settings: { MYAPI_PORT: undefined, NEW_API_PORT: port } })
   const migrated = runCli(['doctor', '--project-dir', legacy.project], legacy.env)
   assert.equal(migrated.status, 0, migrated.output)
-  assert.match(migrated.stdout, /^WARN  Legacy NEW_API_\* settings: NEW_API_PORT still in use/m)
+  assert.match(migrated.stdout, /^WARN  Legacy deployment settings: NEW_API_PORT still in use/m)
   assert.match(migrated.stdout, /fix: run "myapi migrate --project-dir /)
 
   const shared = doctorFixture({ settings: { MYAPI_EDITION: 'lite', MYAPI_PUBLIC_URL: 'http://localhost:3000', MYAPI_BIND_ADDRESS: '127.0.0.1', MYAPI_ALLOW_LAN: 'true', MYAPI_PORT: port } })

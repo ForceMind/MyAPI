@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { resolveChatUrl } from '@/features/chat/lib/chat-links'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -174,6 +175,24 @@ test.each(['unmount', 'user', 'role', 'session'] as const)(
     expect(toast.error).not.toHaveBeenCalled()
   }
 )
+
+test('exports MyAPI provider links with each client’s field names', () => {
+  const serverAddress = 'https://gateway.example.test'
+  const apiKey = 'sk-synthetic'
+  const payload = (key: string) => {
+    const encoded = resolveChatUrl({ template: `{${key}}`, apiKey, serverAddress })
+    return JSON.parse(atob(decodeURIComponent(encoded))) as unknown
+  }
+  expect(payload('cherryConfig')).toEqual({
+    id: 'my-api', name: 'MyAPI', type: 'openai', baseUrl: serverAddress, apiKey,
+  })
+  expect(payload('aionuiConfig')).toEqual({
+    platform: 'custom', name: 'MyAPI', base_url: serverAddress, api_key: apiKey,
+  })
+  expect(payload('deepchatConfig')).toEqual({
+    name: 'MyAPI', type: 'openai-compatible', baseUrl: serverAddress, apiKey,
+  })
+})
 
 test('a delayed Key reveal cannot dispatch to Fluent after its session changes', async () => {
   const pending = deferredReveal()

@@ -317,9 +317,9 @@ function checkAccessScope({ edition, bindAddress, allowLan, publicUrlIsLocal, pu
 }
 
 function checkLegacyKeys(legacyKeys, projectDir) {
-  if (legacyKeys.length === 0) return [{ name: 'Legacy NEW_API_* settings', status: 'ok', detail: 'none' }]
+  if (legacyKeys.length === 0) return [{ name: 'Legacy deployment settings', status: 'ok', detail: 'none' }]
   return [{
-    name: 'Legacy NEW_API_* settings',
+    name: 'Legacy deployment settings',
     status: 'warn',
     detail: `${legacyKeys.join(', ')} still in use (read as a compatibility fallback)`,
     fix: `run "myapi migrate --project-dir ${projectDir}" to write the MYAPI_* names`,

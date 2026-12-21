@@ -674,7 +674,7 @@ test('zero-wallet fixture verifies finite Key accounting and a self-use log with
           assert.equal(body.model, 'smoke-model')
           assert.equal(body.max_tokens, 8)
           relays += 1
-          return new Response(JSON.stringify({ usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }), { status: 200, headers: { 'X-Oneapi-Request-Id': 'self-use-fixture' } })
+          return new Response(JSON.stringify({ usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }), { status: 200, headers: { 'X-MyAPI-Request-Id': 'self-use-fixture' } })
         case 'GET /api/token/22': return json({ success: true, data: { remain_quota: 985, used_quota: 15 } })
         case 'GET /api/log/self':
           assert.equal(parsed.searchParams.get('request_id'), 'self-use-fixture')

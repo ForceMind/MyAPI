@@ -34,6 +34,11 @@ test('default footer shows one project attribution and keeps legal links', () =>
   const footer = screen.getByRole('contentinfo')
   expect(footer.textContent?.match(/©/g)).toHaveLength(1)
   expect(footer).toHaveTextContent('Self-hosted gateway')
+  expect(
+    within(footer).getByRole('link', {
+      name: 'Frontend design and development by New API contributors.',
+    })
+  ).toHaveAttribute('href', 'https://github.com/QuantumNous/new-api')
   expect(footer).not.toHaveTextContent('Powerful API Management Platform')
   expect(
     within(footer).getByRole('link', { name: 'User Agreement' })
