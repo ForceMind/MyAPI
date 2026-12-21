@@ -7,9 +7,10 @@
 仅 dev，起点 `25f9a0e`。不访问生产或真实上游。构建和测试仅在 Actions。
 
 1. 转换与续接回归已通过。Chat 转 Responses 的普通与流式转换原来都拼接 `_msg_0`，现按响应标识生成稳定的 `msg_` ID。非透传 OpenAI 和 Codex 请求同步转换历史消息和对应 item_reference，保留工具引用、原生 ID、正文及之前的响应 ID。无法借此恢复供应商未保存的状态。
-2. 已实现，前端复制测试待复验。新响应头、公开模型归属、面板令牌和 Cookie、连接信息、客户端导出、CLI 默认文案使用 MyAPI。升级读取和保留范围见[品牌审计](../../BRAND_AUDIT.md#内部协议迁移边界)。七种语言保留 NOTICE 规定的署名原文与链接。
+2. 已实现，前端复制与导入回归通过。新响应头、公开模型归属、面板令牌和 Cookie、连接信息、客户端导出、CLI 默认文案使用 MyAPI。升级读取和保留范围见[品牌审计](../../BRAND_AUDIT.md#内部协议迁移边界)。七种语言保留 NOTICE 规定的署名原文与链接。
 3. [首轮 ee58240](https://github.com/ForceMind/MyAPI/actions/runs/50783673993) 的 router 通过。六份历史样例仍要求旧消息 ID，更新相应字段，保持整份 JSON 比对。Linux 备份故障注入前触发 `PROC_SCAN_RACE`，保留原逻辑和断言，随常规 CI 复验。[第二轮 e7cd452](https://github.com/ForceMind/MyAPI/actions/runs/50787450749) 的备份、三库、主模块和独立 relaykit 通过，[双端联调](https://github.com/ForceMind/MyAPI/actions/runs/50787451145)通过。前端复制回归仍期望旧类型，改验新输出，保留旧连接导入和地址校验。
 4. [历史 Chat 切换演练](https://github.com/ForceMind/MyAPI/actions/runs/50787450806)取件返回 404。原构建已无固定的两份镜像包，无法复验旧版本切换。未替换制品或放宽校验。
+5. [508d244 常规 CI](https://github.com/ForceMind/MyAPI/actions/runs/50792177230) 12 项全部通过，另 10 项按条件跳过。覆盖协议转换、旧历史续接、独立 relaykit、登录兼容、三库、前端及发行检查。未执行真实客户端安装、生产流量验证或混合版本部署。
 
 ### Codex 额度查询和发送前换号（2026-12-20）
 
