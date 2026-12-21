@@ -135,15 +135,20 @@ func TestChannelQuotaHistoryConfiguredDatabases(t *testing.T) {
 				// Inspect the actual read, including both identity branches. Don't
 				// use elapsed time as a proxy for the amount of history scanned.
 				var queries []string
+				var args []any
 				require.NoError(t, db.Callback().Query().After("gorm:query").Register("capture_route_read", func(tx *gorm.DB) {
-					queries = append(queries, tx.Dialector.Explain(tx.Statement.SQL.String(), tx.Statement.Vars...))
+					// GORM also runs the callback when composing scalar subqueries.
+					if !tx.DryRun {
+						queries = append(queries, tx.Statement.SQL.String())
+						args = append(args, tx.Statement.Vars...)
+					}
 				}))
 				defer db.Callback().Query().Remove("capture_route_read")
 				_, err := model.ReadCodexQuotaRouteState(context.Background(), db, subject, account, 200)
 				require.NoError(t, err)
 				require.Len(t, queries, 1)
 				var steps []struct{ Detail string }
-				require.NoError(t, db.Raw("EXPLAIN QUERY PLAN " + queries[0]).Scan(&steps).Error)
+				require.NoError(t, db.Raw("EXPLAIN QUERY PLAN "+queries[0], args...).Scan(&steps).Error)
 				var plan []string
 				for _, step := range steps {
 					plan = append(plan, step.Detail)
