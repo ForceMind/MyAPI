@@ -104,31 +104,35 @@ func codexSessionSeedFromInput(c *gin.Context, promptCacheKey string, messages [
 
 // SelectCodexSession runs inside the already authorized routing group. A missing
 // continuation owner or a stale account must not become a random fallback.
-func SelectCodexSession(c *gin.Context, fallback *model.Channel, group, name string) *model.Channel {
+// The second result is a fixed diagnostic code for internal logs only.
+func SelectCodexSession(c *gin.Context, fallback *model.Channel, group, name string) (*model.Channel, string) {
 	path := c.Request.URL.Path
 	if fallback.Type != constant.ChannelTypeCodex || (path != "/v1/chat/completions" && path != "/v1/responses") ||
 		!common.GetEnvOrDefaultBool("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", false) || UpstreamAcceptanceModeEnabled() ||
 		!operation_setting.GetChannelAffinitySetting().Enabled {
-		return fallback
+		return fallback, ""
 	}
 	if path == "/v1/chat/completions" && !codexChatAffinityChannelEligible(fallback, name) ||
 		fallback.GetSetting().PassThroughBodyEnabled || model_setting.GetGlobalSettings().PassThroughRequestEnabled {
-		return fallback
+		return fallback, ""
 	}
 	user, token := common.GetContextKeyInt(c, constant.ContextKeyUserId), common.GetContextKeyInt(c, constant.ContextKeyTokenId)
 	if user <= 0 || token <= 0 {
-		return nil
+		return nil, "session_principal_missing"
 	}
 	seed, previous, valid := codexSessionSeed(c)
 	if !valid {
-		return nil
+		return nil, "session_invalid_input"
 	}
 	ns := codexDigest(strconv.Itoa(user), strconv.Itoa(token), strconv.FormatInt(common.GetContextKeyInt64(c, constant.ContextKeyTokenCredentialVersion), 10))
 	route := &codexSessionRoute{cache: getChannelAffinityCacheInstance(), namespace: ns, group: group}
 	if previous != "" {
 		owner, found, err := route.cache.accounts.Get("response:" + codexDigest(ns, previous))
-		if err != nil || !found || owner.SessionKey == "" || owner.Group != group {
-			return nil
+		if err != nil {
+			return nil, "session_owner_read_failed"
+		}
+		if !found || owner.SessionKey == "" || owner.Group != group {
+			return nil, "session_owner_unavailable"
 		}
 		route.key, route.bound, route.continuation = owner.SessionKey, owner, true
 		route.previousDigest = codexDigest(ns, previous)
@@ -137,42 +141,51 @@ func SelectCodexSession(c *gin.Context, fallback *model.Channel, group, name str
 			// One-shot requests without usable input must never share a binding.
 			seed = c.GetString(common.RequestIdKey)
 			if seed == "" {
-				return nil
+				return nil, "session_request_id_missing"
 			}
 		}
 		route.key = "codex-session:v1:" + codexDigest(ns, seed)
 	}
 	c.Set(codexSessionKey, route)
 	binding, found, err := route.cache.accounts.Get(route.key)
-	if err != nil || route.continuation && (!found || binding != route.bound) {
-		return nil
+	if err != nil {
+		return nil, "session_binding_read_failed"
+	}
+	if route.continuation && (!found || binding != route.bound) {
+		return nil, "session_binding_mismatch"
 	}
 	if !found {
-		return fallback
+		return fallback, ""
 	}
 	if binding.Group != group || binding.Identity == "" {
-		return nil
+		return nil, "session_binding_invalid"
 	}
 	route.bound = binding
 	channel, err := model.CacheGetChannel(binding.ChannelID)
 	if err != nil || channel == nil || channel.Type != constant.ChannelTypeCodex || channel.Status != common.ChannelStatusEnabled {
-		return nil
+		return nil, "session_channel_unavailable"
 	}
 	if _, specified := common.GetContextKey(c, constant.ContextKeyTokenSpecificChannelId); specified && channel.Id != fallback.Id {
-		return nil
+		return nil, "session_channel_conflict"
 	}
 	ctx := c.Request.Context()
 	if !route.continuation && codexBoundQuotaExhausted(ctx, channel, binding.Identity) {
 		route.switching = true
-		return fallback
+		return fallback, ""
 	}
-	if codexChatAffinityChannelWithinGroup(ctx, channel.Id, group, name, path) == nil ||
-		ValidateAssignedAccessSelection(c, channel, name) != nil || channel.GetSetting().PassThroughBodyEnabled ||
-		(path == "/v1/chat/completions" && !codexChatAffinityChannelEligible(channel, name)) ||
-		!applyEligibleChannelAccountAffinity(c, channel, binding, "/v1/responses") {
-		return nil
+	if codexChatAffinityChannelWithinGroup(ctx, channel.Id, group, name, path) == nil {
+		return nil, "session_outside_policy"
 	}
-	return channel
+	if ValidateAssignedAccessSelection(c, channel, name) != nil {
+		return nil, "session_access_denied"
+	}
+	if channel.GetSetting().PassThroughBodyEnabled || (path == "/v1/chat/completions" && !codexChatAffinityChannelEligible(channel, name)) {
+		return nil, "session_transport_ineligible"
+	}
+	if !applyEligibleChannelAccountAffinity(c, channel, binding, "/v1/responses") {
+		return nil, "session_account_ineligible"
+	}
+	return channel, ""
 }
 
 func codexBoundQuotaExhausted(ctx context.Context, channel *model.Channel, identity string) bool {
@@ -198,7 +211,7 @@ var codexSessionMu sync.Mutex
 
 func (r *codexSessionRoute) claim(ctx context.Context, next channelAccountAffinity) bool {
 	cache := r.cache.accounts
-	ttl := time.Duration(r.cache.defaultTTLSeconds) * time.Second
+	ttl := r.cache.codexSessionTTL
 	if common.RedisEnabled && common.RDB != nil {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
@@ -302,7 +315,7 @@ func BindCodexSession(c *gin.Context, req *http.Request, info *relaycommon.Relay
 func RecordCodexResponseOwner(c *gin.Context, id string) {
 	r := codexSession(c)
 	if r != nil && r.bound.Identity != "" && id != "" {
-		err := r.cache.accounts.SetWithTTL("response:"+codexDigest(r.namespace, id), r.bound, time.Duration(r.cache.defaultTTLSeconds)*time.Second)
+		err := r.cache.accounts.SetWithTTL("response:"+codexDigest(r.namespace, id), r.bound, r.cache.codexSessionTTL)
 		if err != nil {
 			common.SysError("Codex response owner cache write failed")
 		}

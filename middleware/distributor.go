@@ -95,7 +95,7 @@ func Distribute() func(c *gin.Context) {
 					if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && (preferred.Type == constant.ChannelTypeCodex || thresholdActive) {
 						_, usable, quotaErr := service.CodexQuotaEligibleKeys(c.Request.Context(), preferred)
 						if quotaErr != nil {
-							abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
+							abortDistributorUnavailable(c, "preferred_quota_read_failed", i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
 								"Group": usingGroup, "Model": modelRequest.Model,
 							}), types.ErrorCodeGetChannelFailed)
 							return
@@ -155,11 +155,11 @@ func Distribute() func(c *gin.Context) {
 						//	common.SysError(fmt.Sprintf("渠道不存在：%d", channel.Id))
 						//	message = "数据库一致性已被破坏，请联系管理员"
 						//}
-						abortWithOpenAiMessage(c, http.StatusServiceUnavailable, message, types.ErrorCodeModelNotFound)
+						abortDistributorUnavailable(c, "selection_failed", message, types.ErrorCodeModelNotFound)
 						return
 					}
 					if channel == nil {
-						abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{"Group": usingGroup, "Model": modelRequest.Model}), types.ErrorCodeModelNotFound)
+						abortDistributorUnavailable(c, "no_candidate", i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{"Group": usingGroup, "Model": modelRequest.Model}), types.ErrorCodeModelNotFound)
 						return
 					}
 				}
@@ -176,9 +176,10 @@ func Distribute() func(c *gin.Context) {
 			if selectGroup != "" {
 				policyGroup = selectGroup
 			}
-			channel = service.SelectCodexSession(c, channel, policyGroup, modelRequest.Model)
+			var sessionFailure string
+			channel, sessionFailure = service.SelectCodexSession(c, channel, policyGroup, modelRequest.Model)
 			if channel == nil {
-				abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
+				abortDistributorUnavailable(c, sessionFailure, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
 					"Group": policyGroup, "Model": modelRequest.Model,
 				}), types.ErrorCodeGetChannelFailed)
 				return
@@ -193,7 +194,7 @@ func Distribute() func(c *gin.Context) {
 				abortWithOpenAiMessage(c, setupErr.StatusCode, setupErr.Error(), setupErr.GetErrorCode())
 				return
 			}
-			abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
+			abortDistributorUnavailable(c, "channel_setup_failed", i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
 				"Group": usingGroup, "Model": modelRequest.Model,
 			}), setupErr.GetErrorCode())
 			return

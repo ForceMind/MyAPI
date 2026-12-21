@@ -3,12 +3,14 @@ package router
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/model"
 	"github.com/ForceMind/MyAPI/setting/ratio_setting"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -118,6 +120,89 @@ func TestCodexChatSessionStopsAfterSecondRefusal(t *testing.T) {
 	sends, _, _ := codexTwinRequest(t, f, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusTooManyRequests, 2, false)
 	require.Equal(t, "A", sends[0].Account)
 	require.Equal(t, "B", sends[1].Account)
+}
+
+func TestCodexChatSessionKeepsIdentityAcrossShorterHistoryAndCacheMiss(t *testing.T) {
+	t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
+	t.Setenv("MYAPI_CODEX_CHAT_ACCOUNT_AFFINITY_ENABLED", "true")
+	t.Setenv("MYAPI_CODEX_CHAT_DEFAULT_CACHE_IDENTITY_ENABLED", "true")
+	f := newCodexSessionHeadersFixture(t, codexTwinModel, false, false, "", func(f *codexSessionHeadersFixture) {
+		f.observedBodies = make(chan []byte, 2)
+		f.responseSSE = codexTwinSuccessStream(codexTwinModel, codexTwinCachedDetails)
+		f.handleUpstream = func(w http.ResponseWriter, r *http.Request) bool {
+			if f.calls.Load() != 1 {
+				return false
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprint(w, codexTwinSuccessStream(codexTwinModel, `,"input_tokens_details":{"cached_tokens":8}`))
+			return true
+		}
+	})
+	common.LogConsumeEnabled = true
+	codexTwinAddAccount(t, f, true)
+	first, hit, firstID := codexTwinRequest(t, f, codexTwinChatBody(codexTwinModel, codexTwinContinued), http.StatusOK, 1, false)
+	next, miss, nextID := codexTwinRequest(t, f, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, false)
+	require.Len(t, first[0].Input, 3)
+	require.Len(t, next[0].Input, 1)
+	require.JSONEq(t, string(first[0].Input[0]), string(next[0].Input[0]))
+	require.NotEmpty(t, first[0].CacheKey)
+	require.NotEmpty(t, first[0].Session)
+	require.Equal(t, first[0].Account, next[0].Account)
+	require.Equal(t, first[0].Session, next[0].Session)
+	require.Equal(t, first[0].CacheKey, next[0].CacheKey)
+	require.Equal(t, first[0].Instructions, next[0].Instructions)
+	require.Equal(t, first[0].Tools, next[0].Tools)
+	require.Equal(t, "8", codexTwinAssertSSE(t, hit))
+	require.Equal(t, "0", codexTwinAssertSSE(t, miss))
+	require.NotEqual(t, firstID, nextID)
+	for id, want := range map[string]int{firstID: 8, nextID: 0} {
+		var logs []model.Log
+		require.NoError(t, model.LOG_DB.Where("type = ? AND request_id = ?", model.LogTypeConsume, id).Find(&logs).Error)
+		require.Len(t, logs, 1)
+		var other struct {
+			Evidence struct {
+				Cache *int `json:"cache_read_tokens"`
+			} `json:"token_usage_evidence"`
+		}
+		require.NoError(t, common.Unmarshal([]byte(logs[0].Other), &other))
+		require.NotNil(t, other.Evidence.Cache)
+		require.Equal(t, want, *other.Evidence.Cache)
+	}
+}
+
+func TestCodexSessionHeadersRejectionMetadata(t *testing.T) {
+	t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
+	f := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
+	file, err := os.CreateTemp(t.TempDir(), "routing")
+	require.NoError(t, err)
+	common.LogWriterMu.Lock()
+	previous := gin.DefaultErrorWriter
+	gin.DefaultErrorWriter = file
+	common.LogWriterMu.Unlock()
+	t.Cleanup(func() {
+		common.LogWriterMu.Lock()
+		gin.DefaultErrorWriter = previous
+		common.LogWriterMu.Unlock()
+		require.NoError(t, file.Close())
+	})
+
+	for _, raw := range []string{`"private-owner"`, `{"id":"private-owner"}`} {
+		body := fmt.Sprintf(`{"model":%q,"input":"private-input","previous_response_id":%s,"stream":true}`, codexTwinModel, raw)
+		response := f.request(t, "/v1/responses", []byte(body), false)
+		require.Equal(t, http.StatusServiceUnavailable, response.Code)
+		require.Contains(t, response.Body.String(), "get_channel_failed")
+		require.NotContains(t, response.Body.String(), "distributor.")
+	}
+	require.Zero(t, f.calls.Load())
+	require.Zero(t, f.external.Load())
+	logs, err := os.ReadFile(file.Name())
+	require.NoError(t, err)
+	for _, reason := range []string{"session_owner_unavailable", "session_invalid_input"} {
+		require.Equal(t, 1, strings.Count(string(logs), "type=distributor."+reason+" code=get_channel_failed status=503"))
+	}
+	for _, secret := range []string{"private-owner", "private-input", f.tokenKey} {
+		require.NotContains(t, string(logs), secret)
+	}
 }
 
 func TestCodexSessionHeadersResponsesOwnerAndIsolation(t *testing.T) {

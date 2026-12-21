@@ -52,6 +52,7 @@ type channelAffinityCacheInstance struct {
 	accounts          *cachex.HybridCache[channelAccountAffinity]
 	capacity          int
 	defaultTTLSeconds int
+	codexSessionTTL   time.Duration
 }
 
 type channelAffinityMeta struct {
@@ -105,8 +106,7 @@ type ChannelAffinityCacheStats struct {
 
 // buildChannelAffinityCacheInstance 按当前配置代构造缓存实例。
 // 只在持有 channelAffinityCacheBuildMu 时调用。
-func buildChannelAffinityCacheInstance() *channelAffinityCacheInstance {
-	setting := operation_setting.GetChannelAffinitySetting()
+func buildChannelAffinityCacheInstance(setting *operation_setting.ChannelAffinitySetting) *channelAffinityCacheInstance {
 	capacity := setting.MaxEntries
 	if capacity <= 0 {
 		capacity = 100_000
@@ -128,6 +128,7 @@ func buildChannelAffinityCacheInstance() *channelAffinityCacheInstance {
 		}),
 		capacity:          capacity,
 		defaultTTLSeconds: defaultTTLSeconds,
+		codexSessionTTL:   setting.CodexSessionTTL(),
 		cache: cachex.NewHybridCache[int](cachex.HybridCacheConfig[int]{
 			Namespace: cachex.Namespace(channelAffinityCacheNamespace),
 			Redis:     common.RDB,
@@ -154,7 +155,7 @@ func getChannelAffinityCacheInstance() *channelAffinityCacheInstance {
 	if instance, ok := channelAffinityCacheState.Load().(*channelAffinityCacheInstance); ok && instance != nil {
 		return instance
 	}
-	instance := buildChannelAffinityCacheInstance()
+	instance := buildChannelAffinityCacheInstance(operation_setting.GetChannelAffinitySetting())
 	channelAffinityCacheState.Store(instance)
 	return instance
 }
@@ -180,7 +181,7 @@ type ChannelAffinityCacheParams struct {
 // 返回重建后的生效参数。
 func RebuildChannelAffinityCache() ChannelAffinityCacheParams {
 	channelAffinityCacheBuildMu.Lock()
-	instance := buildChannelAffinityCacheInstance()
+	instance := buildChannelAffinityCacheInstance(operation_setting.GetChannelAffinitySetting())
 	channelAffinityCacheState.Store(instance)
 	channelAffinityCacheBuildMu.Unlock()
 	return ChannelAffinityCacheParams{
@@ -201,7 +202,8 @@ func channelAffinityCacheRebuildRequired(instance *channelAffinityCacheInstance)
 	if configuredTTL <= 0 {
 		configuredTTL = 3600
 	}
-	return instance.capacity != configuredCapacity || instance.defaultTTLSeconds != configuredTTL
+	return instance.capacity != configuredCapacity || instance.defaultTTLSeconds != configuredTTL ||
+		instance.codexSessionTTL != setting.CodexSessionTTL()
 }
 
 func GetChannelAffinityCacheStats() ChannelAffinityCacheStats {

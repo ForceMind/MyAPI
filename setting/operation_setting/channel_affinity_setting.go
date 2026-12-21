@@ -3,6 +3,7 @@ package operation_setting
 import (
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/setting/config"
@@ -34,6 +35,9 @@ type ChannelAffinityRule struct {
 }
 
 type ChannelAffinitySetting struct {
+	// A saved 3600 is an explicit choice even though it equals the shared default.
+	defaultTTLConfigured bool
+
 	Enabled               bool                  `json:"enabled"`
 	SwitchOnSuccess       bool                  `json:"switch_on_success"`
 	KeepOnChannelDisabled bool                  `json:"keep_on_channel_disabled"`
@@ -115,6 +119,14 @@ func buildCodexPassHeaderTemplate() map[string]interface{} {
 	}
 }
 
+// CodexSessionTTL is local routing state. It never changes upstream retention.
+func (s ChannelAffinitySetting) CodexSessionTTL() time.Duration {
+	if s.defaultTTLConfigured && s.DefaultTTLSeconds > 0 {
+		return time.Duration(s.DefaultTTLSeconds) * time.Second
+	}
+	return 12 * time.Hour
+}
+
 var channelAffinitySetting = ChannelAffinitySetting{
 	Enabled:               true,
 	SwitchOnSuccess:       true,
@@ -169,6 +181,7 @@ type managedChannelAffinitySetting struct {
 
 func cloneChannelAffinitySetting(setting ChannelAffinitySetting) ChannelAffinitySetting {
 	clone := ChannelAffinitySetting{
+		defaultTTLConfigured:  setting.defaultTTLConfigured,
 		Enabled:               setting.Enabled,
 		SwitchOnSuccess:       setting.SwitchOnSuccess,
 		KeepOnChannelDisabled: setting.KeepOnChannelDisabled,
@@ -230,6 +243,9 @@ func (s *managedChannelAffinitySetting) candidate(values map[string]string) (Cha
 	candidate := s.snapshot()
 	if err := config.UpdateConfigFromMap(&candidate, values); err != nil {
 		return ChannelAffinitySetting{}, err
+	}
+	if _, ok := values["default_ttl_seconds"]; ok {
+		candidate.defaultTTLConfigured = true
 	}
 	return candidate, nil
 }

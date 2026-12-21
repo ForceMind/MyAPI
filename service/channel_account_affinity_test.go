@@ -9,6 +9,7 @@ import (
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/constant"
 	"github.com/ForceMind/MyAPI/model"
+	"github.com/ForceMind/MyAPI/setting/operation_setting"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
@@ -93,6 +94,55 @@ func TestChannelAccountAffinityCooldownAndLifecycle(t *testing.T) {
 	_, found, err = getChannelAffinityCacheInstance().accounts.Get("orphan")
 	require.NoError(t, err)
 	assert.False(t, found)
+}
+
+func TestCodexSessionSurvivesDaytimeGapAndRenewsOnReuse(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	oldRedis, oldEnabled := common.RDB, common.RedisEnabled
+	common.RDB, common.RedisEnabled = client, true
+	t.Cleanup(func() {
+		common.RDB, common.RedisEnabled = oldRedis, oldEnabled
+		require.NoError(t, client.Close())
+	})
+	cache := buildChannelAffinityCacheInstance(&operation_setting.ChannelAffinitySetting{DefaultTTLSeconds: 3600})
+	ctx := context.Background()
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	route := &codexSessionRoute{cache: cache, key: "codex-session:v1:day", namespace: "synthetic"}
+	c.Set(codexSessionKey, route)
+	a := channelAccountAffinity{ChannelID: 2, Identity: "a", SessionKey: route.key}
+	require.True(t, route.claim(ctx, a))
+	route.bound = a
+	RecordCodexResponseOwner(c, "morning")
+	morning := "response:" + codexDigest(route.namespace, "morning")
+	evening := "response:" + codexDigest(route.namespace, "evening")
+	require.NoError(t, cache.accounts.SetWithTTL("legacy", a, time.Duration(cache.defaultTTLSeconds)*time.Second))
+
+	const gap = 10*time.Hour + 23*time.Minute
+	server.FastForward(gap)
+	_, found, err := cache.accounts.Get("legacy")
+	require.NoError(t, err)
+	assert.False(t, found)
+	for _, key := range []string{route.key, morning} {
+		binding, ok, err := cache.accounts.Get(key)
+		require.NoError(t, err)
+		require.True(t, ok)
+		assert.Equal(t, a, binding)
+	}
+	cold := codexSessionRoute{cache: cache, key: route.key}
+	b := channelAccountAffinity{ChannelID: 3, Identity: "b", SessionKey: route.key}
+	require.False(t, cold.claim(ctx, b))
+	require.True(t, route.claim(ctx, a))
+	RecordCodexResponseOwner(c, "evening")
+
+	server.FastForward(12*time.Hour - gap)
+	assert.False(t, server.Exists(cache.accounts.FullKey(morning)))
+	for _, key := range []string{route.key, evening} {
+		assert.Equal(t, gap, server.TTL(cache.accounts.FullKey(key)))
+	}
+	server.FastForward(gap)
+	assert.False(t, server.Exists(cache.accounts.FullKey(evening)))
+	require.True(t, cold.claim(ctx, b))
 }
 
 func TestCodexSessionFirstBindingAndStaleSwitch(t *testing.T) {

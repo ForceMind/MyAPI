@@ -3,11 +3,26 @@ package operation_setting
 import (
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/ForceMind/MyAPI/setting/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCodexSessionTTLRespectsSavedDefault(t *testing.T) {
+	state := newManagedChannelAffinitySetting(channelAffinitySetting)
+	require.NoError(t, state.UpdateConfigMap(map[string]string{"enabled": "true"}))
+	initial := state.snapshot()
+	assert.Equal(t, 3600, initial.DefaultTTLSeconds)
+	assert.Equal(t, 12*time.Hour, initial.CodexSessionTTL())
+	for _, seconds := range []int{3600, 1800, 86400} {
+		require.NoError(t, state.UpdateConfigMap(map[string]string{"default_ttl_seconds": strconv.Itoa(seconds)}))
+		require.NoError(t, state.UpdateConfigMap(map[string]string{"max_entries": "250"}))
+		assert.Equal(t, time.Duration(seconds)*time.Second, state.snapshot().CodexSessionTTL())
+	}
+	assert.Equal(t, 12*time.Hour, initial.CodexSessionTTL())
+}
 
 func updateChannelAffinitySettingForTest(t *testing.T, values map[string]string) {
 	t.Helper()
