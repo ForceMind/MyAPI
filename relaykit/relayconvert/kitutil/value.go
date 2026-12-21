@@ -1,6 +1,7 @@
 package kitutil
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"strconv"
 	"strings"
@@ -45,6 +46,16 @@ func GetUUID() string {
 	code := uuid.New().String()
 	code = strings.Replace(code, "-", "", -1)
 	return code
+}
+
+// ChatMessageID identifies the single assistant message produced by the
+// Chat converter. A saved legacy item can reproduce the same ID on replay.
+func ChatMessageID(responseID string) string {
+	if responseID == "" {
+		return "msg_" + GetUUID()
+	}
+	sum := sha256.Sum256([]byte(responseID))
+	return fmt.Sprintf("msg_%x", sum[:16])
 }
 
 func GetTimestamp() int64 {

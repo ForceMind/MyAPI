@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ForceMind/MyAPI/relaykit/dto"
+	"github.com/ForceMind/MyAPI/relaykit/relayconvert/kitutil"
 )
 
 type ChatToResponsesStreamEvent struct {
@@ -24,6 +25,7 @@ type ChatToResponsesStreamState struct {
 	incompleteDetails *dto.IncompleteDetails
 	sentCreated       bool
 	textOutputIndex   int
+	textItemID        string
 	textStarted       bool
 	textDone          bool
 	reasoningIndex    int
@@ -140,13 +142,14 @@ func (s *ChatToResponsesStreamState) appendTextDelta(delta string) []ChatToRespo
 	events := make([]ChatToResponsesStreamEvent, 0, 2)
 	if !s.textStarted {
 		s.textStarted = true
+		s.textItemID = kitutil.ChatMessageID(s.ID)
 		s.textOutputIndex = s.nextIndex("message", -1)
 		events = append(events, responsesStreamEvent(responsesEventOutputItemAdded, dto.ResponsesStreamResponse{
 			Type:        responsesEventOutputItemAdded,
 			OutputIndex: intPtr(s.textOutputIndex),
 			Item: &dto.ResponsesOutput{
 				Type:    responsesOutputTypeMessage,
-				ID:      s.messageID(),
+				ID:      s.textItemID,
 				Status:  "in_progress",
 				Role:    "assistant",
 				Content: []dto.ResponsesOutputContent{},
@@ -159,7 +162,7 @@ func (s *ChatToResponsesStreamState) appendTextDelta(delta string) []ChatToRespo
 		OutputIndex:  intPtr(s.textOutputIndex),
 		ContentIndex: intPtr(0),
 		Delta:        delta,
-		ItemID:       s.messageID(),
+		ItemID:       s.textItemID,
 	}))
 	return events
 }
@@ -250,7 +253,7 @@ func (s *ChatToResponsesStreamState) doneDeltaEvents() []ChatToResponsesStreamEv
 			Type:         "response.output_text.done",
 			OutputIndex:  intPtr(s.textOutputIndex),
 			ContentIndex: intPtr(0),
-			ItemID:       s.messageID(),
+			ItemID:       s.textItemID,
 		}))
 		events = append(events, responsesStreamEvent(responsesEventOutputItemDone, dto.ResponsesStreamResponse{
 			Type:        responsesEventOutputItemDone,
@@ -367,10 +370,6 @@ func (s *ChatToResponsesStreamState) outputStatus() string {
 	return "completed"
 }
 
-func (s *ChatToResponsesStreamState) messageID() string {
-	return fmt.Sprintf("%s_msg_0", s.ID)
-}
-
 func (s *ChatToResponsesStreamState) reasoningID() string {
 	return fmt.Sprintf("%s_reasoning_0", s.ID)
 }
@@ -378,7 +377,7 @@ func (s *ChatToResponsesStreamState) reasoningID() string {
 func (s *ChatToResponsesStreamState) messageOutput(status string) *dto.ResponsesOutput {
 	return &dto.ResponsesOutput{
 		Type:   responsesOutputTypeMessage,
-		ID:     s.messageID(),
+		ID:     s.textItemID,
 		Status: status,
 		Role:   "assistant",
 		Content: []dto.ResponsesOutputContent{

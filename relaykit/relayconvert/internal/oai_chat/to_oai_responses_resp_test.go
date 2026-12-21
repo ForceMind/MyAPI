@@ -34,6 +34,7 @@ func TestChatCompletionsResponseToResponsesPreservesTextToolCallsAndUsage(t *tes
 	assert.Equal(t, 5, resp.Usage.OutputTokens)
 	require.Len(t, resp.Output, 2)
 	assert.Equal(t, responsesOutputTypeMessage, resp.Output[0].Type)
+	assert.Regexp(t, "^msg_[a-f0-9]{32}$", resp.Output[0].ID)
 	assert.Equal(t, "I will call.", resp.Output[0].Content[0].Text)
 	assert.Equal(t, responsesOutputTypeFunctionCall, resp.Output[1].Type)
 	assert.Equal(t, "call_1", resp.Output[1].CallId)
@@ -129,6 +130,16 @@ func TestChatCompletionsStreamToResponsesEventsAggregatesUsageAndToolArgs(t *tes
 	assert.Equal(t, 6, events[9].Payload.Response.Usage.TotalTokens)
 	require.Len(t, events[9].Payload.Response.Output, 2)
 	assert.Equal(t, "hello", events[9].Payload.Response.Output[0].Content[0].Text)
+	messageID := events[9].Payload.Response.Output[0].ID
+	require.Regexp(t, "^msg_[a-f0-9]{32}$", messageID)
+	require.NotNil(t, events[1].Payload.Item)
+	assert.Equal(t, messageID, events[1].Payload.Item.ID)
+	assert.Equal(t, messageID, events[2].Payload.ItemID)
+	assert.Equal(t, messageID, events[5].Payload.ItemID)
+	require.NotNil(t, events[6].Payload.Item)
+	assert.Equal(t, messageID, events[6].Payload.Item.ID)
+	assert.Equal(t, "call_1", events[4].Payload.ItemID)
+	assert.Equal(t, "resp_1", events[9].Payload.Response.ID)
 	assert.Equal(t, `"{\"q\":\"x\"}"`, string(events[9].Payload.Response.Output[1].Arguments))
 }
 

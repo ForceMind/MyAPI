@@ -223,6 +223,34 @@ func TestCodexSessionHeadersRejectionMetadata(t *testing.T) {
 	}
 }
 
+func TestCodexSessionHeadersLegacyMessageHistory(t *testing.T) {
+	f := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
+	body := []byte(fmt.Sprintf(`{"model":%q,"stream":true,"input":[
+		{"type":"message","role":"assistant","id":"resp_chatcmpl-old_msg_0","content":"resp_chatcmpl-old_msg_0"},
+		{"type":"item_reference","id":"resp_chatcmpl-old_msg_0"},
+		{"type":"message","role":"assistant","id":"msg_native","content":"ok"},
+		{"type":"function_call","id":"resp_chatcmpl-tool_msg_0","call_id":"call_1","name":"lookup","arguments":"{}"},
+		{"type":"function_call_output","call_id":"call_1","output":"ok"},
+		{"role":"user","content":"continue"}
+	]}`, codexTwinModel))
+	response := f.request(t, "/v1/responses", body, true)
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Len(t, f.observedBodies, 1)
+	var sent struct {
+		Input []map[string]any `json:"input"`
+	}
+	require.NoError(t, common.Unmarshal(<-f.observedBodies, &sent))
+	require.Len(t, sent.Input, 6)
+	require.Regexp(t, "^msg_[a-f0-9]{32}$", sent.Input[0]["id"])
+	require.Equal(t, sent.Input[0]["id"], sent.Input[1]["id"])
+	require.Equal(t, "resp_chatcmpl-old_msg_0", sent.Input[0]["content"])
+	require.Equal(t, "msg_native", sent.Input[2]["id"])
+	require.Equal(t, "resp_chatcmpl-tool_msg_0", sent.Input[3]["id"])
+	require.Equal(t, "call_1", sent.Input[4]["call_id"])
+	require.EqualValues(t, 1, f.calls.Load())
+	require.Zero(t, f.external.Load())
+}
+
 func TestCodexSessionHeadersResponsesPreSendQuota(t *testing.T) {
 	for _, backup := range []bool{false, true} {
 		t.Run(fmt.Sprintf("backup_%t", backup), func(t *testing.T) {

@@ -1,23 +1,62 @@
 package relay
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
 	"github.com/ForceMind/MyAPI/common"
+	"github.com/ForceMind/MyAPI/constant"
 	"github.com/ForceMind/MyAPI/logger"
 	relaycommon "github.com/ForceMind/MyAPI/relay/common"
 	relayconstant "github.com/ForceMind/MyAPI/relay/constant"
 	"github.com/ForceMind/MyAPI/relay/helper"
 	"github.com/ForceMind/MyAPI/relaykit/dto"
+	"github.com/ForceMind/MyAPI/relaykit/relayconvert/kitutil"
 	"github.com/ForceMind/MyAPI/relaykit/types"
 	"github.com/ForceMind/MyAPI/service"
 	"github.com/ForceMind/MyAPI/setting/model_setting"
 
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
+
+// Only repair IDs emitted by the old Chat converter in replayed input.
+// Native IDs, tool calls, content and previous_response_id remain opaque.
+func normalizeLegacyChatMessageIDs(input json.RawMessage) (json.RawMessage, error) {
+	if !bytes.Contains(input, []byte("_msg_0")) {
+		return input, nil
+	}
+	var items []json.RawMessage
+	if err := common.Unmarshal(input, &items); err != nil {
+		return input, nil // Responses also accepts a single string.
+	}
+	changed := false
+	for i, item := range items {
+		kind := gjson.GetBytes(item, "type").String()
+		if kind != "message" && kind != "item_reference" {
+			continue
+		}
+		id := gjson.GetBytes(item, "id").String()
+		base, ok := strings.CutSuffix(id, "_msg_0")
+		if !ok || !(strings.HasPrefix(base, "resp_") || strings.HasPrefix(base, "chatcmpl-") || strings.HasPrefix(base, "chatcmpl_")) {
+			continue
+		}
+		updated, err := sjson.SetBytes(item, "id", kitutil.ChatMessageID(base))
+		if err != nil {
+			return nil, err
+		}
+		items[i], changed = updated, true
+	}
+	if !changed {
+		return input, nil
+	}
+	return common.Marshal(items)
+}
 
 func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types.NewAPIError) {
 	info.InitChannelMeta(c)
@@ -84,6 +123,12 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 		}
 		requestBody = common.NewReplayableBodyReader(storage)
 	} else {
+		if info.ChannelType == constant.ChannelTypeOpenAI || info.ChannelType == constant.ChannelTypeCodex {
+			request.Input, err = normalizeLegacyChatMessageIDs(request.Input)
+			if err != nil {
+				return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+			}
+		}
 		convertedRequest, err := adaptor.ConvertOpenAIResponsesRequest(c, info, *request)
 		if err != nil {
 			return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
