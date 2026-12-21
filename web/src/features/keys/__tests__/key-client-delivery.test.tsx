@@ -141,7 +141,7 @@ test('advanced connection copy and CC import use current status when the browser
   await waitFor(() => expect(clipboard).toHaveBeenCalledOnce())
   const copied = clipboard.mock.calls[0]?.[0]
   if (typeof copied !== 'string') throw new Error('Expected explicit connection information')
-  expect(JSON.parse(copied)).toMatchObject({ _type: 'newapi_channel_conn', url: 'https://current.gateway.invalid/tenant' })
+  expect(JSON.parse(copied)).toMatchObject({ _type: 'myapi_channel_conn', url: 'https://current.gateway.invalid/tenant' })
   await user.click(screen.getByRole('button', { name: 'Open menu' }))
   await user.click(screen.getByRole('menuitem', { name: 'CC Switch' }))
   const dialog = await screen.findByRole('dialog', { name: 'Import to CC Switch' })
