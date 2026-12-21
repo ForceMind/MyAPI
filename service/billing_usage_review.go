@@ -176,6 +176,7 @@ func recordPendingBillingSettlementWithDisposition(ctx *gin.Context, info *relay
 		"reserved_quota":    info.FinalPreConsumedQuota,
 	}
 	appendUsageReviewDisposition(other, disposition)
+	appendReviewRoutingEvidence(ctx, info, other)
 	AppendRequestInputDiagnostics(ctx, info, other)
 	model.RecordErrorLog(ctx, info.UserId, info.ChannelId, info.OriginModelName, ctx.GetString("token_name"),
 		"usage_settlement_pending", info.TokenId, int(time.Now().Unix()-info.StartTime.Unix()), info.IsStream, info.UsingGroup,
@@ -285,6 +286,7 @@ func holdUnverifiedTextUsageWithDisposition(ctx *gin.Context, info *relaycommon.
 		"reserved_quota": info.FinalPreConsumedQuota, "known_tool_obligations": summary.ToolSurchargeItems,
 		"review_persisted": holdErr == nil}
 	appendUsageReviewDisposition(other, disposition)
+	appendReviewRoutingEvidence(ctx, info, other)
 	AppendRequestInputDiagnostics(ctx, info, other)
 	if common.SensitiveRequestDiagnostics(ctx) {
 		appendRequestPath(ctx, info, other)
@@ -293,13 +295,25 @@ func holdUnverifiedTextUsageWithDisposition(ctx *gin.Context, info *relaycommon.
 		other["usage_accuracy"] = "unknown"
 	}
 	InjectTieredBillingInfo(other, info, nil)
-	if info.TokenBudgetAudit != nil {
-		other["admin_info"] = map[string]interface{}{"token_budget": info.TokenBudgetAudit}
-	}
 	// Error/review records are excluded from confirmed consume aggregates. The
 	// explicit NULL actual_quota is not a zero-priced consumption record.
 	model.RecordErrorLog(ctx, info.UserId, info.ChannelId, info.OriginModelName, ctx.GetString("token_name"),
 		"usage_pending_review", info.TokenId, int(time.Now().Unix()-info.StartTime.Unix()), info.IsStream, info.UsingGroup, other)
+}
+
+// Keep the same routing evidence as the consume log without treating a
+// truncated stream as a completion or recording raw stream errors.
+func appendReviewRoutingEvidence(ctx *gin.Context, info *relaycommon.RelayInfo, other map[string]interface{}) {
+	appendRequestConversionChain(info, other)
+	admin := make(map[string]interface{})
+	if info.TokenBudgetAudit != nil {
+		admin["token_budget"] = info.TokenBudgetAudit
+	}
+	AppendChannelAffinityAdminInfo(ctx, admin)
+	AppendRelayFailoverAdminInfo(ctx, admin)
+	if len(admin) != 0 {
+		other["admin_info"] = admin
+	}
 }
 
 func appendUsageReviewDisposition(other map[string]interface{}, disposition usageReviewDisposition) {

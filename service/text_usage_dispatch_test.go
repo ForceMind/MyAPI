@@ -12,6 +12,7 @@ import (
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/model"
 	relaycommon "github.com/ForceMind/MyAPI/relay/common"
+	"github.com/ForceMind/MyAPI/relaykit/types"
 	"github.com/ForceMind/MyAPI/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -35,6 +36,7 @@ func TestTextDispatchUncertaintyPreservesReservationsAcrossWriters(t *testing.T)
 				{"preflight", 0, false, false, false},
 				{"network", 0, true, false, true},
 				{"unreadable-success", 200, true, false, true},
+				{"cancel-after-headers", 200, true, false, true},
 				{"redirect", 302, true, false, true},
 				{"server-failure", 502, true, false, true},
 				{"timeout", 408, true, false, true},
@@ -81,6 +83,27 @@ func TestTextDispatchUncertaintyPreservesReservationsAcrossWriters(t *testing.T)
 							ObserveTextUsageDispatchResponse(info, tc.status)
 						}
 					}
+					if tc.name == "cancel-after-headers" {
+						oldLogDB := model.LOG_DB
+						model.LOG_DB = db
+						t.Cleanup(func() { model.LOG_DB = oldLogDB })
+						info.RequestConversionChain = []types.RelayFormat{types.RelayFormatOpenAI, types.RelayFormatOpenAIResponses}
+						info.IsStream = true
+						info.StreamStatus = relaycommon.NewStreamStatus()
+						info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, context.Canceled)
+						ctx.Set(codexSessionKey, &codexSessionRoute{key: "synthetic-private-session"})
+						ctx.Set("model_route", map[string]any{"upstream_model": "synthetic"})
+						state := BeginRelayFailover(ctx)
+						require.NotNil(t, state)
+						defer state.Close()
+						state.Attempts = []RelayAttempt{{ChannelID: 2, Status: 200}}
+						cancelled, cancel := context.WithCancel(ctx.Request.Context())
+						original := ctx.Request
+						ctx.Request = original.WithContext(cancelled)
+						cancel()
+						require.True(t, FinalizeTextUsageDispatch(ctx, info))
+						ctx.Request = original
+					}
 					if tc.settle {
 						require.NoError(t, session.Settle(50))
 					}
@@ -100,6 +123,24 @@ func TestTextDispatchUncertaintyPreservesReservationsAcrossWriters(t *testing.T)
 						assert.Equal(t, "usage_unknown", view.State)
 						assert.Nil(t, view.ActualQuota)
 						assert.EqualValues(t, 100, view.ReservedQuota)
+						if tc.name == "cancel-after-headers" {
+							var logs []model.Log
+							require.NoError(t, db.Where("request_id = ? AND content = ?", info.RequestId, "usage_pending_review").Find(&logs).Error)
+							require.Len(t, logs, 1)
+							assert.NotContains(t, logs[0].Other, "synthetic-private-session")
+							var evidence struct {
+								Chain []string `json:"request_conversion"`
+								Admin struct {
+									Session  map[string]any `json:"codex_session"`
+									Attempts []RelayAttempt `json:"relay_attempts"`
+								} `json:"admin_info"`
+							}
+							require.NoError(t, common.UnmarshalJsonStr(logs[0].Other, &evidence))
+							assert.Equal(t, []string{"OpenAI Compatible", "OpenAI Responses"}, evidence.Chain)
+							assert.Equal(t, false, evidence.Admin.Session["switched"])
+							require.Len(t, evidence.Admin.Attempts, 1)
+							assert.Equal(t, 2, evidence.Admin.Attempts[0].ChannelID)
+						}
 						if tc.name == "unreadable-success" {
 							root := model.User{Username: "dispatch-root", AffCode: "dispatch-root", Role: common.RoleRootUser, Status: common.UserStatusEnabled}
 							require.NoError(t, db.Create(&root).Error)

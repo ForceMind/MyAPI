@@ -17,6 +17,7 @@ import (
 const cpuOverloadHistoryLimit = 16
 
 type cpuOverloadDetails struct {
+	executionPercent  *float64
 	ProcessCPUPercent *float64 `json:"process_cpu_percent"`
 	IOWaitPercent     *float64 `json:"io_wait_percent"`
 	ThrottledPeriods  *uint64  `json:"throttled_periods"`
@@ -80,7 +81,7 @@ func (h *cpuOverloadHistory) record(status SystemStatus, threshold int, now int6
 	entry := cpuOverloadEntry{event: CPUOverloadEvent{
 		SampleID: status.SampleID, SampledAt: status.SampledAt.UnixMilli(),
 		FirstRejected: now, LastRejected: now, Rejected: 1,
-		CPUPercent: status.CPUUsage, Threshold: threshold,
+		CPUPercent: status.AdmissionCPUPercent(), Threshold: threshold,
 		cpuOverloadDetails: status.cpuOverload,
 	}}
 	// Keep sample order even if a request holding an older snapshot finishes late.
@@ -145,12 +146,43 @@ func readCPUOverloadCounters() cpuOverloadCounters {
 	return result
 }
 
+// AdmissionCPUPercent leaves the raw system monitor reading intact. The
+// independent cpu.Percent sample may span a different interval, so never
+// subtract an I/O percentage from that reading.
+func (s SystemStatus) AdmissionCPUPercent() float64 {
+	if p := s.cpuOverload.executionPercent; p != nil {
+		return *p
+	}
+	return s.CPUUsage
+}
+
+// Linux user and nice already include guest time. Steal remains occupied
+// capacity. A reset in any counter invalidates the whole interval.
+func linuxExecutionPercent(prev, cur *cpu.TimesStat) *float64 {
+	busy := 0.0
+	for _, delta := range [...]float64{
+		cur.User - prev.User, cur.Nice - prev.Nice, cur.System - prev.System,
+		cur.Irq - prev.Irq, cur.Softirq - prev.Softirq, cur.Steal - prev.Steal,
+	} {
+		if delta < 0 {
+			return nil
+		}
+		busy += delta
+	}
+	idle, wait := cur.Idle-prev.Idle, cur.Iowait-prev.Iowait
+	if idle < 0 || wait <= 0 {
+		return nil
+	}
+	return cpuCounterShare(busy, busy+idle+wait)
+}
+
 func (current cpuOverloadCounters) since(previous cpuOverloadCounters) cpuOverloadDetails {
 	var details cpuOverloadDetails
 	if current.system != nil && previous.system != nil {
 		total := current.system.Total() - previous.system.Total()
 		if current.ioWaitAvailable && previous.ioWaitAvailable {
 			details.IOWaitPercent = cpuCounterShare(current.system.Iowait-previous.system.Iowait, total)
+			details.executionPercent = linuxExecutionPercent(previous.system, current.system)
 		}
 		if current.process != nil && previous.process != nil {
 			user := current.process.User - previous.process.User

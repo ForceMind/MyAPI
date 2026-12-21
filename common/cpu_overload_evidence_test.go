@@ -46,6 +46,36 @@ func TestCPUOverloadSamplesCoalesceAndKeepNewest(t *testing.T) {
 	assert.Equal(t, uint64(cpuOverloadHistoryLimit+1), logs[len(logs)-1].SampleID)
 }
 
+func TestAdmissionCPULinuxIOWait(t *testing.T) {
+	prev := cpuOverloadCounters{system: &cpu.TimesStat{User: 100, Idle: 100, Iowait: 100}, ioWaitAvailable: true}
+	for _, tc := range []struct {
+		name string
+		now  cpu.TimesStat
+		want float64
+	}{
+		{"observed_mix", cpu.TimesStat{User: 7769, Idle: 120, Iowait: 2411}, 76.69},
+		{"execution_still_high", cpu.TimesStat{User: 194, Idle: 101, Iowait: 105}, 94},
+		{"all_wait", cpu.TimesStat{User: 100, Idle: 100, Iowait: 200}, 0},
+		{"guest_already_in_user", cpu.TimesStat{User: 175, Guest: 25, Idle: 105, Iowait: 120}, 75},
+		{"wait_reset", cpu.TimesStat{User: 180, Idle: 110, Iowait: 99}, 99.8},
+		{"user_reset", cpu.TimesStat{User: 99, System: 60, Idle: 110, Iowait: 130}, 99.8},
+		{"idle_reset", cpu.TimesStat{User: 180, Idle: 99, Iowait: 120}, 99.8},
+		{"empty_interval", *prev.system, 99.8},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cur := cpuOverloadCounters{system: &tc.now, ioWaitAvailable: true}
+			s := SystemStatus{CPUUsage: 99.8, cpuOverload: cur.since(prev)}
+			assert.InDelta(t, tc.want, s.AdmissionCPUPercent(), 0.000001)
+			assert.Equal(t, 99.8, s.CPUUsage)
+			s.cpuOverload = cur.since(cpuOverloadCounters{})
+			assert.Equal(t, 99.8, s.AdmissionCPUPercent())
+			cur.ioWaitAvailable = false
+			s.cpuOverload = cur.since(prev)
+			assert.Equal(t, 99.8, s.AdmissionCPUPercent())
+		})
+	}
+}
+
 func TestCPUOverloadDetailsDistinguishZeroAndUnavailable(t *testing.T) {
 	old := cpuOverloadCounters{
 		system:          &cpu.TimesStat{User: 5, Idle: 15, Iowait: 2},

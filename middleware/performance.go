@@ -48,10 +48,11 @@ func checkPerformanceStatus(config common.PerformanceMonitorConfig, status commo
 	}
 
 	// 检查 CPU
-	if config.CPUThreshold > 0 && int(status.CPUUsage) > config.CPUThreshold {
+	cpuUsage := status.AdmissionCPUPercent()
+	if config.CPUThreshold > 0 && int(cpuUsage) > config.CPUThreshold {
 		common.RecordCPUOverload(status, config.CPUThreshold)
 		return types.NewErrorWithStatusCode(
-			fmt.Errorf("system cpu overloaded (current: %.1f%%, threshold: %d%%)", status.CPUUsage, config.CPUThreshold),
+			fmt.Errorf("system cpu overloaded (current: %.1f%%, threshold: %d%%)", cpuUsage, config.CPUThreshold),
 			"system_cpu_overloaded", http.StatusServiceUnavailable)
 	}
 
