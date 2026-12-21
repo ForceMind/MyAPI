@@ -109,6 +109,53 @@ func TestChannelQuotaHistoryConfiguredDatabases(t *testing.T) {
 				common.SetMainDatabaseType(previousType)
 			})
 
+			t.Run("codex-routing-latest-across-identities", func(t *testing.T) {
+				channelID := createQuotaHistoryFixtureChannel(t, db)
+				subject := strings.Repeat("A", 43)
+				account := model.ChannelQuotaAccountRef("codex", "synthetic-routing")
+				for i, available := range []float64{80, 0, 70} {
+					sample := model.ChannelQuotaSnapshot{
+						ChannelId: channelID, ObservedAt: 100, ResetAt: 300, Available: available,
+						MetricType: "codex_rate_limit", Source: "codex_wham_usage_primary", Status: "success",
+					}
+					if i == 1 {
+						sample.SubjectRef, sample.IdentityQuality = subject, model.ChannelQuotaIdentityQualityProviderConfirmed
+					} else {
+						sample.AccountRef = account
+					}
+					require.NoError(t, db.Create(&sample).Error)
+					state, err := model.ReadCodexQuotaRouteState(context.Background(), db, subject, account, 200)
+					require.NoError(t, err)
+					require.Equal(t, available == 0, state.Blocked)
+				}
+
+				if engine.name != "sqlite" {
+					return
+				}
+				// Inspect the actual read, including both identity branches. Don't
+				// use elapsed time as a proxy for the amount of history scanned.
+				var queries []string
+				require.NoError(t, db.Callback().Query().After("gorm:query").Register("capture_route_read", func(tx *gorm.DB) {
+					queries = append(queries, tx.Dialector.Explain(tx.Statement.SQL.String(), tx.Statement.Vars...))
+				}))
+				defer db.Callback().Query().Remove("capture_route_read")
+				_, err := model.ReadCodexQuotaRouteState(context.Background(), db, subject, account, 200)
+				require.NoError(t, err)
+				require.Len(t, queries, 1)
+				var steps []struct{ Detail string }
+				require.NoError(t, db.Raw("EXPLAIN QUERY PLAN " + queries[0]).Scan(&steps).Error)
+				var plan []string
+				for _, step := range steps {
+					plan = append(plan, step.Detail)
+				}
+				detail := strings.Join(plan, "\n")
+				require.NotContains(t, detail, "SCAN channel_quota_snapshots")
+				require.NotContains(t, detail, "TEMP B-TREE")
+				require.Contains(t, detail, "subject_ref=? AND source=? AND status=?")
+				require.Contains(t, detail, "account_ref=? AND source=? AND status=?")
+				t.Logf("Codex quota route, single statement:\n%s", detail)
+			})
+
 			t.Run("full-range-before-display-limit", func(t *testing.T) {
 				channelID := createQuotaHistoryFixtureChannel(t, db)
 				base := int64(1_700_000_000)

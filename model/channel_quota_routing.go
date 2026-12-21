@@ -92,67 +92,69 @@ func ReadCodexQuotaRouteState(ctx context.Context, db *gorm.DB, subjectRef, lega
 		return CodexQuotaRouteState{}, ErrCodexQuotaRouteIdentity
 	}
 
-	identityQuery := func() *gorm.DB {
-		query := db.WithContext(ctx).Model(&ChannelQuotaSnapshot{})
-		if subjectRef != "" && legacyAccountRef != "" {
-			return query.Where("((subject_ref = ? AND identity_quality = ?) OR ((subject_ref = ? OR subject_ref IS NULL) AND (identity_quality = ? OR identity_quality IS NULL) AND account_ref = ?))",
-				subjectRef, ChannelQuotaIdentityQualityProviderConfirmed, "", "", legacyAccountRef)
-		}
-		if subjectRef != "" {
-			return query.Where("subject_ref = ? AND identity_quality = ?", subjectRef, ChannelQuotaIdentityQualityProviderConfirmed)
-		}
-		return query.Where("(subject_ref = ? OR subject_ref IS NULL) AND (identity_quality = ? OR identity_quality IS NULL) AND account_ref = ?", "", "", legacyAccountRef)
+	// Each scalar subquery seeks to the newest row of one identity and
+	// observation kind. Merge only their IDs in one statement, so all gates
+	// see the same snapshot without sorting an account's entire history.
+	type observation struct{ source, status, code string }
+	kinds := []observation{
+		{codexQuotaWindowPrimarySource, "success", ""},
+		{codexQuotaWindowSecondarySource, "success", ""},
+		{codexQuotaWindowPrimarySource, "unsupported", "window_absent"},
+		{codexQuotaWindowSecondarySource, "unsupported", "window_absent"},
+		{CodexQuotaRouteLimitSource, "error", CodexQuotaRouteLimitCode},
 	}
-	latest := func(source, status, errorCode string) (ChannelQuotaSnapshot, bool, error) {
-		var snapshot ChannelQuotaSnapshot
-		query := identityQuery().Where("metric_type = ? AND source = ? AND status = ?", "codex_rate_limit", source, status)
-		if errorCode != "" {
-			query = query.Where("error_code = ?", errorCode)
-		}
-		err := query.Order("observed_at DESC, id DESC").Take(&snapshot).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ChannelQuotaSnapshot{}, false, nil
-		}
-		return snapshot, err == nil, err
+	if subjectRef != "" {
+		kinds = append(kinds, observation{CodexHandoverQuotaSource, "success", ""})
 	}
-
+	query := db.WithContext(ctx).Model(&ChannelQuotaSnapshot{})
+	for _, kind := range kinds {
+		for _, legacy := range []bool{false, true} {
+			if legacy && legacyAccountRef == "" || !legacy && subjectRef == "" {
+				continue
+			}
+			latest := db.WithContext(ctx).Model(&ChannelQuotaSnapshot{}).Select("id").
+				Where("metric_type = ? AND source = ? AND status = ?", "codex_rate_limit", kind.source, kind.status)
+			if legacy {
+				latest = latest.Where("account_ref = ? AND (subject_ref = ? OR subject_ref IS NULL) AND (identity_quality = ? OR identity_quality IS NULL)", legacyAccountRef, "", "")
+			} else {
+				latest = latest.Where("subject_ref = ? AND identity_quality = ?", subjectRef, ChannelQuotaIdentityQualityProviderConfirmed)
+			}
+			if kind.code != "" {
+				latest = latest.Where("error_code = ?", kind.code)
+			}
+			query = query.Or("id = (?)", latest.Order("observed_at DESC, id DESC").Limit(1))
+		}
+	}
+	var rows []ChannelQuotaSnapshot
+	if err := query.Find(&rows).Error; err != nil {
+		return CodexQuotaRouteState{}, err
+	}
+	latest := make(map[[2]string]ChannelQuotaSnapshot, len(kinds))
+	for _, row := range rows {
+		key := [2]string{row.Source, row.Status}
+		if old, ok := latest[key]; !ok || row.ObservedAt > old.ObservedAt || row.ObservedAt == old.ObservedAt && row.Id > old.Id {
+			latest[key] = row
+		}
+	}
 	observedWindows := make([]ChannelQuotaSnapshot, 0, 2)
 	for _, source := range []string{codexQuotaWindowPrimarySource, codexQuotaWindowSecondarySource} {
-		snapshot, found, err := latest(source, "success", "")
-		if err != nil {
-			return CodexQuotaRouteState{}, err
+		if snapshot, found := latest[[2]string{source, "success"}]; found {
+			observedWindows = append(observedWindows, snapshot)
 		}
-		if !found || snapshot.Status != "success" {
-			continue
-		}
-		observedWindows = append(observedWindows, snapshot)
 	}
-	type absenceResult struct {
-		snapshot ChannelQuotaSnapshot
-		found    bool
-	}
-	absences := make(map[string]absenceResult, len(observedWindows))
-	pairedAbsence := func(snapshot ChannelQuotaSnapshot, after int64) (bool, error) {
-		absence, loaded := absences[snapshot.Source]
-		if !loaded {
-			latestAbsence, found, err := latest(snapshot.Source, "unsupported", "window_absent")
-			if err != nil {
-				return false, err
-			}
-			absence = absenceResult{snapshot: latestAbsence, found: found}
-			absences[snapshot.Source] = absence
-		}
-		if !absence.found || absence.snapshot.SampleID == "" ||
-			absence.snapshot.ObservedAt <= after || absence.snapshot.ObservedAt <= snapshot.ObservedAt || absence.snapshot.ObservedAt > now {
-			return false, nil
+	pairedAbsence := func(snapshot ChannelQuotaSnapshot, after int64) bool {
+		absence, found := latest[[2]string{snapshot.Source, "unsupported"}]
+		if !found || absence.SampleID == "" ||
+			absence.ObservedAt <= after || absence.ObservedAt <= snapshot.ObservedAt || absence.ObservedAt > now {
+			return false
 		}
 		for _, other := range observedWindows {
 			if other.Source != snapshot.Source && other.Available > 0 &&
-				other.ObservedAt == absence.snapshot.ObservedAt && other.SampleID == absence.snapshot.SampleID {
-				return true, nil
+				other.ObservedAt == absence.ObservedAt && other.SampleID == absence.SampleID {
+				return true
 			}
 		}
-		return false, nil
+		return false
 	}
 
 	var blocked CodexQuotaRouteState
@@ -166,11 +168,7 @@ func ReadCodexQuotaRouteState(ctx context.Context, db *gorm.DB, subjectRef, lega
 		if snapshot.ResetAt > 0 && snapshot.ResetAt <= now && snapshot.ObservedAt < snapshot.ResetAt {
 			continue
 		}
-		retired, err := pairedAbsence(snapshot, 0)
-		if err != nil {
-			return CodexQuotaRouteState{}, err
-		}
-		if retired {
+		if pairedAbsence(snapshot, 0) {
 			continue
 		}
 		blocked.Blocked = true
@@ -183,11 +181,7 @@ func ReadCodexQuotaRouteState(ctx context.Context, db *gorm.DB, subjectRef, lega
 	// Imported observations never qualify as native admission evidence.
 	// Require a matching fresh provider window before lifting this hold.
 	if subjectRef != "" {
-		hold, found, err := latest(CodexHandoverQuotaSource, "success", "")
-		if err != nil {
-			return CodexQuotaRouteState{}, err
-		}
-		if found {
+		if hold, found := latest[[2]string{CodexHandoverQuotaSource, "success"}]; found {
 			recovered := false
 			for _, sample := range observedWindows {
 				if codexHandoverRecovered(hold, sample, now) {
@@ -203,10 +197,7 @@ func ReadCodexQuotaRouteState(ctx context.Context, db *gorm.DB, subjectRef, lega
 		return blocked, nil
 	}
 
-	marker, found, err := latest(CodexQuotaRouteLimitSource, "error", CodexQuotaRouteLimitCode)
-	if err != nil {
-		return CodexQuotaRouteState{}, err
-	}
+	marker, found := latest[[2]string{CodexQuotaRouteLimitSource, "error"}]
 	if !found || marker.Status != "error" || marker.ErrorCode != CodexQuotaRouteLimitCode ||
 		marker.ResetAt > 0 && marker.ResetAt <= now && marker.ObservedAt < marker.ResetAt {
 		return CodexQuotaRouteState{}, nil
@@ -219,11 +210,7 @@ func ReadCodexQuotaRouteState(ctx context.Context, db *gorm.DB, subjectRef, lega
 		if snapshot.Available > 0 && snapshot.ObservedAt > marker.ObservedAt && snapshot.ObservedAt <= now {
 			continue
 		}
-		retired, err := pairedAbsence(snapshot, marker.ObservedAt)
-		if err != nil {
-			return CodexQuotaRouteState{}, err
-		}
-		if !retired {
+		if !pairedAbsence(snapshot, marker.ObservedAt) {
 			recovered = false
 			break
 		}

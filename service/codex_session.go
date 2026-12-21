@@ -14,7 +14,6 @@ import (
 	"github.com/ForceMind/MyAPI/model"
 	relaycommon "github.com/ForceMind/MyAPI/relay/common"
 	"github.com/ForceMind/MyAPI/relaykit/dto"
-	"github.com/ForceMind/MyAPI/relaykit/types"
 	"github.com/ForceMind/MyAPI/setting/model_setting"
 	"github.com/ForceMind/MyAPI/setting/operation_setting"
 	"github.com/gin-gonic/gin"
@@ -322,22 +321,29 @@ func RecordCodexResponseOwner(c *gin.Context, id string) {
 	}
 }
 
-func CodexSessionRetryAllowed(c *gin.Context, apiErr *types.NewAPIError) bool {
-	r := codexSession(c)
-	if r == nil {
-		return true
-	}
-	state := RelayFailoverFromContext(c.Request.Context())
-	if state == nil || !state.ResponseRefused || len(state.Attempts) != 1 || r.continuation ||
-		apiErr.UpstreamStatusCode != http.StatusTooManyRequests || apiErr.StatusCode != http.StatusTooManyRequests {
+// ReselectExhaustedCodexAccount consumes only local dispatch-gate evidence.
+// A provider refusal can clear DispatchPossible but never sets this evidence.
+func (state *RelayFailover) ReselectExhaustedCodexAccount(c *gin.Context) bool {
+	if state == nil || state.exhaustedAccount == "" || len(state.Attempts) != 1 ||
+		state.DispatchPossible || state.ResponseRefused || c.Writer.Written() || c.Request.Context().Err() != nil {
 		return false
 	}
-	provider := apiErr.ToOpenAIError()
-	code := string(apiErr.GetErrorCode())
-	if code != model.CodexQuotaRouteLimitCode && provider.Type != model.CodexQuotaRouteLimitCode &&
-		provider.Type != "account_rate_limit_exceeded" && code != "account_rate_limit_exceeded" {
+	if _, specified := common.GetContextKey(c, constant.ContextKeyTokenSpecificChannelId); specified {
 		return false
 	}
-	r.switching = true
+	if r := codexSession(c); r != nil {
+		if r.continuation || r.outboundIdentity != state.exhaustedAccount ||
+			r.bound.Identity != "" && r.bound.Identity != state.exhaustedAccount {
+			return false
+		}
+		r.switching = true
+	} else {
+		var input struct {
+			Previous string `json:"previous_response_id"`
+		}
+		if common.UnmarshalBodyReusable(c, &input) != nil || input.Previous != "" {
+			return false
+		}
+	}
 	return true
 }

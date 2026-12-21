@@ -210,6 +210,7 @@ func TestCodexSessionHeadersDoNotBypassStrictAcceptanceOverrideGate(t *testing.T
 }
 
 type codexSessionHeadersFixture struct {
+	afterSelection   func(*gin.Context)
 	engine           *gin.Engine
 	tokenKey         string
 	channelID        int
@@ -422,8 +423,13 @@ func newCodexSessionHeadersFixtureWithDB(t *testing.T, setupDB func(*testing.T),
 		c.Next()
 	})
 	engine.Use(middleware.FullContentLogger())
-	engine.POST("/v1/responses", middleware.TokenAuth(), middleware.Distribute(), func(c *gin.Context) { controller.Relay(c, types.RelayFormatOpenAIResponses) })
-	engine.POST("/v1/chat/completions", middleware.TokenAuth(), middleware.Distribute(), func(c *gin.Context) { controller.Relay(c, types.RelayFormatOpenAI) })
+	afterSelection := func(c *gin.Context) {
+		if fixture.afterSelection != nil {
+			fixture.afterSelection(c)
+		}
+	}
+	engine.POST("/v1/responses", middleware.TokenAuth(), middleware.Distribute(), afterSelection, func(c *gin.Context) { controller.Relay(c, types.RelayFormatOpenAIResponses) })
+	engine.POST("/v1/chat/completions", middleware.TokenAuth(), middleware.Distribute(), afterSelection, func(c *gin.Context) { controller.Relay(c, types.RelayFormatOpenAI) })
 	fixture.engine = engine
 	return fixture
 }

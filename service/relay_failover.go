@@ -25,6 +25,7 @@ type RelayFailover struct {
 	Attempts         []RelayAttempt `json:"attempts"`
 	ResponseRefused  bool
 	DispatchPossible bool
+	exhaustedAccount string
 }
 
 type RelayAttempt struct {
@@ -77,6 +78,9 @@ func RelayFailoverEligibleKeys(ctx context.Context, channel *model.Channel, excl
 	if state == nil {
 		return excluded, true
 	}
+	if state.exhaustedAccount != "" && channel.Type != constant.ChannelTypeCodex {
+		return excluded, false
+	}
 	result := make(map[int]bool, len(excluded))
 	for index, blocked := range excluded {
 		result[index] = blocked
@@ -87,7 +91,8 @@ func RelayFailoverEligibleKeys(ctx context.Context, channel *model.Channel, excl
 	}
 	eligible := false
 	for index, key := range keys {
-		if state.excluded[channel.Id][sha256.Sum256([]byte(key))] {
+		if state.excluded[channel.Id][sha256.Sum256([]byte(key))] ||
+			state.exhaustedAccount != "" && RelayAccountIdentity(channel, key) == state.exhaustedAccount {
 			result[index] = true
 		}
 		status, hasStatus := channel.ChannelInfo.MultiKeyStatusList[index]

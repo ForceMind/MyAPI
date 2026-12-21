@@ -165,14 +165,7 @@ func ValidateRelayFailoverDispatch(c *gin.Context, info *relaycommon.RelayInfo) 
 	if !slices.Contains(channel.GetGroups(), group) || !slices.Contains(channel.GetModels(), info.OriginModelName) && !slices.Contains(channel.GetModels(), ratio_setting.FormatMatchingModelName(info.OriginModelName)) {
 		return ErrRelayEligibilityChanged
 	}
-	excluded, eligible, err := CodexQuotaEligibleKeys(c.Request.Context(), channel)
-	if err != nil {
-		return err
-	}
-	if !eligible {
-		return ErrRelayEligibilityChanged
-	}
-	excluded, eligible, _, err = RelayCooldownEligibleKeys(c.Request.Context(), channel, c.Request.URL.Path, excluded)
+	excluded, eligible, _, err := RelayCooldownEligibleKeys(c.Request.Context(), channel, c.Request.URL.Path, nil)
 	if err != nil {
 		return err
 	}
@@ -187,15 +180,15 @@ func ValidateRelayFailoverDispatch(c *gin.Context, info *relaycommon.RelayInfo) 
 	if channel.ChannelInfo.IsMultiKey {
 		keys = channel.GetKeys()
 	}
-	found := false
+	selected := -1
 	for index, key := range keys {
 		status, hasStatus := channel.ChannelInfo.MultiKeyStatusList[index]
 		if key == info.ApiKey && !excluded[index] && (!channel.ChannelInfo.IsMultiKey || !hasStatus || status == common.ChannelStatusEnabled) {
-			found = true
+			selected = index
 			break
 		}
 	}
-	if !found {
+	if selected < 0 {
 		return ErrRelayEligibilityChanged
 	}
 	token, err := model.GetTokenById(info.TokenId)
@@ -258,6 +251,24 @@ func ValidateRelayFailoverDispatch(c *gin.Context, info *relaycommon.RelayInfo) 
 				return ErrRelayEligibilityChanged
 			}
 		}
+	}
+	// Only a quota rejection of the exact, still-authorized credential
+	// can initiate a new selection. All other exclusions remain terminal.
+	ctx := c.Request.Context()
+	excluded, eligible, err = CodexQuotaEligibleKeys(ctx, channel)
+	if err != nil {
+		return err
+	}
+	if !eligible || excluded[selected] {
+		state := RelayFailoverFromContext(ctx)
+		if channel.Type == constant.ChannelTypeCodex && !info.StrictTokenBudget && len(state.Attempts) == 1 &&
+			!state.DispatchPossible && !state.ResponseRefused && !UpstreamAcceptanceModeEnabled() {
+			identity := RelayAccountIdentity(channel, info.ApiKey)
+			if identity != "" && codexBoundQuotaExhausted(ctx, channel, identity) {
+				state.exhaustedAccount = identity
+			}
+		}
+		return ErrRelayEligibilityChanged
 	}
 	c.Set(relayDispatchChannelKey, channel)
 	return nil

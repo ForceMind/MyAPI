@@ -21,6 +21,7 @@ import (
 	"github.com/ForceMind/MyAPI/setting/model_setting"
 	"github.com/ForceMind/MyAPI/setting/ratio_setting"
 	"github.com/bytedance/gopkg/util/gopool"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -301,6 +302,25 @@ func TestCodexChatTwoAccountKeyIsolation(t *testing.T) {
 	t.Log("CODEX_TWIN_EVIDENCE key_isolation upstream=A/A/A same_owner=true distinct_keys=true same_key_stable=true different_key_isolated=true")
 }
 
+// Publish a real snapshot only after the distributor has selected A. The
+// controller must reselect before the fake provider observes any traffic.
+func exhaustCodexTwinAfterSelection(t *testing.T, f *codexSessionHeadersFixture) {
+	t.Helper()
+	f.afterSelection = func(c *gin.Context) {
+		f.afterSelection = nil
+		require.Equal(t, f.channelID, c.GetInt("channel_id"))
+		key := common.GetContextKeyString(c, constant.ContextKeyChannelKey)
+		account := model.ChannelQuotaAccountRef("codex", codexTwinAccountA)
+		require.Equal(t, account, service.RelayAccountIdentity(&model.Channel{Type: constant.ChannelTypeCodex}, key))
+		now := time.Now().Unix()
+		require.NoError(t, model.RecordChannelQuotaSnapshot(&model.ChannelQuotaSnapshot{
+			ChannelId: f.channelID, AccountRef: account, ObservedAt: now, ResetAt: now + 3600,
+			MetricType: "codex_rate_limit", WindowType: "five_hour", Source: "codex_wham_usage_primary",
+			Status: "success", Available: 0, Unit: "percent", SampleID: "synthetic-window",
+		}))
+	}
+}
+
 func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 	for _, test := range []struct {
 		name          string
@@ -309,7 +329,7 @@ func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 		wantStatus    int
 		wantSendCount int
 	}{
-		{name: "explicit_429", upstream: http.StatusTooManyRequests, wantStatus: http.StatusOK, wantSendCount: 2},
+		{name: "explicit_429", upstream: http.StatusTooManyRequests, wantStatus: http.StatusTooManyRequests, wantSendCount: 1},
 		{name: "ambiguous_503", upstream: http.StatusServiceUnavailable, wantStatus: http.StatusServiceUnavailable, wantSendCount: 1},
 		{name: "transport_disconnect", disconnect: true, wantStatus: http.StatusInternalServerError, wantSendCount: 1},
 	} {
@@ -322,22 +342,32 @@ func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 			var before model.Token
 			require.NoError(t, model.DB.Where("key = ?", fixture.tokenKey).First(&before).Error)
 			body := codexTwinChatBody(codexTwinModel, codexTwinFirstMessages)
-			sends, response, requestID := codexTwinRequest(t, fixture, body, test.wantStatus, test.wantSendCount, false)
+			sends, _, requestID := codexTwinRequest(t, fixture, body, test.wantStatus, test.wantSendCount, false)
 			require.Equal(t, "A", sends[0].Account)
 			var after model.Token
 			require.NoError(t, model.DB.First(&after, before.Id).Error)
-			require.EqualValues(t, 5000, before.RemainQuota-after.RemainQuota)
 			if test.upstream == http.StatusTooManyRequests {
-				require.Equal(t, "B", sends[1].Account)
+				require.Equal(t, before.RemainQuota, after.RemainQuota)
+				require.Equal(t, before.UsedQuota, after.UsedQuota)
+				var count int64
+				require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("type = ?", model.LogTypeConsume).Count(&count).Error)
+				require.Zero(t, count)
+
+				exhaustCodexTwinAfterSelection(t, fixture)
+				backup, response, secondID := codexTwinRequest(t, fixture, body, http.StatusOK, 1, false)
+				require.NotEqual(t, requestID, secondID)
+				require.NoError(t, model.DB.First(&after, before.Id).Error)
+				require.EqualValues(t, 5000, before.RemainQuota-after.RemainQuota)
+				require.Equal(t, "B", backup[0].Account)
 				require.NotEmpty(t, sends[0].CacheKey)
-				require.NotEmpty(t, sends[1].CacheKey)
+				require.NotEmpty(t, backup[0].CacheKey)
 				require.NotEmpty(t, sends[0].Session)
-				require.NotEmpty(t, sends[1].Session)
-				require.NotEqual(t, sends[0].CacheKey, sends[1].CacheKey)
-				require.NotEqual(t, sends[0].Session, sends[1].Session)
+				require.NotEmpty(t, backup[0].Session)
+				require.NotEqual(t, sends[0].CacheKey, backup[0].CacheKey)
+				require.NotEqual(t, sends[0].Session, backup[0].Session)
 				require.Equal(t, "0", codexTwinAssertSSE(t, response))
 				require.EqualValues(t, 5000, after.UsedQuota-before.UsedQuota)
-				log := codexTwinConsumeLog(t, requestID, before.Id, backupID, 5000)
+				log := codexTwinConsumeLog(t, secondID, before.Id, backupID, 5000)
 				var other struct {
 					Admin struct {
 						Attempts []service.RelayAttempt `json:"relay_attempts"`
@@ -346,24 +376,24 @@ func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 				require.NoError(t, common.Unmarshal([]byte(log.Other), &other))
 				require.Len(t, other.Admin.Attempts, 2)
 				require.Equal(t, fixture.channelID, other.Admin.Attempts[0].ChannelID)
-				require.Equal(t, http.StatusTooManyRequests, other.Admin.Attempts[0].Status)
-				require.Equal(t, "retryable_refusal", other.Admin.Attempts[0].Outcome)
+				require.Equal(t, http.StatusForbidden, other.Admin.Attempts[0].Status)
+				require.Equal(t, "quota_exhausted_before_send", other.Admin.Attempts[0].Outcome)
 				require.Equal(t, backupID, other.Admin.Attempts[1].ChannelID)
 				require.Equal(t, "completed", other.Admin.Attempts[1].Outcome)
 
 				// New request with identical input and Key, selecting B directly.
 				require.NoError(t, model.DB.Model(&model.Ability{}).Where("channel_id = ?", fixture.channelID).Update("enabled", false).Error)
 				direct, directResponse, directID := codexTwinRequest(t, fixture, body, http.StatusOK, 1, false)
-				require.NotEqual(t, requestID, directID)
+				require.NotEqual(t, secondID, directID)
 				require.Equal(t, "B", direct[0].Account)
-				require.Equal(t, sends[1].CacheKey, direct[0].CacheKey)
-				require.Equal(t, sends[1].Session, direct[0].Session)
+				require.Equal(t, backup[0].CacheKey, direct[0].CacheKey)
+				require.Equal(t, backup[0].Session, direct[0].Session)
 				require.Equal(t, "0", codexTwinAssertSSE(t, directResponse))
 				codexTwinConsumeLog(t, directID, before.Id, backupID, 5000)
-				t.Log("CODEX_TWIN_EVIDENCE failover explicit_429 upstream=A/B cache_key_isolated=true generated_session_isolated=true direct_B_identical=true consume_logs=1 charge=5000")
+				t.Log("CODEX_TWIN_EVIDENCE 429=A refunded=true new_request_unsent_quota_switch=B charge=5000")
 				return
 			}
-
+			require.EqualValues(t, 5000, before.RemainQuota-after.RemainQuota)
 			var count int64
 			require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("type = ?", model.LogTypeConsume).Count(&count).Error)
 			require.Zero(t, count, "uncertain dispatch must not become a successful charge")
@@ -416,7 +446,10 @@ func TestCodexChatTwoAccountRetryOverrides(t *testing.T) {
 				"header_override": test.backupHeader, "param_override": test.backupOperations,
 			}).Error)
 			body := fmt.Appendf(nil, `%s,"prompt_cache_key":%q}`, strings.TrimSuffix(string(codexTwinChatBody(codexTwinModel, codexTwinFirstMessages)), "}"), explicitKey)
-			sends, response, _ := codexTwinRequest(t, fixture, body, http.StatusOK, 2, true)
+			first, _, _ := codexTwinRequest(t, fixture, body, http.StatusTooManyRequests, 1, true)
+			exhaustCodexTwinAfterSelection(t, fixture)
+			backup, response, _ := codexTwinRequest(t, fixture, body, http.StatusOK, 1, true)
+			sends := append(first, backup...)
 			require.Equal(t, "A", sends[0].Account)
 			require.Equal(t, "B", sends[1].Account)
 			for i := range sends {

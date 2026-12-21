@@ -96,30 +96,30 @@ func TestCodexChatAccountAffinityHonorsExplicitIdentity(t *testing.T) {
 func TestCodexChatAccountAffinityRemembersSuccessfulBackup(t *testing.T) {
 	t.Setenv("MYAPI_CODEX_CHAT_ACCOUNT_AFFINITY_ENABLED", "true")
 	t.Setenv("MYAPI_CODEX_CHAT_DEFAULT_CACHE_IDENTITY_ENABLED", "true")
-	fixture := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, http.StatusTooManyRequests, false)
+	fixture := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
 	backupID := codexTwinAddAccount(t, fixture, false)
 	common.RetryTimes = 1
 	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-6.1-sol":0.01}`))
 	var token model.Token
 	require.NoError(t, model.DB.Where("key = ?", fixture.tokenKey).First(&token).Error)
-	first, response, firstID := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 2, false)
-	require.Equal(t, "A", first[0].Account)
-	require.Equal(t, "B", first[1].Account)
+	exhaustCodexTwinAfterSelection(t, fixture)
+	first, response, firstID := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, false)
+	require.Equal(t, "B", first[0].Account)
 	require.Equal(t, "0", codexTwinAssertSSE(t, response))
 	codexTwinConsumeLog(t, firstID, token.Id, backupID, 5000)
 
 	next, response, nextID := codexTwinRequest(t, fixture, codexTwinChatBody(codexTwinModel, codexTwinContinued), http.StatusOK, 1, false)
 	require.Equal(t, "B", next[0].Account)
-	require.NotEmpty(t, first[1].Session)
-	require.NotEmpty(t, first[1].CacheKey)
-	require.Equal(t, first[1].Session, next[0].Session)
-	require.Equal(t, first[1].CacheKey, next[0].CacheKey)
+	require.NotEmpty(t, first[0].Session)
+	require.NotEmpty(t, first[0].CacheKey)
+	require.Equal(t, first[0].Session, next[0].Session)
+	require.Equal(t, first[0].CacheKey, next[0].CacheKey)
 	require.Equal(t, "0", codexTwinAssertSSE(t, response))
 	codexTwinConsumeLog(t, nextID, token.Id, backupID, 5000)
 	var after model.Token
 	require.NoError(t, model.DB.First(&after, token.Id).Error)
 	require.EqualValues(t, 10000, token.RemainQuota-after.RemainQuota)
-	t.Log("CODEX_CHAT_AFFINITY_EVIDENCE confirmed_backup upstream=A/B_then_B same_identity=true consume_logs=2 charge=10000")
+	t.Log("CODEX_CHAT_AFFINITY_EVIDENCE confirmed_backup unsent_A upstream=B_then_B same_identity=true consume_logs=2 charge=10000")
 }
 
 func TestCodexChatAccountAffinitySkipsIneligibleAccounts(t *testing.T) {

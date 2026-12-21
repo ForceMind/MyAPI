@@ -224,9 +224,9 @@ type ChannelQuotaSnapshot struct {
 	// Historical rows are never promoted from value-only evidence.
 	CodexObservationQualified bool     `json:"-" gorm:"not null;default:false"`
 	CodexThresholdQualified   bool     `json:"-" gorm:"not null;default:false"`
-	Id                        int      `json:"id" gorm:"primaryKey"`
+	Id                        int      `json:"id" gorm:"primaryKey;index:idx_quota_route_subject,priority:5;index:idx_quota_route_account,priority:5"`
 	ChannelId                 int      `json:"channel_id" gorm:"index:idx_channel_quota_observed,priority:1;index:idx_channel_quota_metric,priority:1;index:idx_channel_quota_dedupe,priority:1;index:idx_channel_quota_sample,priority:1"`
-	ObservedAt                int64    `json:"observed_at" gorm:"bigint;index:idx_channel_quota_observed,priority:2;index:idx_channel_quota_metric,priority:4;index:idx_channel_quota_retention;index:idx_channel_quota_dedupe,priority:2"`
+	ObservedAt                int64    `json:"observed_at" gorm:"bigint;index:idx_channel_quota_observed,priority:2;index:idx_channel_quota_metric,priority:4;index:idx_channel_quota_retention;index:idx_channel_quota_dedupe,priority:2;index:idx_quota_route_subject,priority:4;index:idx_quota_route_account,priority:4"`
 	Available                 float64  `json:"available"`
 	Used                      *float64 `json:"used,omitempty"`
 	Total                     *float64 `json:"total,omitempty"`
@@ -240,19 +240,19 @@ type ChannelQuotaSnapshot struct {
 	PlanType      string `json:"plan_type,omitempty" gorm:"size:32;index:idx_channel_quota_dedupe,priority:5"`
 	WindowSeconds int64  `json:"window_seconds,omitempty" gorm:"bigint;index:idx_channel_quota_dedupe,priority:8"`
 	ResetAt       int64  `json:"reset_at,omitempty" gorm:"bigint;index:idx_channel_quota_dedupe,priority:9"`
-	Source        string `json:"source,omitempty" gorm:"size:64;index:idx_channel_quota_dedupe,priority:10"`
+	Source        string `json:"source,omitempty" gorm:"size:64;index:idx_channel_quota_dedupe,priority:10;index:idx_quota_route_subject,priority:2;index:idx_quota_route_account,priority:2"`
 	SampleID      string `json:"sample_id,omitempty" gorm:"size:36;index:idx_channel_quota_sample,priority:2;<-:create"`
 	// SubjectRef is a persistent opaque identity resolved by the deployment
 	// key registry. It and IdentityQuality are internal authorization/accounting
 	// metadata and must never be serialized by quota APIs.
-	SubjectRef      string `json:"-" gorm:"type:char(43);index"`
+	SubjectRef      string `json:"-" gorm:"type:char(43);index;index:idx_quota_route_subject,priority:1"`
 	IdentityQuality string `json:"-" gorm:"type:varchar(24);index"`
 	// AccountRef is a non-reversible, provider-namespaced reference to a
 	// confirmed upstream account identity. It is empty when the sampler cannot
 	// prove account ownership; such snapshots must never be merged with a known
 	// account's alert state.
-	AccountRef   string `json:"-" gorm:"size:64;index:idx_channel_quota_dedupe,priority:11"`
-	Status       string `json:"status" gorm:"size:16;default:'success';index"`
+	AccountRef   string `json:"-" gorm:"size:64;index:idx_channel_quota_dedupe,priority:11;index:idx_quota_route_account,priority:1"`
+	Status       string `json:"status" gorm:"size:16;default:'success';index;index:idx_quota_route_subject,priority:3;index:idx_quota_route_account,priority:3"`
 	ErrorCode    string `json:"error_code,omitempty" gorm:"size:64"`
 	ErrorMessage string `json:"error_message,omitempty" gorm:"size:255"`
 	// DedupeKey is nullable so AutoMigrate can add it without rewriting old

@@ -353,6 +353,16 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		newAPIError = service.NormalizeViolationFeeError(newAPIError)
 		relayInfo.LastError = newAPIError
+		if newAPIError.GetErrorType() == types.ErrorTypeMyAPIError && newAPIError.GetErrorCode() == types.ErrorCode("relay_eligibility_changed") &&
+			failover.ReselectExhaustedCodexAccount(c) {
+			failover.FinishAttempt(c, "quota_exhausted_before_send", newAPIError.StatusCode, true)
+			if retryParam.TokenGroup == "auto" {
+				retryParam.TokenGroup = common.GetContextKeyString(c, constant.ContextKeyAutoGroup)
+			}
+			// Reuse this admission even when transport retries are disabled.
+			maxRetries = attempt + 1
+			continue
+		}
 		outcome := "failed"
 		if failover != nil && failover.ResponseRefused {
 			outcome = "refused"
@@ -369,7 +379,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if service.FinalizeTextUsageDispatch(c, relayInfo) || service.FinalizeRealtimeUsageDispatch(c, relayInfo) {
 			break
 		}
-		if relayInfo.StrictTokenBudget || !service.CodexSessionRetryAllowed(c, newAPIError) || !shouldRetry(c, newAPIError, maxRetries-attempt) {
+		if relayInfo.StrictTokenBudget || channel.Type == constant.ChannelTypeCodex || service.CodexSessionActive(c) || !shouldRetry(c, newAPIError, maxRetries-attempt) {
 			break
 		}
 		failover.FinishAttempt(c, "retryable_refusal", newAPIError.StatusCode, true)
@@ -458,6 +468,10 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 		return nil, types.NewError(fmt.Errorf("获取分组 %s 下模型 %s 的可用渠道失败（retry）: %s", selectGroup, info.OriginModelName, err.Error()), types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
 	}
 	if channel == nil {
+		if info.LastError != nil && info.LastError.GetErrorCode() == types.ErrorCode("relay_eligibility_changed") {
+			// The only re-selection after this guard is confirmed unsent exhaustion.
+			return nil, types.NewErrorWithStatusCode(errors.New(common.TranslateMessage(c, i18n.MsgCodexQuotaExhausted)), types.ErrorCode(service.CodexRouteKeyQuotaExhausted), http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
+		}
 		return nil, types.NewError(fmt.Errorf("分组 %s 下模型 %s 的可用渠道不存在（retry）", selectGroup, info.OriginModelName), types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
 	}
 	if policyErr := middleware.EnforceAccessPolicyForSelectedGroup(c, selectGroup, info.OriginModelName); policyErr != nil {
