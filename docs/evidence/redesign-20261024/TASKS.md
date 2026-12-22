@@ -8,7 +8,8 @@
 
 1. 已核对。现有路由记录是选定目标，无法代替上游原始声明。保留原路由证据，在最终请求与原始响应解析处分别记录，按尝试隔离。管理员两个入口视觉方向已确认，交互线稿已确认。
 2. 两个管理员入口已接入列表、筛选与详情，调用记录统计同条件过滤。比较实际发送与返回，区分一致、版本差异、不一致、冲突、上游未提供、未记录。服务端分页前过滤，旧记录不推测。复用原日志，不另建表，不依赖诊断开关。
-3. 验收中。首轮 `444fc62` 的 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/51126141538) 指出结构体标签未对齐，已修正。`dc4f2dd` 的 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/51128217926) 已通过格式、七语同步和 MySQL / PostgreSQL 筛选统计，前端 lint 的嵌套条件已改为独立状态样式。待完整 CI 回读，覆盖假上游 Chat、Responses、Codex 转换、流式和非流式、权限、两处筛选、SQLite 及独立 relaykit。
+3. dev 已验收。修正 Go 格式和前端嵌套条件后，`5b6ef373f0608771867ae5c33ed4a24b54d59030` 的 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/51129847368) 12 项成功，10 项可选作业跳过。假上游覆盖 Chat、Responses、Codex 转换、流式与非流式、差异记录和单次结算。SQLite、MySQL、PostgreSQL 筛选统计及独立 relaykit 通过。七语同步、构建、类型、lint、前端 427 个测试文件通过，含两处筛选、管理员与普通用户隔离、旧记录和移动卡片。未做真实浏览器验收，未部署。
+4. 使用边界。实际发送证据取自收到上游 HTTP 响应的尝试，响应声明来自原始协议解析。仅覆盖已接入的 OpenAI 兼容 Chat、Responses 和 Codex 路径。流中声明冲突优先显示终帧模型。无发送证据不作推断，上游声明不能证明内部执行。
 
 ### 查询负载、CPU 准入与断流预扣（2026-12-21）
 
