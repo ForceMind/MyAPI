@@ -393,6 +393,7 @@ func TestChatBudgetActualApplicationFlow(t *testing.T) {
 			require.Equal(t, "0", policy.FeeReservedUSD)
 			require.Empty(t, policy.PendingRequestID)
 			require.Len(t, logs, 1)
+			require.Contains(t, logs[0].Other, `"model_consistency":"match"`)
 			require.EqualValues(t, test.input, logs[0].PromptTokens)
 			require.EqualValues(t, test.output, logs[0].CompletionTokens)
 			require.Contains(t, logs[0].Other, `"amount_usd":"`+test.cost+`"`)

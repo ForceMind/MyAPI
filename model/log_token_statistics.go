@@ -19,6 +19,7 @@ type LogTokenUsageEvidence struct {
 }
 
 type LogTokenStatisticsFilter struct {
+	ModelConsistency                                            string
 	UserID, Type, Channel, TokenID                              int
 	Start, End                                                  int64
 	Model, Username, Token, Group, RequestID, UpstreamRequestID string
@@ -67,11 +68,11 @@ func GetLogTokenStatistics(ctx context.Context, db *gorm.DB, filter LogTokenStat
 	if err != nil {
 		return result, err
 	}
-	if filter.UserID > 0 {
-		query = query.Where("logs.user_id = ?", filter.UserID)
-	}
-	if filter.TokenID > 0 {
-		query = query.Where("logs.token_id = ?", filter.TokenID)
+	query, err = applyLogIdentityFilter(query, []LogIdentityFilter{{
+		UserID: filter.UserID, TokenID: filter.TokenID, ModelConsistency: filter.ModelConsistency,
+	}})
+	if err != nil {
+		return result, err
 	}
 	if query, err = applyExplicitLogTextFilter(query, "logs.model_name", filter.Model); err != nil {
 		return result, err

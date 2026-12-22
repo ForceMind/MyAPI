@@ -30,6 +30,7 @@ import (
 )
 
 type fullContentLogRecord struct {
+	ModelAudit  *common.ModelAudit  `json:"model_audit,omitempty"`
 	Timestamp   string              `json:"timestamp"`
 	RequestID   string              `json:"request_id"`
 	Phase       string              `json:"phase"`
@@ -52,6 +53,7 @@ type fullContentLogRecord struct {
 }
 
 type FullContentLogSummary struct {
+	ModelAudit    *common.ModelAudit `json:"model_audit,omitempty"`
 	Timestamp     string `json:"timestamp"`
 	RequestID     string `json:"request_id"`
 	Method        string `json:"method"`
@@ -117,6 +119,7 @@ type FullContentLogDetail struct {
 }
 
 type fullContentLogQuery struct {
+	Consistency    string
 	Page           int
 	PageSize       int
 	StartTimestamp int64
@@ -149,7 +152,13 @@ func ListFullContentLogs(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
+	consistency := c.Query("model_consistency")
+	if !common.ValidModelConsistency(consistency) || len(c.QueryArray("model_consistency")) > 1 {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"success": false, "message": common.TranslateMessage(c, i18n.MsgInvalidParams)})
+		return
+	}
 	query := fullContentLogQuery{
+		Consistency:    consistency,
 		Page:           pageInfo.GetPage(),
 		PageSize:       pageInfo.GetPageSize(),
 		StartTimestamp: startTimestamp,
@@ -288,6 +297,7 @@ func queryFullContentLogs(dir string, query fullContentLogQuery) (FullContentLog
 					aggregate.Summary.Error = record.Error
 				}
 			case "response_end":
+				aggregate.Summary.ModelAudit = record.ModelAudit
 				aggregate.Summary.Status = record.Status
 				aggregate.Summary.DurationMS = record.DurationMS
 				aggregate.Summary.ResponseBytes = record.BodyBytes
@@ -494,6 +504,7 @@ func loadFullContentLogDetailWithLimit(dir string, requestID string, maxResponse
 		Error:        requestRecord.Error,
 	}
 	if endRecord != nil {
+		summary.ModelAudit = endRecord.ModelAudit
 		summary.Status = endRecord.Status
 		summary.DurationMS = endRecord.DurationMS
 		summary.ResponseBytes = endRecord.BodyBytes
@@ -659,6 +670,15 @@ func listFullContentLogFiles(dir string) (FullContentLogFileStats, error) {
 }
 
 func matchesFullContentLogQuery(summary FullContentLogSummary, query fullContentLogQuery) bool {
+	if query.Consistency != "" {
+		status := "unrecorded"
+		if summary.ModelAudit != nil {
+			status = summary.ModelAudit.Status
+		}
+		if query.Consistency != status {
+			return false
+		}
+	}
 	if !containsFold(summary.Model, query.Model) || !containsFold(summary.RequestID, query.RequestID) {
 		return false
 	}

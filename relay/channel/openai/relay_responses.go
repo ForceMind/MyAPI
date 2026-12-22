@@ -34,6 +34,7 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		return nil, types.WithOpenAIError(*oaiError, resp.StatusCode)
 	}
 
+	common.ObserveResponseModel(c, responsesResponse.Model, "")
 	service.RecordCodexResponseOwner(c, responsesResponse.ID)
 	// 写入新的 response body
 	service.IOCopyBytesGracefully(c, resp, responseBody)
@@ -90,6 +91,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			logger.LogError(c, "failed to unmarshal stream response: "+err.Error())
 			sr.Error(err)
 			return
+		}
+		if streamResponse.Response != nil {
+			common.ObserveResponseModel(c, streamResponse.Response.Model, streamResponse.Type)
 		}
 		sendResponsesStreamData(c, streamResponse, data)
 		// Preserve a safe machine code for diagnosis without storing upstream

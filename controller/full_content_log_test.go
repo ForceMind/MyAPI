@@ -30,6 +30,27 @@ func writeFullContentLogTestFile(t *testing.T, dir string, records []fullContent
 	return path
 }
 
+func TestFullContentLogModelConsistency(t *testing.T) {
+	dir := t.TempDir()
+	audit := &common.ModelAudit{Requested: "public", Sent: "mapped", Returned: "different", Status: "mismatch"}
+	writeFullContentLogTestFile(t, dir, []fullContentLogRecord{
+		{Timestamp: "2026-08-27T10:00:00Z", RequestID: "mapped", Phase: "request", Body: `{"model":"public"}`, Encoding: "json"},
+		{RequestID: "mapped", Phase: "response_end", Status: 200, ModelAudit: audit},
+		{Timestamp: "2026-08-27T11:00:00Z", RequestID: "legacy", Phase: "request"},
+	})
+	for status, id := range map[string]string{"mismatch": "mapped", "unrecorded": "legacy"} {
+		list, err := queryFullContentLogs(dir, fullContentLogQuery{Page: 1, PageSize: 1, Consistency: status})
+		require.NoError(t, err)
+		require.Equal(t, 1, list.Total)
+		require.Len(t, list.Items, 1)
+		require.Equal(t, id, list.Items[0].RequestID)
+	}
+	detail, found, err := loadFullContentLogDetail(dir, "mapped")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, audit, detail.ModelAudit)
+}
+
 func TestQueryFullContentLogsFiltersAndPaginates(t *testing.T) {
 	dir := t.TempDir()
 	writeFullContentLogTestFile(t, dir, []fullContentLogRecord{

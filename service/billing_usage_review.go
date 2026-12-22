@@ -311,6 +311,7 @@ func appendReviewRoutingEvidence(ctx *gin.Context, info *relaycommon.RelayInfo, 
 	}
 	AppendChannelAffinityAdminInfo(ctx, admin)
 	AppendRelayFailoverAdminInfo(ctx, admin)
+	common.AppendModelAudit(ctx, admin)
 	if len(admin) != 0 {
 		other["admin_info"] = admin
 	}

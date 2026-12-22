@@ -7,6 +7,32 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestAdminModelConsistencyBeforePagination(t *testing.T) {
+	db := useLogDedupTestDB(t)
+	for _, row := range []Log{
+		{Type: LogTypeConsume, UserId: 1, RequestId: "different", CreatedAt: 100, Other: `{"admin_info":{"model_audit":{"sent":"sent","returned":"private","model_consistency":"mismatch"}}}`},
+		{Type: LogTypeConsume, UserId: 1, RequestId: "matching", CreatedAt: 101, Other: `{"admin_info":{"model_audit":{"model_consistency":"match"}}}`},
+		{Type: LogTypeConsume, UserId: 1, RequestId: "old", CreatedAt: 102},
+	} {
+		require.NoError(t, CreateLog(db, &row))
+	}
+	for status, id := range map[string]string{"mismatch": "different", "match": "matching", "unrecorded": "old"} {
+		rows, total, err := GetAllLogs(0, 0, 0, "", "", "", 0, 1, 0, "", "", "", "", LogIdentityFilter{ModelConsistency: status})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, total)
+		require.Len(t, rows, 1)
+		assert.Equal(t, id, rows[0].RequestId)
+	}
+	rows, _, err := GetUserLogs(1, 0, 0, 0, "", "", 0, 20, "", "", "", "")
+	require.NoError(t, err)
+	require.Len(t, rows, 3)
+	for _, row := range rows {
+		assert.NotContains(t, row.Other, "model_audit")
+	}
+	_, _, err = GetUserLogs(1, 0, 0, 0, "", "", 0, 20, "", "", "", "", LogIdentityFilter{UserID: 1, ModelConsistency: "mismatch"})
+	require.Error(t, err)
+}
+
 func TestLogIdentityKeepsRenamedKeysSeparateFromNamesAndUnknownHistory(t *testing.T) {
 	db := useLogDedupTestDB(t)
 	for _, row := range []Log{

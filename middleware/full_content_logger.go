@@ -32,6 +32,7 @@ const (
 )
 
 type fullContentLogEntry struct {
+	ModelAudit  *common.ModelAudit  `json:"model_audit,omitempty"`
 	Timestamp   string              `json:"timestamp"`
 	RequestID   string              `json:"request_id"`
 	Phase       string              `json:"phase"`
@@ -194,6 +195,9 @@ func FullContentLogger() gin.HandlerFunc {
 		c.Next()
 
 		endEntry := newFullContentLogEntry(identity, "response_end")
+		if !responseWriter.omitBody {
+			endEntry.ModelAudit = common.ModelAuditSnapshot(c)
+		}
 		endEntry.Status = c.Writer.Status()
 		endEntry.Headers = redactFullContentLogValues(c.Writer.Header())
 		endEntry.Sequence = atomic.LoadInt64(&responseWriter.sequence)

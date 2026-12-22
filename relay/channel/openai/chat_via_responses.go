@@ -53,6 +53,7 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	if oaiError := responsesResp.GetOpenAIError(); oaiError != nil && oaiError.Type != "" {
 		return nil, types.WithOpenAIError(*oaiError, resp.StatusCode)
 	}
+	common.ObserveResponseModel(c, responsesResp.Model, "")
 	sanitizeResponsesChatAccounting(responsesResp.Usage)
 
 	chatResult, err := relayconvert.ConvertResponse(c, info, types.RelayFormatOpenAI, &responsesResp)
@@ -149,6 +150,7 @@ func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.R
 			break
 		}
 		if streamResp.Response != nil {
+			common.ObserveResponseModel(c, streamResp.Response.Model, streamResp.Type)
 			sanitizeResponsesChatAccounting(streamResp.Response.Usage)
 			if streamResp.Type != "response.completed" && streamResp.Type != "response.done" && streamResp.Type != "response.incomplete" {
 				streamResp.Response.Usage = nil
@@ -396,6 +398,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			return
 		}
 		if streamResp.Response != nil {
+			common.ObserveResponseModel(c, streamResp.Response.Model, streamResp.Type)
 			sanitizeResponsesChatAccounting(streamResp.Response.Usage)
 			if streamResp.Type != "response.completed" && streamResp.Type != "response.done" && streamResp.Type != "response.incomplete" {
 				streamResp.Response.Usage = nil

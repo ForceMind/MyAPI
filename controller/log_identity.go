@@ -26,6 +26,13 @@ func logIdentityFilter(c *gin.Context, userID int) (model.LogIdentityFilter, boo
 			filter.TokenID = int(id)
 		}
 	}
+	if values, present := query["model_consistency"]; present && err == nil {
+		if len(values) != 1 || !common.ValidModelConsistency(values[0]) || (userID != 0 && values[0] != "") {
+			err = strconv.ErrSyntax
+		} else {
+			filter.ModelConsistency = values[0]
+		}
+	}
 	// Every log list and stat handler passes through here, so an unknown
 	// result value is rejected before it reaches the model layer.
 	if values, present := query["result"]; present && err == nil {

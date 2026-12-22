@@ -109,7 +109,7 @@ type chatResponseCompletionEvidence struct {
 	invalid         bool
 }
 
-func (e *chatResponseCompletionEvidence) observe(data []byte, upstreamStatus int) (plainText bool) {
+func (e *chatResponseCompletionEvidence) observe(c *gin.Context, data []byte, upstreamStatus int) (plainText bool) {
 	if sensitiveOpenAIResponseError(data, upstreamStatus) != nil {
 		e.invalid = true
 		return false
@@ -119,6 +119,7 @@ func (e *chatResponseCompletionEvidence) observe(data []byte, upstreamStatus int
 		e.invalid = true
 		return false
 	}
+	common.ObserveResponseModel(c, response.Model, "")
 	if e.seenChoices == nil {
 		e.seenChoices = make(map[int]struct{})
 		e.finishedChoices = make(map[int]struct{})
@@ -218,7 +219,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		}
 		if len(data) > 0 {
 			if info.RelayMode == relayconstant.RelayModeChatCompletions {
-				lastPlainText = completionEvidence.observe(common.StringToByteSlice(data), resp.StatusCode) &&
+				lastPlainText = completionEvidence.observe(c, common.StringToByteSlice(data), resp.StatusCode) &&
 					info.RelayFormat == types.RelayFormatOpenAI && !info.ChannelSetting.ForceFormat && !info.ChannelSetting.ThinkingToContent
 			}
 			if common.SensitiveRequestDiagnostics(c) {
@@ -474,6 +475,7 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 	}
 
+	common.ObserveResponseModel(c, simpleResponse.Model, "")
 	if oaiError := simpleResponse.GetOpenAIError(); oaiError != nil && oaiError.Type != "" {
 		return nil, types.WithOpenAIError(*oaiError, resp.StatusCode)
 	}

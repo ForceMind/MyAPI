@@ -17,6 +17,7 @@ func TestResponsesChatCompatibleUsageSettlesExactlyOnce(t *testing.T) {
 	for _, sample := range []struct {
 		name, event string
 	}{
+		{"reported_different", `{"type":"response.completed","response":{"model":"other-model","status":"completed","usage":{"input_tokens":20,"output_tokens":3,"total_tokens":23,"input_tokens_details":{"cached_tokens":8}}}}`},
 		{"canonical", `{"type":"response.completed","response":{"model":"synthetic-usage-model","status":"completed","usage":{"input_tokens":20,"output_tokens":3,"total_tokens":23,"input_tokens_details":{"cached_tokens":8}}}}`},
 		{"details_alias", `{"type":"response.completed","response":{"model":"synthetic-usage-model","status":"completed","usage":{"input_tokens":20,"output_tokens":3,"total_tokens":23,"prompt_tokens_details":{"cached_tokens":8}}}}`},
 		{"root_usage", `{"type":"response.completed","response":{"model":"synthetic-usage-model","status":"completed"},"usage":{"input_tokens":20,"output_tokens":3,"total_tokens":23,"input_tokens_details":{"cached_tokens":8}}}`},
@@ -30,6 +31,7 @@ func TestResponsesChatCompatibleUsageSettlesExactlyOnce(t *testing.T) {
 				fixture := newCodexSessionHeadersFixture(t, "synthetic-usage-model", false, false, "", func(f *codexSessionHeadersFixture) {
 					f.responseSSE = "data: " + sample.event + "\n\ndata: [DONE]\n\n"
 				})
+				common.LogConsumeEnabled = true
 				oldCache, oldCompletion := ratio_setting.CacheRatio2JSONString(), ratio_setting.CompletionRatio2JSONString()
 				require.NoError(t, ratio_setting.UpdateCacheRatioByJSONString(`{"synthetic-usage-model":0.5}`))
 				require.NoError(t, ratio_setting.UpdateCompletionRatioByJSONString(`{"synthetic-usage-model":2}`))
@@ -52,6 +54,15 @@ func TestResponsesChatCompatibleUsageSettlesExactlyOnce(t *testing.T) {
 				assert.EqualValues(t, 22, after.UsedQuota-before.UsedQuota)
 				assert.EqualValues(t, 1, fixture.calls.Load())
 				assert.Zero(t, fixture.external.Load())
+				var logs []model.Log
+				require.NoError(t, model.LOG_DB.Where("type = ? AND token_id = ?", model.LogTypeConsume, before.Id).Find(&logs).Error)
+				require.Len(t, logs, 1)
+				if sample.name == "reported_different" {
+					require.Contains(t, logs[0].Other, `"model_consistency":"mismatch"`)
+					require.Contains(t, logs[0].Other, `"returned":"other-model"`)
+				} else {
+					require.Contains(t, logs[0].Other, `"model_consistency":"match"`)
+				}
 			})
 		}
 	}

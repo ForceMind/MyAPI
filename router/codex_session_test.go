@@ -183,6 +183,13 @@ func TestCodexChatSessionKeepsIdentityAcrossShorterHistoryAndCacheMiss(t *testin
 			} `json:"token_usage_evidence"`
 		}
 		require.NoError(t, common.Unmarshal([]byte(logs[0].Other), &other))
+		var metadata struct {
+			Admin struct {
+				Audit *common.ModelAudit `json:"model_audit"`
+			} `json:"admin_info"`
+		}
+		require.NoError(t, common.UnmarshalJsonStr(logs[0].Other, &metadata))
+		require.Equal(t, &common.ModelAudit{Requested: codexTwinModel, Sent: codexTwinModel, Returned: codexTwinModel, Status: "match"}, metadata.Admin.Audit)
 		require.NotNil(t, other.Evidence.Cache)
 		require.Equal(t, want, *other.Evidence.Cache)
 	}
