@@ -70,10 +70,10 @@ export function ModelAuditBadge({ audit }: { audit?: ModelAudit }) {
     <span
       className={cn(
         'inline-flex max-w-full items-center gap-1 text-xs font-medium whitespace-normal wrap-anywhere',
-        warning ? 'text-orange-700 dark:text-orange-300' :
-          status === 'match' ? 'text-emerald-700 dark:text-emerald-300' :
-          status === 'variant' ? 'text-amber-700 dark:text-amber-300' :
-          'text-muted-foreground'
+        'text-muted-foreground',
+        warning && 'text-orange-700 dark:text-orange-300',
+        status === 'match' && 'text-emerald-700 dark:text-emerald-300',
+        status === 'variant' && 'text-amber-700 dark:text-amber-300'
       )}
     >
       {warning && <TriangleAlert aria-hidden='true' className='size-3.5 shrink-0' />}

@@ -8,7 +8,7 @@
 
 1. 已核对。现有路由记录是选定目标，无法代替上游原始声明。保留原路由证据，在最终请求与原始响应解析处分别记录，按尝试隔离。管理员两个入口视觉方向已确认，交互线稿已确认。
 2. 两个管理员入口已接入列表、筛选与详情，调用记录统计同条件过滤。比较实际发送与返回，区分一致、版本差异、不一致、冲突、上游未提供、未记录。服务端分页前过滤，旧记录不推测。复用原日志，不另建表，不依赖诊断开关。
-3. 验收中。首轮 `444fc62` 的 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/51126141538) 指出结构体标签未对齐，已修正。待合并验证假上游 Chat、Responses、Codex 转换、流式和非流式、权限、两处筛选、三库统计及独立 relaykit。
+3. 验收中。首轮 `444fc62` 的 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/51126141538) 指出结构体标签未对齐，已修正。`dc4f2dd` 的 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/51128217926) 已通过格式、七语同步和 MySQL / PostgreSQL 筛选统计，前端 lint 的嵌套条件已改为独立状态样式。待完整 CI 回读，覆盖假上游 Chat、Responses、Codex 转换、流式和非流式、权限、两处筛选、SQLite 及独立 relaykit。
 
 ### 查询负载、CPU 准入与断流预扣（2026-12-21）
 
