@@ -22,6 +22,7 @@ export interface FullContentLogSummary {
   request_id: string
   method: string
   path: string
+  model_audit?: import('@/components/model-audit').ModelAudit
   model?: string
   status: number
   duration_ms: number
@@ -82,6 +83,7 @@ export interface FullContentLogDetail extends FullContentLogSummary {
 }
 
 export interface FullContentLogFilters {
+  modelConsistency?: string
   model: string
   token: string
   requestId: string

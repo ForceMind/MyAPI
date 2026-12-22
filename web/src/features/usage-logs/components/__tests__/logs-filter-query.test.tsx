@@ -113,6 +113,7 @@ async function renderFilters(category: LogCategory, mobile: boolean, role = 100)
     query.set('group', 'fixture-group')
     query.set('username', 'operator')
     query.set('requestId', 'REQ-EXACT-1')
+    query.set('modelConsistency', 'mismatch')
     query.set('upstreamRequestId', 'UPSTREAM-EXACT-1')
     query.set('type', JSON.stringify(['5']))
     query.set('result', 'failed')
@@ -201,6 +202,7 @@ for (const category of ['common', 'drawing', 'task'] as const) {
           type: '5', result: 'failed', model_name: 'draft-model',
           token_name: 'fixture-key', token_id: '21', group: 'fixture-group',
           username: 'operator', channel: '7', request_id: 'REQ-EXACT-1',
+          model_consistency: 'mismatch',
           upstream_request_id: 'UPSTREAM-EXACT-1',
         })
       } else {
@@ -217,6 +219,8 @@ test.each(['common', 'drawing', 'task'] as const)('%s ordinary role keeps admini
   const fixture = await renderFilters(category, true, 1)
   expect(fixture.listRequests().every((url) => url.pathname.endsWith('/self'))).toBe(true)
   if (category === 'common') {
+    expect(screen.queryByLabelText('Model consistency')).not.toBeInTheDocument()
+    expect(fixture.listRequests().every((url) => !url.searchParams.has('model_consistency'))).toBe(true)
     expect(screen.getByLabelText('Request ID')).toHaveValue('REQ-EXACT-1')
     await fixture.user.click(screen.getByRole('button', { name: /^Filter/ }))
     const sheet = await screen.findByRole('dialog')
@@ -241,7 +245,7 @@ test.each(['common', 'drawing', 'task'] as const)('%s phone Reset restores defau
     page: 1, pageSize: 20, startTime: expectedStart, endTime: expectedEnd,
   }))
   const search = fixture.router.state.location.search as Record<string, unknown>
-  for (const key of ['channel', 'model', 'token', 'group', 'username', 'requestId', 'upstreamRequestId', 'filter', 'result']) {
+  for (const key of ['channel', 'model', 'token', 'group', 'username', 'requestId', 'upstreamRequestId', 'modelConsistency', 'filter', 'result']) {
     expect(search[key] || undefined).toBeUndefined()
   }
   const multiplier = category === 'drawing' ? 1 : 1000
@@ -258,6 +262,7 @@ test.each(['common', 'drawing', 'task'] as const)('%s phone Reset restores defau
 
 test.each([false, true])('common %s Request ID is directly reachable and Enter queries that exact ID', async (mobile) => {
   const fixture = await renderFilters('common', mobile)
+  expect(screen.getByLabelText('Model consistency')).toHaveTextContent('Inconsistent')
   const field = screen.getByLabelText('Request ID')
   await fixture.user.clear(field)
   await fixture.user.type(field, 'REQ-DIRECT-2{Enter}')

@@ -38,6 +38,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
+import { ModelAuditDetails } from '@/components/model-audit'
 import { Button } from '@/components/ui/button'
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
 import { Label } from '@/components/ui/label'
@@ -741,7 +742,8 @@ export function LogDetailsContent(props: {
   )
   const hasRoutingEvidence = Boolean(
     (props.isAdmin &&
-      (other?.reject_reason ||
+      (props.log.model_name ||
+        other?.reject_reason ||
         other?.admin_info?.token_budget ||
         other?.admin_info?.model_route ||
         (!props.embedded && other?.admin_info?.relay_attempts?.length))) ||
@@ -1338,6 +1340,12 @@ export function LogDetailsContent(props: {
     ),
     routing: (
       <>
+        {props.isAdmin && props.log.model_name && (
+          <ModelAuditDetails
+            audit={other?.admin_info?.model_audit}
+            requested={props.log.model_name}
+          />
+        )}
         {props.isAdmin && other?.admin_info?.model_route && (
           <DetailSection label={t('Actual route evidence')}>
             <DetailRow

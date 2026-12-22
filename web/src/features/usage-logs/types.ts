@@ -53,6 +53,7 @@ export interface CommonLogFilters extends CommonFilters {
   group?: string
   username?: string
   requestId?: string
+  modelConsistency?: string
   upstreamRequestId?: string
 }
 
@@ -138,6 +139,7 @@ export interface LogOtherData {
   reasoning_tokens?: number
   admin_info?: {
     token_budget?: import('./lib/token-budget-evidence').TokenBudgetEvidenceData
+    model_audit?: import('@/components/model-audit').ModelAudit
     model_route?: {
       requested_model: string
       upstream_model: string
@@ -366,6 +368,7 @@ export interface GetLogsParams {
   channel?: number
   group?: string
   request_id?: string
+  model_consistency?: string
   upstream_request_id?: string
   /** `failed`: request failures only (no pending reviews or preflight rejections). */
   result?: LogResultFilter
@@ -396,6 +399,7 @@ export interface GetLogStatsParams {
   channel?: number
   group?: string
   request_id?: string
+  model_consistency?: string
   upstream_request_id?: string
   result?: LogResultFilter
 }

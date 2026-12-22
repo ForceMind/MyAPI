@@ -53,7 +53,8 @@ type fullContentLogRecord struct {
 }
 
 type FullContentLogSummary struct {
-	ModelAudit    *common.ModelAudit `json:"model_audit,omitempty"`
+	ModelAudit *common.ModelAudit `json:"model_audit,omitempty"`
+
 	Timestamp     string `json:"timestamp"`
 	RequestID     string `json:"request_id"`
 	Method        string `json:"method"`

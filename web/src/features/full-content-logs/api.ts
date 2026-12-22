@@ -46,6 +46,9 @@ export async function getFullContentLogs(
     params: {
       p: params.page,
       page_size: params.pageSize,
+      ...(params.filters.modelConsistency
+        ? { model_consistency: params.filters.modelConsistency }
+        : {}),
       model: params.filters.model || undefined,
       token: params.filters.token || undefined,
       request_id: params.filters.requestId || undefined,

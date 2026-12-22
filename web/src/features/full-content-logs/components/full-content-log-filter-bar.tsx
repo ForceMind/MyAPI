@@ -27,6 +27,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DateTimeRangePicker } from '@/components/date-time-range-picker'
+import { ModelConsistencyFilter } from '@/components/model-audit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -57,7 +58,7 @@ export function FullContentLogFilterBar(props: FullContentLogFilterBarProps) {
   const isMobile = useMediaQuery(CONSOLE_MOBILE_QUERY)
   const [mobileOpen, setMobileOpen] = useState(false)
   const activeCount = Object.values(props.filters).filter(
-    (value) => value.trim() !== ''
+    (value) => value?.trim()
   ).length
 
   const updateField = (field: keyof FullContentLogFilters, value: string) => {
@@ -99,7 +100,7 @@ export function FullContentLogFilterBar(props: FullContentLogFilterBarProps) {
       <div
         hidden={isMobile && !mobileOpen}
         className={cn(
-          'grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6',
+          'grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7',
           isMobile && 'mt-3'
         )}
       >
@@ -117,6 +118,14 @@ export function FullContentLogFilterBar(props: FullContentLogFilterBarProps) {
               <option key={model} value={model} />
             ))}
           </datalist>
+        </div>
+        <div className='space-y-1.5'>
+          <Label htmlFor='full-log-consistency'>{t('Model consistency')}</Label>
+          <ModelConsistencyFilter
+            id='full-log-consistency'
+            value={props.filters.modelConsistency}
+            onChange={(value) => updateField('modelConsistency', value)}
+          />
         </div>
         <div className='space-y-1.5'>
           <Label htmlFor='full-log-token'>{t('API Key name or ID')}</Label>

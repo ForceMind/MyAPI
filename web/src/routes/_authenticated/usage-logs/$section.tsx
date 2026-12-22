@@ -60,6 +60,7 @@ const usageLogsSearchSchema = z.object({
   group: z.string().optional().catch(''),
   username: z.string().optional().catch(''),
   requestId: z.string().optional().catch(''),
+  modelConsistency: z.string().optional().catch(''),
   upstreamRequestId: z.string().optional().catch(''),
   // Earlier links that opened `requestId` in the request inspector; the
   // route sends them to the request page.

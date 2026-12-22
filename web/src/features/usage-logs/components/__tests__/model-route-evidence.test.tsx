@@ -35,6 +35,12 @@ const log: UsageLog = {
   upstream_request_id: '',
   other: JSON.stringify({
     admin_info: {
+      model_audit: {
+        requested: 'public',
+        sent: 'wire-model',
+        returned: 'upstream-declaration',
+        model_consistency: 'mismatch',
+      },
       model_route: {
         requested_model: 'public',
         upstream_model: 'private-target',
@@ -58,6 +64,10 @@ describe('actual model route evidence', () => {
           onOpenChange={() => {}}
         />
       )
+      expect(screen.getByText('Model routing')).toBeInTheDocument()
+      expect(screen.getByText('wire-model')).toBeInTheDocument()
+      expect(screen.getByText('upstream-declaration')).toBeInTheDocument()
+      expect(screen.getByText('Inconsistent')).toBeInTheDocument()
       expect(screen.getByText('Actual route evidence')).toBeInTheDocument()
       expect(screen.getByText('private-target')).toBeInTheDocument()
       expect(screen.getByText('/v1/responses')).toBeInTheDocument()
@@ -65,11 +75,29 @@ describe('actual model route evidence', () => {
       expect(screen.getByText('config-evidence')).toBeInTheDocument()
     }
   )
+  test('legacy logs do not infer dispatch from a model mapping', () => {
+    render(
+      <DetailsDialog
+        log={{ ...log, other: JSON.stringify({ is_model_mapped: true, upstream_model_name: 'mapped' }) }}
+        isAdmin
+        open
+        onOpenChange={() => {}}
+      />
+    )
+    const panel = screen.getByText('Model routing').closest('section')
+    expect(panel).toHaveTextContent('Not recorded')
+    expect(panel).toHaveTextContent('Model sent upstream—')
+    expect(panel).toHaveTextContent('Upstream response model—')
+    expect(panel).not.toHaveTextContent('mapped')
+  })
   test('nonadministrator never sees admin route evidence even if response contains it', () => {
     render(
       <DetailsDialog log={log} isAdmin={false} open onOpenChange={() => {}} />
     )
     expect(screen.queryByText('Actual route evidence')).not.toBeInTheDocument()
+    expect(screen.queryByText('Model routing')).not.toBeInTheDocument()
+    expect(screen.queryByText('wire-model')).not.toBeInTheDocument()
+    expect(screen.queryByText('upstream-declaration')).not.toBeInTheDocument()
     expect(screen.queryByText('private-target')).not.toBeInTheDocument()
     expect(screen.queryByText('config-evidence')).not.toBeInTheDocument()
   })

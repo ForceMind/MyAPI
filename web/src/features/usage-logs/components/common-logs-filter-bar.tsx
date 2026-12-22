@@ -24,6 +24,7 @@ import { useState, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DateTimeRangePicker } from '@/components/date-time-range-picker'
+import { ModelConsistencyFilter } from '@/components/model-audit'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -87,6 +88,7 @@ function buildSearchSourceKey(values: {
   group?: unknown
   username?: unknown
   requestId?: unknown
+  modelConsistency?: unknown
   upstreamRequestId?: unknown
   type?: unknown
 }) {
@@ -100,6 +102,7 @@ function buildSearchSourceKey(values: {
     values.group,
     values.username,
     values.requestId,
+    values.modelConsistency,
     values.upstreamRequestId,
     Array.isArray(values.type) ? values.type.join(',') : values.type,
   ]
@@ -138,6 +141,7 @@ export function CommonLogsFilterBar<TData>(
       group: searchParams.group,
       username: searchParams.username,
       requestId: searchParams.requestId,
+      modelConsistency: isAdmin ? searchParams.modelConsistency : undefined,
       upstreamRequestId: searchParams.upstreamRequestId,
       type: searchParams.type,
     }
@@ -152,6 +156,7 @@ export function CommonLogsFilterBar<TData>(
       group: searchParams.group || undefined,
       username: searchParams.username || undefined,
       requestId: searchParams.requestId || undefined,
+      modelConsistency: sourceValues.modelConsistency || undefined,
       upstreamRequestId: searchParams.upstreamRequestId || undefined,
     }
     return {
@@ -169,6 +174,8 @@ export function CommonLogsFilterBar<TData>(
     searchParams.group,
     searchParams.username,
     searchParams.requestId,
+    isAdmin,
+    searchParams.modelConsistency,
     searchParams.upstreamRequestId,
     searchParams.type,
   ])
@@ -296,6 +303,7 @@ export function CommonLogsFilterBar<TData>(
     filters.startTime?.getTime() !== searchState.filters.startTime?.getTime() ||
     filters.endTime?.getTime() !== searchState.filters.endTime?.getTime()
   const hasAdditionalFilters =
+    !!filters.modelConsistency ||
     !!filters.model ||
     !!filters.requestId ||
     hasTypeFilter ||
@@ -365,6 +373,14 @@ export function CommonLogsFilterBar<TData>(
       />
     </LogsFilterField>
   )
+  const consistencyFilter = isAdmin ? (
+    <LogsFilterField>
+      <ModelConsistencyFilter
+        value={filters.modelConsistency}
+        onChange={(value) => handleChange('modelConsistency', value || undefined)}
+      />
+    </LogsFilterField>
+  ) : null
   const groupFilter = (
     <LogsFilterField>
       <LogsFilterInput
@@ -481,6 +497,7 @@ export function CommonLogsFilterBar<TData>(
         <>
           {dateRangeFilter}
           {modelFilter}
+          {consistencyFilter}
           {typeFilter}
           {requestIdFilter}
         </>
@@ -490,6 +507,7 @@ export function CommonLogsFilterBar<TData>(
         <>
           {dateRangeFilter}
           {modelFilter}
+          {consistencyFilter}
           {typeFilter}
           {requestIdFilter}
         </>

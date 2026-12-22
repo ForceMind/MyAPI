@@ -22,6 +22,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ModelAuditBadge } from '@/components/model-audit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TableCell, TableRow } from '@/components/ui/table'
@@ -62,7 +63,10 @@ export function FullContentLogRow(props: FullContentLogRowProps) {
         </div>
       </TableCell>
       <TableCell>
-        <div className='truncate font-medium'>{props.log.model || '-'}</div>
+        <div className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'>
+          <span className='min-w-0 font-medium whitespace-normal wrap-anywhere'>{props.log.model || '-'}</span>
+          <ModelAuditBadge audit={props.log.model_audit} />
+        </div>
         <div className='text-muted-foreground mt-0.5 truncate font-mono'>
           {props.log.method} {props.log.path}
         </div>
@@ -143,6 +147,7 @@ export function FullContentLogMobileCard(props: FullContentLogRowProps) {
           <span className='text-foreground min-w-0 font-mono wrap-anywhere'>
             {log.model || '-'}
           </span>
+          <ModelAuditBadge audit={log.model_audit} />
           <span aria-hidden='true'>·</span>
           <span className='min-w-0 font-mono wrap-anywhere'>
             {log.method} {log.path}

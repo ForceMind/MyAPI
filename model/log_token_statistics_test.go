@@ -17,6 +17,7 @@ func logTokenStatisticsContract(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	input, output, cached := int64(1000), int64(100), int64(800)
 	encoded, err := common.Marshal(map[string]interface{}{
+		"admin_info": map[string]any{"model_audit": common.ModelAudit{Sent: "model_1", Returned: "other", Status: "mismatch"}},
 		"usage_accuracy": "reported", "token_usage_evidence": LogTokenUsageEvidence{1, &input, &output, &cached},
 	})
 	require.NoError(t, err)
@@ -40,6 +41,16 @@ func logTokenStatisticsContract(t *testing.T, db *gorm.DB) {
 		}
 		require.NoError(t, CreateLog(db, &row))
 	}
+	auditFilter := LogTokenStatisticsFilter{ModelConsistency: "mismatch", TokenID: 7, Start: 100, End: 105}
+	auditStats, err := GetLogTokenStatistics(t.Context(), db, auditFilter)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, auditStats.Records)
+	assert.Equal(t, "1100", auditStats.KnownTotalTokens)
+	auditFilter.ModelConsistency = "unrecorded"
+	legacyStats, err := GetLogTokenStatistics(t.Context(), db, auditFilter)
+	require.NoError(t, err)
+	assert.EqualValues(t, 5, legacyStats.Records)
+	assert.Equal(t, "175", legacyStats.KnownTotalTokens)
 	identityStats, identityErr := GetLogTokenStatistics(t.Context(), db, LogTokenStatisticsFilter{UserID: 1, TokenID: 7, Start: 100, End: 105})
 	require.NoError(t, identityErr)
 	assert.EqualValues(t, 6, identityStats.Records)

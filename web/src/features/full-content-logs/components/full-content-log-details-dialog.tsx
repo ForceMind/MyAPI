@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
+import { ModelAuditDetails } from '@/components/model-audit'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -133,6 +134,7 @@ export function FullContentLogDetailsDialog(
             </div>
           </div>
 
+          <ModelAuditDetails audit={detail.model_audit} requested={detail.model} />
           <SavedContentReadMore content={content} />
           <SavedContentRenderer key={detail.request_id} detail={detail} expanded={content.expanded} active={props.open} tabbed />
         </div>

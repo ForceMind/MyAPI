@@ -23,6 +23,7 @@ import { flexRender, type Row, type Table } from '@tanstack/react-table'
 import { Fragment, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ModelAuditBadge } from '@/components/model-audit'
 import { CopyButton } from '@/components/copy-button'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -182,6 +183,9 @@ function CommonLogRow(props: { log: UsageLog }) {
               className='h-auto min-h-5 whitespace-normal'
             />
           </div>
+        )}
+        {isAdminView && log.model_name && (
+          <ModelAuditBadge audit={other?.admin_info?.model_audit} />
         )}
         {facts.length > 0 && (
           <div className='text-muted-foreground flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs'>

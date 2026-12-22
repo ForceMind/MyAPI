@@ -83,6 +83,17 @@ describe('full content log filters', () => {
     )
   })
 
+  test('applies the selected model status only on Search', async () => {
+    const user = userEvent.setup()
+    const onApply = vi.fn()
+    render(<FilterHarness onApply={onApply} onReset={() => {}} />)
+    await user.click(screen.getByLabelText('Model consistency'))
+    await user.click(await screen.findByRole('option', { name: 'Inconsistent' }))
+    expect(onApply).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+    expect(onApply).toHaveBeenCalledWith({ ...EMPTY_FILTERS, modelConsistency: 'mismatch' })
+  })
+
   test('exposes a named reset control', async () => {
     const user = userEvent.setup()
     const onReset = vi.fn()

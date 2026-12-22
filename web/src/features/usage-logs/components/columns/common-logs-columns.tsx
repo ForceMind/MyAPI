@@ -23,6 +23,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
+import { ModelAuditBadge } from '@/components/model-audit'
 import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -683,6 +684,9 @@ export function useCommonLogsColumns(
               modelName={modelInfo.name}
               actualModel={modelInfo.actualModel}
             />
+            {isAdmin && log.model_name && (
+              <ModelAuditBadge audit={parseLogOther(log.other)?.admin_info?.model_audit} />
+            )}
           </div>
         )
       },

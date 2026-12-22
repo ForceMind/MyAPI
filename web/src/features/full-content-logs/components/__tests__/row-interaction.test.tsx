@@ -54,6 +54,7 @@ describe('full content log row', () => {
       </table>
     )
 
+    expect(screen.getByText('Not recorded')).toBeInTheDocument()
     await user.click(screen.getByText('gpt-5.6-luna'))
     expect(onView).toHaveBeenLastCalledWith('request-123')
 
@@ -65,7 +66,12 @@ describe('full content log row', () => {
     const user = userEvent.setup()
     const onView = vi.fn()
 
-    render(<FullContentLogMobileCard log={LOG} onView={onView} />)
+    const log = {
+      ...LOG,
+      model_audit: { sent: 'wire-model', returned: 'second', model_consistency: 'conflict' as const },
+    }
+    render(<FullContentLogMobileCard log={log} onView={onView} />)
+    expect(screen.getByText('Stream conflict')).toBeInTheDocument()
 
     expect(screen.getByText('POST /v1/responses')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'View content' }))
