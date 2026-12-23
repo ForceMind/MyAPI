@@ -13,11 +13,16 @@ vi.mock('sonner', () => ({
 
 vi.mock('../upstream-ratio-sync-table', () => ({
   UpstreamRatioSyncTable: (props: {
-    onSelectValue: (model: string, field: string, value: string, source: string) => void
+    onSelectValue: (model: string, field: string, value: string | number, source: string) => void
   }) => (
-    <button type="button" onClick={() => props.onSelectValue('synthetic', 'billing_expr', 'tokens', 'fixture')}>
-      Select expression
-    </button>
+    <>
+      <button type="button" onClick={() => props.onSelectValue('synthetic', 'billing_expr', 'tokens', 'fixture')}>
+        Select expression
+      </button>
+      <button type="button" onClick={() => props.onSelectValue('gpt-6.2-sol', 'cache_ratio', 0.05, 'catalog')}>
+        Select cache read
+      </button>
+    </>
   ),
 }))
 
@@ -25,6 +30,30 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.clearAllMocks()
+})
+
+test('only explicit apply saves the selected cache multiplier and preserves other model prices', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const put = vi.spyOn(api, 'put').mockResolvedValue({ data: { success: true } })
+  const user = userEvent.setup()
+  render(
+    <QueryClientProvider client={client}>
+      <UpstreamRatioSync modelRatios={{
+        ModelPrice: '{}', ModelRatio: '{"gpt-6.2-sol":1}', CompletionRatio: '{"gpt-6.2-sol":5}',
+        CacheRatio: '{"custom":0.3}', CreateCacheRatio: '{}', ImageRatio: '{}',
+        AudioRatio: '{}', AudioCompletionRatio: '{}',
+        'billing_setting.billing_mode': '{}', 'billing_setting.billing_expr': '{}',
+      }} />
+    </QueryClientProvider>
+  )
+  await user.click(screen.getByRole('button', { name: 'Select cache read' }))
+  expect(put).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Apply Sync' }))
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Prices synced successfully'))
+  expect(put).toHaveBeenCalledExactlyOnceWith('/api/option/', {
+    key: 'CacheRatio', value: '{"custom":0.3,"gpt-6.2-sol":0.05}',
+  }, expect.objectContaining({ skipAuthRefresh: true }))
+  client.clear()
 })
 
 test.each(['success', 'rejected', 'conflict'])('price sync reports %s once and refreshes once', async (outcome) => {

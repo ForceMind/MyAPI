@@ -850,7 +850,14 @@ func buildModelsDevCandidate(provider string, cost modelsDevCost) (modelsDevCand
 	}, true
 }
 
-func shouldReplaceModelsDevCandidate(current, next modelsDevCandidate) bool {
+func (q modelsDevCandidate) completeOpenAIQuote() bool {
+	return q.Provider == "openai" && q.Input > 0 && q.Output != nil && q.CacheRead != nil
+}
+
+func shouldReplaceModelsDevCandidate(modelName string, current, next modelsDevCandidate) bool {
+	if strings.HasPrefix(modelName, "gpt-") && current.completeOpenAIQuote() != next.completeOpenAIQuote() {
+		return next.completeOpenAIQuote()
+	}
 	currentNonZero := current.Input > 0
 	nextNonZero := next.Input > 0
 	if currentNonZero != nextNonZero {
@@ -872,9 +879,9 @@ func shouldReplaceModelsDevCandidate(current, next modelsDevCandidate) bool {
 //	completion_ratio = output_cost / input_cost
 //	cache_ratio = cache_read_cost / input_cost
 //
-// Duplicate model keys across providers are resolved by selecting the
-// cheapest non-zero input cost. If only zero-priced candidates exist,
-// a zero ratio is kept.
+// For GPT models prefer one complete OpenAI quote. Otherwise use the
+// cheapest non-zero input cost, retaining zero if all candidates are free.
+// Never borrow a missing component from a different provider.
 func convertModelsDevToRatioData(reader io.Reader) (map[string]any, error) {
 	var upstreamData map[string]modelsDevProvider
 	if err := common.DecodeJson(reader, &upstreamData); err != nil {
@@ -909,7 +916,7 @@ func convertModelsDevToRatioData(reader io.Reader) (map[string]any, error) {
 				continue
 			}
 			current, exists := selectedCandidates[modelName]
-			if !exists || shouldReplaceModelsDevCandidate(current, candidate) {
+			if !exists || shouldReplaceModelsDevCandidate(modelName, current, candidate) {
 				selectedCandidates[modelName] = candidate
 			}
 		}
