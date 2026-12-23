@@ -89,6 +89,8 @@ type upstreamResult struct {
 	Name string         `json:"name"`
 	Data map[string]any `json:"data,omitempty"`
 	Err  string         `json:"err,omitempty"`
+
+	modelsDev bool
 }
 
 func valueMap(value any) map[string]any {
@@ -334,7 +336,7 @@ func FetchUpstreamRatios(c *gin.Context) {
 					ch <- upstreamResult{Name: uniqueName, Err: err.Error()}
 					return
 				}
-				ch <- upstreamResult{Name: uniqueName, Data: converted}
+				ch <- upstreamResult{Name: uniqueName, Data: converted, modelsDev: true}
 				return
 			}
 
@@ -498,10 +500,7 @@ func FetchUpstreamRatios(c *gin.Context) {
 	localData := getLocalPricingSyncData()
 
 	var testResults []dto.TestResult
-	var successfulChannels []struct {
-		name string
-		data map[string]any
-	}
+	var successfulChannels []upstreamResult
 
 	for r := range ch {
 		if r.Err != "" {
@@ -515,10 +514,7 @@ func FetchUpstreamRatios(c *gin.Context) {
 				Name:   r.Name,
 				Status: "success",
 			})
-			successfulChannels = append(successfulChannels, struct {
-				name string
-				data map[string]any
-			}{name: r.Name, data: r.Data})
+			successfulChannels = append(successfulChannels, r)
 		}
 	}
 
@@ -533,10 +529,7 @@ func FetchUpstreamRatios(c *gin.Context) {
 	})
 }
 
-func buildDifferences(localData map[string]any, successfulChannels []struct {
-	name string
-	data map[string]any
-}) map[string]map[string]dto.DifferenceItem {
+func buildDifferences(localData map[string]any, successfulChannels []upstreamResult) map[string]map[string]dto.DifferenceItem {
 	differences := make(map[string]map[string]dto.DifferenceItem)
 
 	allModels := make(map[string]struct{})
@@ -549,7 +542,7 @@ func buildDifferences(localData map[string]any, successfulChannels []struct {
 
 	for _, channel := range successfulChannels {
 		for _, field := range pricingSyncFields {
-			for modelName := range valueMap(channel.data[field]) {
+			for modelName := range valueMap(channel.Data[field]) {
 				allModels[modelName] = struct{}{}
 			}
 		}
@@ -559,16 +552,16 @@ func buildDifferences(localData map[string]any, successfulChannels []struct {
 
 	// 预处理阶段：检查pricing接口的可信度
 	for _, channel := range successfulChannels {
-		confidenceMap[channel.name] = make(map[string]bool)
+		confidenceMap[channel.Name] = make(map[string]bool)
 
-		modelRatios := valueMap(channel.data["model_ratio"])
-		completionRatios := valueMap(channel.data["completion_ratio"])
+		modelRatios := valueMap(channel.Data["model_ratio"])
+		completionRatios := valueMap(channel.Data["completion_ratio"])
 
 		if len(modelRatios) > 0 && len(completionRatios) > 0 {
 			// 遍历所有模型，检查是否满足不可信条件
 			for modelName := range allModels {
 				// 默认为可信
-				confidenceMap[channel.name][modelName] = true
+				confidenceMap[channel.Name][modelName] = true
 
 				// 检查是否满足不可信条件：model_ratio为37.5且completion_ratio为1
 				if modelRatioVal, ok := modelRatios[modelName]; ok {
@@ -577,7 +570,7 @@ func buildDifferences(localData map[string]any, successfulChannels []struct {
 						modelRatioFloat, modelRatioOK := asFloat64(modelRatioVal)
 						completionRatioFloat, completionRatioOK := asFloat64(completionRatioVal)
 						if modelRatioOK && completionRatioOK && nearlyEqual(modelRatioFloat, 37.5) && nearlyEqual(completionRatioFloat, 1.0) {
-							confidenceMap[channel.name][modelName] = false
+							confidenceMap[channel.Name][modelName] = false
 						}
 					}
 				}
@@ -585,11 +578,12 @@ func buildDifferences(localData map[string]any, successfulChannels []struct {
 		} else {
 			// 如果不是从pricing接口获取的数据，则全部标记为可信
 			for modelName := range allModels {
-				confidenceMap[channel.name][modelName] = true
+				confidenceMap[channel.Name][modelName] = true
 			}
 		}
 	}
 
+	channelHasDiff := make(map[string]bool)
 	for modelName := range allModels {
 		for _, ratioType := range pricingSyncFields {
 			var localValue interface{} = nil
@@ -599,48 +593,37 @@ func buildDifferences(localData map[string]any, successfulChannels []struct {
 
 			upstreamValues := make(map[string]interface{})
 			confidenceValues := make(map[string]bool)
-			hasUpstreamValue := false
 			hasDifference := false
 
 			for _, channel := range successfulChannels {
 				var upstreamValue interface{} = nil
 
-				if val, exists := valueMap(channel.data[ratioType])[modelName]; exists {
+				if val, exists := valueMap(channel.Data[ratioType])[modelName]; exists && val != nil {
 					upstreamValue = normalizeSyncValue(ratioType, val)
-					hasUpstreamValue = true
-
-					if localValue != nil && !valuesEqual(localValue, upstreamValue) {
-						hasDifference = true
-					} else if valuesEqual(localValue, upstreamValue) {
+					if valuesEqual(localValue, upstreamValue) {
 						upstreamValue = "same"
+					} else {
+						hasDifference = true
+						channelHasDiff[channel.Name] = true
 					}
-				}
-				if upstreamValue == nil && localValue == nil {
+				} else if channel.modelsDev && strings.HasPrefix(modelName, "gpt-") &&
+					(ratioType == "cache_ratio" || ratioType == "completion_ratio") {
+					// A missing component of a paid quote is not a zero price or a
+					// match. Keep it visible as null, which the UI cannot select.
+					if input, ok := asFloat64(valueMap(channel.Data["model_ratio"])[modelName]); ok && input > 0 {
+						hasDifference = true
+						channelHasDiff[channel.Name] = true
+					}
+				} else if localValue == nil {
 					upstreamValue = "same"
 				}
 
-				if localValue == nil && upstreamValue != nil && upstreamValue != "same" {
-					hasDifference = true
-				}
+				upstreamValues[channel.Name] = upstreamValue
 
-				upstreamValues[channel.name] = upstreamValue
-
-				confidenceValues[channel.name] = confidenceMap[channel.name][modelName]
+				confidenceValues[channel.Name] = confidenceMap[channel.Name][modelName]
 			}
 
-			shouldInclude := false
-
-			if localValue != nil {
-				if hasDifference {
-					shouldInclude = true
-				}
-			} else {
-				if hasUpstreamValue {
-					shouldInclude = true
-				}
-			}
-
-			if shouldInclude {
+			if hasDifference {
 				if differences[modelName] == nil {
 					differences[modelName] = make(map[string]dto.DifferenceItem)
 				}
@@ -648,17 +631,6 @@ func buildDifferences(localData map[string]any, successfulChannels []struct {
 					Current:    localValue,
 					Upstreams:  upstreamValues,
 					Confidence: confidenceValues,
-				}
-			}
-		}
-	}
-
-	channelHasDiff := make(map[string]bool)
-	for _, ratioMap := range differences {
-		for _, item := range ratioMap {
-			for chName, val := range item.Upstreams {
-				if val != nil && val != "same" {
-					channelHasDiff[chName] = true
 				}
 			}
 		}

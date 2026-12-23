@@ -4,8 +4,38 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { ChannelSelectorDialog } from '../channel-selector-dialog'
 import { ConflictConfirmDialog } from '../conflict-confirm-dialog'
+import { UpstreamRatioSyncTable } from '../upstream-ratio-sync-table'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+it('keeps missing cache prices visible and out of bulk selection while allowing explicit zero', async () => {
+  const user = userEvent.setup()
+  const onSelectValues = vi.fn()
+  render(
+    <UpstreamRatioSyncTable
+      differences={{
+        'gpt-missing': {
+          cache_ratio: { current: null, upstreams: { catalog: null }, confidence: {} },
+        },
+        'gpt-zero': {
+          cache_ratio: { current: null, upstreams: { catalog: 0 }, confidence: {} },
+        },
+      }}
+      resolutions={{}}
+      isDisabled={false}
+      isSyncing={false}
+      onSelectValue={vi.fn()}
+      onSelectValues={onSelectValues}
+      onUnselectValue={vi.fn()}
+      onUnselectValues={vi.fn()}
+    />
+  )
+  expect(screen.getByText('Not provided by upstream')).toBeVisible()
+  await user.click(screen.getByRole('checkbox', { name: 'Select all (filtered)' }))
+  expect(onSelectValues).toHaveBeenCalledExactlyOnceWith([
+    { model: 'gpt-zero', ratioType: 'cache_ratio', value: 0, sourceName: 'catalog' },
+  ])
+})
+
 it('channel selection keeps the original selected IDs and complete source URL with pagination outside the results region', async () => {
   const url = 'https://synthetic.invalid/upstream-with-a-complete-long-source-path-and-final-suffix'
   const confirm = vi.fn()

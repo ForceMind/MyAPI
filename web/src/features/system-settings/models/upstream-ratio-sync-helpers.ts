@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { RatioType } from '../types'
+import type { RatioDifference, RatioType } from '../types'
 import {
   MODELS_DEV_PRESET_ID,
   MODELS_DEV_PRESET_NAME,
@@ -25,11 +25,7 @@ import {
   RATIO_TYPE_OPTIONS,
 } from './constants'
 
-export type RatioDifferenceEntry = {
-  current: number | string | null
-  upstreams: Record<string, number | string | 'same'>
-  confidence: Record<string, boolean>
-}
+export type RatioDifferenceEntry = RatioDifference
 
 export type ModelRow = {
   key: string

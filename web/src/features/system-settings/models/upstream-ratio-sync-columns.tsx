@@ -308,8 +308,8 @@ function renderUpstreamValue(args: RenderUpstreamValueArgs) {
   if (upstreamVal === null || upstreamVal === undefined) {
     return (
       <StatusBadge
-        label={t('Not Set')}
-        variant='neutral'
+        label={t('Not provided by upstream')}
+        variant='warning'
         size='sm'
         copyable={false}
       />

@@ -95,7 +95,9 @@ export function UpstreamRatioSyncTable({
   const dataSource = useMemo<ModelRow[]>(() => {
     return Object.entries(differences).map(([model, ratioTypes]) => {
       const hasPrice = 'model_price' in ratioTypes
-      const hasOtherRatio = RATIO_SYNC_FIELDS.some((rt) => rt in ratioTypes)
+      const hasOtherRatio = RATIO_SYNC_FIELDS.some((rt) =>
+        Object.values(ratioTypes[rt]?.upstreams ?? {}).some(isSelectableUpstreamValue)
+      )
       return {
         key: model,
         model,

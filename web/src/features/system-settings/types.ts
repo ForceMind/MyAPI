@@ -424,7 +424,7 @@ export type RatioType =
 
 export type RatioDifference = {
   current: number | string | null
-  upstreams: Record<string, number | string | 'same'>
+  upstreams: Record<string, number | string | null>
   confidence: Record<string, boolean>
 }
 
