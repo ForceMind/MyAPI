@@ -146,6 +146,19 @@ describe('usage logs mobile list', () => {
     expect(screen.queryByText('0 Tokens')).not.toBeInTheDocument()
   })
 
+  test.each(['applied', 'manually_reconciled'])('shows a recorded %s settlement', (status) => {
+    renderList(
+      makeTable([{
+        ...LOG,
+        other: JSON.stringify({ settlement_status: status }),
+      }])
+    )
+
+    const row = screen.getByTitle('Click to view full details')
+    expect(within(row).getByText('Settled')).toBeInTheDocument()
+    expect(within(row).queryByText('Settlement not recorded')).not.toBeInTheDocument()
+  })
+
   test('an absent HTTP status remains explicitly unknown', () => {
     renderList(makeTable([LOG]))
 

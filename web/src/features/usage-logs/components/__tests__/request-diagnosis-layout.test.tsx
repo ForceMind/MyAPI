@@ -129,6 +129,21 @@ test('request groups retain protocol, upstream, dispatch, usage and price eviden
   expect(screen.queryByText(/identity-connection/)).not.toBeInTheDocument()
 })
 
+test.each([1, 0.2, 0])('shows the recorded cache read price at %sx for non-Claude usage', (ratio) => {
+  renderEvidence(record({
+    model_ratio: 0.25, model_price: -1, cache_tokens: 50, cache_ratio: ratio,
+    billing_source: 'self_use',
+  }, { prompt_tokens: 100 }))
+  const usage = screen.getByRole('region', { name: 'Usage and settlement evidence' })
+  expect(within(usage).getByText('Cache read price')).toBeVisible()
+  expect(within(usage).getByText((text) => text.endsWith(`/M · ${ratio}x`))).toBeVisible()
+})
+
+test('a cache hit without a recorded ratio does not invent a historical price', () => {
+  renderEvidence(record({ model_ratio: 0.25, model_price: -1, cache_tokens: 50 }, { prompt_tokens: 100 }))
+  expect(screen.queryByText('Cache read price')).not.toBeInTheDocument()
+})
+
 test('saved stream metadata without a status stays unknown instead of fabricating an error', () => {
   renderEvidence(record({ stream_status: { end_reason: 'saved-but-unclassified' } }))
   const routing = screen.getByRole('region', { name: 'Routing and dispatch evidence' })

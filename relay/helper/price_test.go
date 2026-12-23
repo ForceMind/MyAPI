@@ -181,6 +181,34 @@ func TestModelPriceHelperTieredRejectsPreConsumeOverflow(t *testing.T) {
 	require.Equal(t, common.QuotaClampOverflow, clamp.Kind)
 }
 
+func TestTokenPriceCacheRatioUsesExactModel(t *testing.T) {
+	savedModels := ratio_setting.ModelRatio2JSONString()
+	savedCache := ratio_setting.CacheRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedModels))
+		require.NoError(t, ratio_setting.UpdateCacheRatioByJSONString(savedCache))
+	})
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"gpt-6.2-sol":0.25}`))
+	for _, tc := range []struct {
+		config string
+		want   float64
+	}{
+		{`{"gpt-6-sol":0.2}`, 1},
+		{`{"gpt-6.2-sol":1}`, 1},
+		{`{"gpt-6.2-sol":0.2}`, 0.2},
+		{`{"gpt-6.2-sol":0}`, 0},
+	} {
+		require.NoError(t, ratio_setting.UpdateCacheRatioByJSONString(tc.config))
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Set("group", "default")
+		info := &relaycommon.RelayInfo{OriginModelName: "gpt-6.2-sol", UserGroup: "default", UsingGroup: "default"}
+		price, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
+		require.NoError(t, err)
+		require.False(t, price.UsePrice)
+		require.Equal(t, tc.want, price.CacheRatio, tc.config)
+	}
+}
+
 func TestModelPriceHelperRequestBillingRatiosOnlyApplyToFixedPrice(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	savedModelPrices := ratio_setting.ModelPrice2JSONString()

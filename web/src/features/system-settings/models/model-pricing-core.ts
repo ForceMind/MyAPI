@@ -240,6 +240,13 @@ export function buildPreviewRows(
     ]
   }
 
+  let cacheReadPrice = t('Empty')
+  if (laneEnabled.cache && lanePrices.cache) {
+    cacheReadPrice = `$${lanePrices.cache}`
+  } else if (!laneEnabled.cache && promptPrice) {
+    cacheReadPrice = `$${promptPrice} · ${t('Default')} · ${t('Input price')} × 1`
+  }
+
   return [
     {
       key: 'inputPrice',
@@ -257,10 +264,7 @@ export function buildPreviewRows(
     {
       key: 'cache',
       label: t('Cache read price'),
-      value:
-        laneEnabled.cache && lanePrices.cache
-          ? `$${lanePrices.cache}`
-          : t('Empty'),
+      value: cacheReadPrice,
     },
     {
       key: 'createCache',

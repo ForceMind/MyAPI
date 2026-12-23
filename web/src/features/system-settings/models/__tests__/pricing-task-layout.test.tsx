@@ -9,7 +9,23 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { ModelSettings } from '..'
 import { ModelRatioVisualEditor } from '../model-ratio-visual-editor'
+import { buildPreviewRows, createInitialLaneState } from '../model-pricing-core'
 import { ModelPricingEditorPanel } from '../model-pricing-sheet'
+
+it.each([
+  { cacheRatio: undefined, expected: '$0.5 · Default · Input price × 1' },
+  { cacheRatio: '1', expected: '$0.5' },
+  { cacheRatio: '0.2', expected: '$0.1' },
+  { cacheRatio: '0', expected: '$0' },
+])('previews cache price for ratio $cacheRatio without creating an override', ({ cacheRatio, expected }) => {
+  const data = { name: 'gpt-6.2-sol', ratio: '0.25', cacheRatio }
+  const state = createInitialLaneState(data)
+  const rows = buildPreviewRows(
+    data, 'per-token', '', '', state.promptPrice, state.prices, state.enabled, (key) => key
+  )
+  expect(rows.find((row) => row.key === 'cache')?.value).toBe(expected)
+  expect(state.enabled.cache).toBe(cacheRatio !== undefined)
+})
 
 const originalAuth = useAuthStore.getState()
 let client: QueryClient

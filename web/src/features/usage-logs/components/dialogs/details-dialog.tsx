@@ -285,13 +285,21 @@ function BillingBreakdown(props: {
     })
   }
 
+  if (
+    !isTieredExpr &&
+    !isPerCall &&
+    other.model_ratio != null &&
+    (other.cache_tokens ?? 0) > 0 &&
+    other.cache_ratio != null &&
+    Number.isFinite(other.cache_ratio)
+  ) {
+    rows.push({
+      label: t('Cache read price'),
+      value: `${fmtPrice(baseInputUSD * other.cache_ratio)}/M · ${other.cache_ratio}x`,
+    })
+  }
+
   if (!isTieredExpr && isClaude && hasAnyCacheTokens(other)) {
-    if (other.cache_ratio != null && other.cache_ratio !== 1) {
-      rows.push({
-        label: t('Cache Read'),
-        value: `${fmtPrice(baseInputUSD * other.cache_ratio)}/M`,
-      })
-    }
     if (
       other.cache_creation_ratio != null &&
       other.cache_creation_ratio !== 1

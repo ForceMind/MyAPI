@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -599,20 +600,57 @@ func assignDisplayLogIds(logs []*Log, startIdx int) {
 	}
 }
 
+// formatLogOther projects the recorded settlement for display only. Never
+// change the stored billing projection or infer settlement from HTTP or quota.
+func formatLogOther(log *Log, admin bool) string {
+	fallback := "null"
+	if admin {
+		fallback = log.Other
+		if log.Type != LogTypeConsume || !strings.Contains(log.Other, "billing_settlement") {
+			return fallback
+		}
+	}
+	var other map[string]json.RawMessage
+	if common.UnmarshalJsonStr(log.Other, &other) != nil || other == nil {
+		return fallback
+	}
+	_, explicit := other["settlement_status"]
+	if log.Type == LogTypeConsume && !explicit && other["admin_info"] != nil {
+		var audit struct {
+			Settlement struct {
+				State string `json:"state"`
+			} `json:"billing_settlement"`
+		}
+		if common.Unmarshal(other["admin_info"], &audit) == nil {
+			switch audit.Settlement.State {
+			case AccountQuotaSettlementApplied:
+				other["settlement_status"] = json.RawMessage(`"applied"`)
+			case AccountQuotaSettlementPending, AccountQuotaSettlementMaterialized, AccountQuotaSettlementClaimed,
+				AccountQuotaSettlementRetryable, "applied_readback_pending", "applied_journal_pending":
+				other["settlement_status"] = json.RawMessage(`"pending"`)
+			case AccountQuotaSettlementManual, "persistence_failed":
+				other["settlement_status"] = json.RawMessage(`"manual"`)
+			}
+		}
+	}
+	if admin && (explicit || other["settlement_status"] == nil) {
+		return log.Other
+	}
+	if !admin {
+		delete(other, "admin_info")
+		delete(other, "audit_info")
+	}
+	encoded, err := common.Marshal(other)
+	if err != nil {
+		return fallback
+	}
+	return string(encoded)
+}
+
 func formatUserLogs(logs []*Log, startIdx int) {
 	for i := range logs {
 		logs[i].ChannelName = ""
-		var otherMap map[string]interface{}
-		otherMap, _ = common.StrToMap(logs[i].Other)
-		if otherMap != nil {
-			// Remove admin-only debug fields.
-			delete(otherMap, "admin_info")
-			// Remove operation-audit details (operator/route info), admin-only.
-			delete(otherMap, "audit_info")
-			// delete(otherMap, "reject_reason")
-			// delete(otherMap, "stream_status")
-		}
-		logs[i].Other = common.MapToJsonStr(otherMap)
+		logs[i].Other = formatLogOther(logs[i], false)
 	}
 	assignDisplayLogIds(logs, startIdx)
 }
@@ -1007,6 +1045,7 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 
 	channelIds := types.NewSet[int]()
 	for _, log := range logs {
+		log.Other = formatLogOther(log, true)
 		if log.ChannelId != 0 {
 			channelIds.Add(log.ChannelId)
 		}

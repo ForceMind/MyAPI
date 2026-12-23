@@ -243,7 +243,9 @@ function buildTypeDetailSegments(
 
       if (hasAnyCacheTokens(other)) {
         const cacheEntries = [
-          other.cache_ratio != null && other.cache_ratio !== 1
+          (other.cache_tokens ?? 0) > 0 &&
+          other.cache_ratio != null &&
+          Number.isFinite(other.cache_ratio)
             ? formatPriceCompact(inputPriceUSD * other.cache_ratio)
             : null,
           other.cache_creation_ratio != null && other.cache_creation_ratio !== 1

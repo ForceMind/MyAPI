@@ -47,6 +47,7 @@ export function getRequestFacts(log: UsageLog) {
     variant: 'neutral',
   }
   switch (other?.settlement_status) {
+    case 'manually_reconciled':
     case 'settled':
     case 'applied':
       settlement = { label: 'Settled', variant: 'success' }
