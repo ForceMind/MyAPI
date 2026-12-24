@@ -92,13 +92,21 @@ function ChannelAffinityDetails({ codex }: { codex?: ModelAudit['codex'] }) {
   const unknown = t('Not recorded')
   const binding = codex?.binding
   const switched = binding === 'switched'
-  const reused = binding === 'reused'
+  const retained = binding === 'new' || binding === 'reused'
   const injected = codex?.prefix_injected
   let session = unknown
   if (binding === 'new') session = t('First binding')
-  if (reused) session = t('Reused binding')
+  if (binding === 'reused') session = t('Reused binding')
   if (switched) session = t('Rebound')
   if (binding === 'inactive') session = t('Not applied')
+
+  let change = unknown
+  if (retained) change = t('Not switched')
+  if (switched) change = t('Switched')
+
+  let prefix = unknown
+  if (injected === true) prefix = t('Injected')
+  if (injected === false) prefix = t('Not injected')
 
   const rows = [
     {
@@ -110,17 +118,17 @@ function ChannelAffinityDetails({ codex }: { codex?: ModelAudit['codex'] }) {
     {
       label: t('Session binding'),
       value: session,
-      confirmed: reused || binding === 'new',
+      confirmed: retained,
       warning: switched,
     },
     {
       label: t('Account switch'),
-      value: switched ? t('Switched') : reused || binding === 'new' ? t('Not switched') : unknown,
+      value: change,
       warning: switched,
     },
     {
       label: t('Cache prefix'),
-      value: injected === true ? t('Injected') : injected === false ? t('Not injected') : unknown,
+      value: prefix,
       confirmed: injected === true,
     },
   ]
