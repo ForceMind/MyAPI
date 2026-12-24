@@ -69,6 +69,34 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	return &usage, nil
 }
 
+// Keep only a diagnostic classification. Never rewrite the error passed to
+// billing, retry or the client, and never persist free text in this field.
+func recordResponsesErrorCode(info *relaycommon.RelayInfo, upstreamErr *types.OpenAIError) {
+	if upstreamErr == nil || (info.UpstreamErrorCode != "" && info.UpstreamErrorCode != "unknown_error") {
+		return
+	}
+	code, _ := upstreamErr.Code.(string)
+	code = common.SafeDiagnosticIdentifier(code)
+	switch code {
+	case "context_length_exceeded", "context_window_exceeded", "rate_limit_exceeded", "usage_limit_reached", "insufficient_quota", "invalid_api_key", "model_not_found", "server_error", "content_filter", "policy_violation", "content_policy_violation", "prompt_blocked":
+		info.UpstreamErrorCode = code
+		return
+	case "invalid_prompt", "invalid_request_error":
+		info.UpstreamErrorCode = code
+	default:
+		info.UpstreamErrorCode = "unknown_error"
+	}
+	// An invalid request alone says nothing about policy. Some failed events
+	// omit the machine code but explicitly flag the prompt in the message.
+	if upstreamErr.Type == "invalid_request_error" {
+		message := strings.ToLower(strings.TrimSpace(upstreamErr.Message))
+		if strings.HasPrefix(message, "invalid prompt") && strings.Contains(message, "flagged as potentially violating") &&
+			(strings.Contains(message, "usage policy") || strings.Contains(message, "usage policies")) {
+			info.UpstreamErrorCode = string(types.ErrorCodePromptBlocked)
+		}
+	}
+}
+
 func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
 	if resp == nil || resp.Body == nil {
 		logger.LogError(c, "invalid response or response body")
@@ -109,15 +137,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			if upstreamErr == nil && streamResponse.Type == "error" && common.UnmarshalJsonStr(data, &envelope) == nil {
 				upstreamErr = dto.GetOpenAIError(envelope.Error)
 			}
-			if upstreamErr != nil {
-				code := common.SafeDiagnosticIdentifier(fmt.Sprint(upstreamErr.Code))
-				switch code {
-				case "context_length_exceeded", "context_window_exceeded", "rate_limit_exceeded", "usage_limit_reached", "insufficient_quota", "invalid_api_key", "model_not_found", "invalid_request_error", "server_error", "content_filter", "policy_violation":
-					info.UpstreamErrorCode = code
-				default:
-					info.UpstreamErrorCode = "unknown_error"
-				}
-			}
+			recordResponsesErrorCode(info, upstreamErr)
 		}
 		switch streamResponse.Type {
 		case "response.completed", "response.done":

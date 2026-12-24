@@ -12,6 +12,7 @@ import (
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/model"
 	"github.com/ForceMind/MyAPI/relaykit/types"
+	"github.com/ForceMind/MyAPI/setting/ratio_setting"
 	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -65,6 +66,53 @@ func (w *responsesChatTerminalRecorder) Flush() {
 		w.flushesAfterError++
 	}
 	w.ResponseRecorder.Flush()
+}
+
+func TestResponsesChatPolicyFailureKeepsOneUnresolvedReservation(t *testing.T) {
+	f := newCodexSessionHeadersFixture(t, codexTwinModel, false, false, "", func(f *codexSessionHeadersFixture) {
+		f.observedBodies = make(chan []byte, 2)
+		f.responseSSE = "data: " + codexTwinOutputDelta + "\n\ndata: " +
+			`{"type":"response.failed","response":{"status":"failed","usage":null,"error":{"type":"invalid_request_error","code":null,"message":"Invalid prompt: your prompt was flagged as potentially violating our usage policy. private-test-text","param":"private-test-parameter"}}}` + "\n\n"
+	})
+	common.LogConsumeEnabled = true
+	common.RetryTimes = 2
+	codexTwinAddAccount(t, f, false)
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-6.1-sol":0.01}`))
+	var before, after model.Token
+	require.NoError(t, model.DB.Where("key = ?", f.tokenKey).First(&before).Error)
+	sends, response, id := codexTwinRequest(t, f, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, false)
+	require.Equal(t, "A", sends[0].Account)
+	body := response.Body.String()
+	require.Contains(t, body, "synthetic answer")
+	require.Contains(t, body, "upstream_error (type=invalid_request_error, status=500)")
+	require.NotContains(t, body, "private-test-")
+	require.NotContains(t, body, "[DONE]")
+	require.Equal(t, 1, strings.Count(body, `data: {"error":`))
+
+	var pending []model.Log
+	require.NoError(t, model.LOG_DB.Where("request_id = ? AND content = ?", id, "usage_pending_review").Find(&pending).Error)
+	require.Len(t, pending, 1)
+	require.NotContains(t, pending[0].Other, "private-test-")
+	var evidence struct {
+		Code       string `json:"upstream_error_code"`
+		Status     string `json:"settlement_status"`
+		HTTPStatus int    `json:"http_status"`
+		Reserved   int    `json:"reserved_quota"`
+	}
+	require.NoError(t, common.UnmarshalJsonStr(pending[0].Other, &evidence))
+	require.Equal(t, "prompt_blocked", evidence.Code)
+	require.Equal(t, "pending_review", evidence.Status)
+	require.Equal(t, http.StatusOK, evidence.HTTPStatus)
+	require.Equal(t, 5000, evidence.Reserved)
+	var count int64
+	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("request_id = ? AND type = ?", id, model.LogTypeConsume).Count(&count).Error)
+	require.Zero(t, count)
+	require.NoError(t, model.DB.First(&after, before.Id).Error)
+	require.EqualValues(t, 5000, before.RemainQuota-after.RemainQuota)
+	review, err := model.GetUsageReview(context.Background(), model.DB, before.UserId, id)
+	require.NoError(t, err)
+	require.Equal(t, "usage_unknown", review.State)
+	require.Nil(t, review.ActualQuota)
 }
 
 func TestResponsesChatTerminalErrorsAreFramedWithoutReplay(t *testing.T) {
