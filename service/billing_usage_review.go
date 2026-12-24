@@ -306,6 +306,9 @@ func holdUnverifiedTextUsageWithDisposition(ctx *gin.Context, info *relaycommon.
 func appendReviewRoutingEvidence(ctx *gin.Context, info *relaycommon.RelayInfo, other map[string]interface{}) {
 	appendRequestConversionChain(info, other)
 	admin := make(map[string]interface{})
+	if failedUsage, ok := ctx.Get("failed_responses_usage"); ok {
+		admin["failed_responses_usage"] = failedUsage
+	}
 	if info.TokenBudgetAudit != nil {
 		admin["token_budget"] = info.TokenBudgetAudit
 	}

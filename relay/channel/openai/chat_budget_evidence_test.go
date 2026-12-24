@@ -85,8 +85,8 @@ func TestStrictChatAdapterStreamRequiresTerminalUnambiguousUsage(t *testing.T) {
 		{name: "repeated usage", body: content + usage + usage + "data: [DONE]\n\n"},
 		{name: "content after usage", body: usage + content + "data: [DONE]\n\n"},
 		{name: "malformed intermediate", body: "data: {bad}\n\n" + usage + "data: [DONE]\n\n"},
-		{name: "error with valid usage", body: "data: " + strings.TrimSuffix(chatQualifiedResponse(chatQualifiedUsage, true), "}") + `,"error":{"type":"server_error"}}` + "\n\ndata: [DONE]\n\n"},
-		{name: "error with valid intermediate", body: strings.Replace(content, `"usage":null`, `"usage":null,"error":{"type":"server_error"}`, 1) + usage + "data: [DONE]\n\n"},
+		{name: "error with valid usage", interrupted: true, body: "data: " + strings.TrimSuffix(chatQualifiedResponse(chatQualifiedUsage, true), "}") + `,"error":{"type":"server_error"}}` + "\n\ndata: [DONE]\n\n"},
+		{name: "error with valid intermediate", interrupted: true, body: strings.Replace(content, `"usage":null`, `"usage":null,"error":{"type":"server_error"}`, 1) + usage + "data: [DONE]\n\n"},
 		{name: "alternate intermediate tier", body: strings.Replace(content, `"usage":null`, `"usage":null,"service_tier":"priority"`, 1) + usage + "data: [DONE]\n\n"},
 		{name: "client canceled", body: content + usage + "data: [DONE]\n\n", cancel: true},
 	} {

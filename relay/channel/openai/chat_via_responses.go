@@ -20,6 +20,57 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// A transport EOF or [DONE] alone does not complete a Responses request.
+func responsesFailure(c *gin.Context, info *relaycommon.RelayInfo, event string, response *dto.OpenAIResponsesResponse, data []byte) *types.NewAPIError {
+	var upstream *types.OpenAIError
+	var status string
+	if response != nil {
+		upstream = response.GetOpenAIError()
+		if len(response.Status) != 0 {
+			_ = common.Unmarshal(response.Status, &status)
+		}
+	}
+	switch event {
+	case "error", "response.error", "response.failed", "response.cancelled", "response.canceled":
+		if upstream == nil {
+			var envelope struct {
+				Error any `json:"error"`
+			}
+			if common.Unmarshal(data, &envelope) == nil {
+				upstream = dto.GetOpenAIError(envelope.Error)
+			}
+			if upstream == nil && event == "error" {
+				var flat types.OpenAIError
+				if common.Unmarshal(data, &flat) == nil {
+					upstream = &flat
+				}
+			}
+		}
+	default:
+		if upstream == nil && status != "failed" && status != "cancelled" && status != "canceled" {
+			return nil
+		}
+	}
+	recordResponsesErrorCode(info, upstream)
+	if response != nil && response.Usage != nil && common.ValidateUniqueJSONKeys(data) == nil {
+		// Keep only validated counters for reconciliation. Never pass a failed
+		// generation to the normal settlement path.
+		sanitizeResponsesChatAccounting(response.Usage)
+		usage := responsesUsageForBilling(response.Usage)
+		markResponsesUsageEvidence(&usage, data, event != "")
+		if !usage.BillingUsage.Incomplete {
+			c.Set("failed_responses_usage", map[string]int{
+				"input_tokens":  usage.InputTokens,
+				"output_tokens": usage.OutputTokens,
+			})
+		}
+	}
+	if upstream != nil && upstream.Type != "" {
+		return types.WithOpenAIError(*upstream, http.StatusInternalServerError, types.ErrOptionWithSkipRetry())
+	}
+	return sensitiveOpenAIProtocolError(fmt.Errorf("unsuccessful Responses result"), http.StatusOK)
+}
+
 func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
 	if resp == nil || resp.Body == nil {
 		return nil, types.NewOpenAIError(fmt.Errorf("invalid response"), types.ErrorCodeBadResponse, http.StatusInternalServerError)
@@ -50,8 +101,8 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 	}
 
-	if oaiError := responsesResp.GetOpenAIError(); oaiError != nil && oaiError.Type != "" {
-		return nil, types.WithOpenAIError(*oaiError, resp.StatusCode)
+	if failure := responsesFailure(c, info, "", &responsesResp, body); failure != nil {
+		return nil, service.RelayErrorWithoutContent(c, failure)
 	}
 	common.ObserveResponseModel(c, responsesResp.Model, "")
 	sanitizeResponsesChatAccounting(responsesResp.Usage)
@@ -69,7 +120,7 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	}
 	usage := chatResult.Usage
 
-	upstreamUsage := usage != nil && usage.TotalTokens != 0
+	upstreamUsage := usage != nil && observedUsage.present
 	if !upstreamUsage {
 		text := service.ExtractOutputTextFromResponses(&responsesResp)
 		usage = service.ResponseText2Usage(c, text, info.UpstreamModelName, info.GetEstimatePromptTokens())
@@ -149,6 +200,9 @@ func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.R
 			}
 			break
 		}
+		if failure := responsesFailure(c, info, streamResp.Type, streamResp.Response, common.StringToByteSlice(data)); failure != nil {
+			return nil, service.RelayErrorWithoutContent(c, failure)
+		}
 		if streamResp.Response != nil {
 			common.ObserveResponseModel(c, streamResp.Response.Model, streamResp.Type)
 			sanitizeResponsesChatAccounting(streamResp.Response.Usage)
@@ -192,19 +246,6 @@ func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.R
 					finalResponse.Status = []byte(`"incomplete"`)
 				}
 			}
-		case "response.failed", "response.error":
-			if streamResp.Response != nil {
-				oaiErr := streamResp.Response.GetOpenAIError()
-				recordResponsesErrorCode(info, oaiErr)
-				if oaiErr != nil && oaiErr.Type != "" {
-					streamErr = types.WithOpenAIError(*oaiErr, http.StatusInternalServerError)
-					break
-				}
-			}
-			streamErr = types.NewOpenAIError(fmt.Errorf("responses stream error: %s", streamResp.Type), types.ErrorCodeBadResponse, http.StatusInternalServerError)
-		}
-		if streamErr != nil {
-			break
 		}
 	}
 	if streamErr != nil {
@@ -214,12 +255,7 @@ func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.R
 		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
 	}
 	if finalResponse == nil {
-		finalResponse = &dto.OpenAIResponsesResponse{
-			ID:        helper.GetResponseID(c),
-			CreatedAt: int(time.Now().Unix()),
-			Model:     info.UpstreamModelName,
-			Status:    []byte(`"completed"`),
-		}
+		return nil, sensitiveOpenAIProtocolError(fmt.Errorf("missing Responses terminal event"), resp.StatusCode)
 	}
 	accumulator.SupplementResponseOutput(finalResponse)
 
@@ -235,7 +271,7 @@ func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.R
 		chatResp.Id = chatID
 	}
 	usage := chatResult.Usage
-	upstreamUsage := usage != nil && usage.TotalTokens != 0
+	upstreamUsage := usage != nil && observedUsage.present
 	if !upstreamUsage {
 		text := service.ExtractOutputTextFromResponses(finalResponse)
 		usage = service.ResponseText2Usage(c, text, info.UpstreamModelName, info.GetEstimatePromptTokens())
@@ -285,6 +321,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
 	}
 	streamErr := (*types.NewAPIError)(nil)
+	var terminal bool
 	observedUsage := responsesChatUsage{}
 
 	if info.RelayFormat == types.RelayFormatClaude && info.ClaudeConvertInfo == nil {
@@ -387,18 +424,9 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			return
 		}
 
-		if streamResp.Type == "response.error" || streamResp.Type == "response.failed" {
-			if streamResp.Response != nil {
-				oaiErr := streamResp.Response.GetOpenAIError()
-				recordResponsesErrorCode(info, oaiErr)
-				if oaiErr != nil && oaiErr.Type != "" {
-					streamErr = types.WithOpenAIError(*oaiErr, http.StatusInternalServerError)
-					sr.Stop(service.SafeRelayError(c, streamErr))
-					return
-				}
-			}
-			streamErr = types.NewOpenAIError(fmt.Errorf("responses stream error: %s", streamResp.Type), types.ErrorCodeBadResponse, http.StatusInternalServerError)
-			sr.Stop(service.SafeRelayError(c, streamErr))
+		if streamErr = responsesFailure(c, info, streamResp.Type, streamResp.Response, common.StringToByteSlice(data)); streamErr != nil {
+			streamErr = service.RelayErrorWithoutContent(c, streamErr)
+			sr.Stop(streamErr)
 			return
 		}
 		if streamResp.Response != nil {
@@ -413,6 +441,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		// event that carries one.
 		switch streamResp.Type {
 		case "response.completed", "response.done", "response.incomplete":
+			terminal = terminal || streamResp.Response != nil || streamResp.Type == "response.incomplete"
 			if streamResp.Response != nil && streamResp.Response.Usage != nil {
 				observedUsage = observed
 			}
@@ -436,8 +465,11 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		return nil, streamErr
 	}
 
+	if !terminal || info.StreamStatus == nil || !info.StreamStatus.IsNormalEnd() || info.StreamStatus.HasErrors() {
+		return nil, sensitiveOpenAIProtocolError(fmt.Errorf("incomplete Responses stream"), resp.StatusCode)
+	}
 	usage := state.Usage()
-	upstreamUsage := usage != nil && usage.TotalTokens != 0
+	upstreamUsage := usage != nil && observedUsage.present
 	if !upstreamUsage {
 		usage = service.ResponseText2Usage(c, state.UsageText(), info.UpstreamModelName, info.GetEstimatePromptTokens())
 		state.SetUsage(usage)

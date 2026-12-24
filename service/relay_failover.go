@@ -128,7 +128,7 @@ func (state *RelayFailover) FinishAttempt(c *gin.Context, outcome string, status
 
 // ObserveRelayFailoverResponse uses only the raw transport status. A 5xx,
 // redirect, parse failure or missing response cannot prove no generation took
-// place. Generic 429 permits bounded failover but is not an exhaustion marker.
+// place. A definite refusal permits refund, never replay of sent text requests.
 func ObserveRelayFailoverResponse(c *gin.Context, status int) {
 	state := RelayFailoverFromContext(c.Request.Context())
 	if state == nil {

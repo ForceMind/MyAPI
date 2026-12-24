@@ -37,32 +37,33 @@ func TestRelayFailoverActualDispatch(t *testing.T) {
 		retries, wantA, wantB, wantStatus                                                                                      int
 	}{
 		{name: "dispatch settings changed after selection stop dispatch", sameTarget: true, changedSchedulingConfig: true, retries: 2, wantStatus: 403},
-		{name: "success account affinity follows identity and retires replacement", status: 429, sameTarget: true, multi: true, free: true, affinity: true, retries: 2, wantA: 2, wantB: 0, wantStatus: 200},
+		{name: "success account affinity follows identity and retires replacement", status: 429, sameTarget: true, multi: true, free: true, affinity: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 429},
 		{name: "cooldown preserves unknown then routes future request", status: 503, sameTarget: true, free: true, cooldown: true, secondRequest: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 503},
 		{name: "overall deadline preserves fixed price hold", sameTarget: true, fixed: true, deadline: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 500},
-		{name: "cooldown retains healthy sibling eligibility", status: 429, sameTarget: true, multi: true, cooldown: true, retries: 2, wantA: 2, wantB: 0, wantStatus: 200},
-		{name: "explicit refusal selects healthy same model", status: 429, sameTarget: true, retries: 2, wantA: 1, wantB: 1, wantStatus: 200},
-		{name: "healthy credential in same channel remains usable", status: 429, sameTarget: true, multi: true, retries: 2, wantA: 2, wantB: 0, wantStatus: 200},
-		{name: "different real model never receives failover", status: 429, retries: 2, wantA: 1, wantB: 0, wantStatus: 500},
+		{name: "cooldown retains healthy sibling eligibility", status: 429, sameTarget: true, multi: true, cooldown: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 429},
+		{name: "explicit refusal does not resend to same model", status: 429, sameTarget: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 429},
+		{name: "healthy credential in same channel remains usable", status: 429, sameTarget: true, multi: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 429},
+		{name: "different real model never receives failover", status: 429, retries: 2, wantA: 1, wantB: 0, wantStatus: 429},
 		{name: "attempt limit is total sends", status: 429, sameTarget: true, retries: 0, wantA: 1, wantB: 0, wantStatus: 429},
-		{name: "auto group resets never replenish total attempts", status: 429, sameTarget: true, autoGroups: true, retries: 1, wantA: 1, wantB: 1, wantStatus: 429},
+		{name: "auto groups never replay a refusal", status: 429, sameTarget: true, autoGroups: true, retries: 1, wantA: 1, wantB: 0, wantStatus: 429},
 		{name: "credential replaced after selection stops dispatch", sameTarget: true, changedKey: true, retries: 2, wantStatus: 403},
 		{name: "organization replaced after selection stops dispatch", sameTarget: true, changedOrganization: true, retries: 2, wantStatus: 403},
 		{name: "fixed price definite refusal refunds", status: 429, sameTarget: true, fixed: true, retries: 0, wantA: 1, wantStatus: 429},
-		{name: "fixed price refusal then success charges once", status: 429, sameTarget: true, fixed: true, retries: 2, wantA: 1, wantB: 1, wantStatus: 200},
+		{name: "fixed price refusal then new request charges once", status: 429, sameTarget: true, fixed: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 429},
 		{name: "fixed price server failure holds reservation", status: 503, sameTarget: true, fixed: true, retries: 2, wantA: 1, wantStatus: 503},
 		{name: "fixed price disconnect holds reservation", sameTarget: true, fixed: true, disconnect: true, retries: 2, wantA: 1, wantStatus: 500},
-		{name: "organization from first channel never leaks to fallback", status: 429, sameTarget: true, organization: true, retries: 2, wantA: 1, wantB: 1, wantStatus: 200},
+		{name: "organization from first channel never leaks to next request", status: 429, sameTarget: true, organization: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 429},
 		{name: "ambiguous paid rejection holds one dispatch", status: 503, sameTarget: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 503},
 		{name: "ambiguous free rejection never replays", status: 503, sameTarget: true, free: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 503},
 		{name: "partial free stream never replays", sameTarget: true, free: true, partial: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 200},
-		{name: "revoked token stops fallback before send", status: 429, sameTarget: true, revoke: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 403},
+		{name: "revocation during refusal never triggers a second send", status: 429, sameTarget: true, revoke: true, retries: 2, wantA: 1, wantB: 0, wantStatus: 429},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			setupRelayRouterTestDB(t)
 			oldCooldown, oldTimeout := common.RelayFailureCooldownSeconds, common.RelayFailoverTimeoutSeconds
 			common.RelayFailureCooldownSeconds, common.RelayFailoverTimeoutSeconds = 0, 0
-			if test.cooldown {
+			followup := test.status == 429 && (test.multi || test.organization || test.fixed && test.retries > 0)
+			if test.cooldown || followup {
 				common.RelayFailureCooldownSeconds = 60
 			}
 			if test.deadline {
@@ -209,8 +210,14 @@ func TestRelayFailoverActualDispatch(t *testing.T) {
 			}
 			var affinityEligible bool
 			engine := gin.New()
+			requestNumber := 0
 			engine.Use(func(c *gin.Context) {
-				c.Set(common.RequestIdKey, "failover-request")
+				id := "failover-request"
+				if requestNumber != 0 {
+					id += strconv.Itoa(requestNumber)
+				}
+				requestNumber++
+				c.Set(common.RequestIdKey, id)
 				common.SetContextKey(c, constant.ContextKeyAuditLogged, true)
 				c.Next()
 				affinityEligible = c.GetBool("relay_success")
@@ -256,12 +263,12 @@ func TestRelayFailoverActualDispatch(t *testing.T) {
 				require.Equal(t, "usage_unknown", review.State)
 				require.Nil(t, review.ActualQuota)
 			}
-			if test.fixed && test.retries == 0 && test.status == 429 {
+			if test.status == 429 {
 				require.Equal(t, int64(1000000), token.RemainQuota)
 				require.Zero(t, token.UsedQuota)
 			}
-			if test.affinity {
-				requestAgain := func() {
+			if followup {
+				requestAgain := func(want int) {
 					next := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
 					next.Header.Set("Authorization", "Bearer sk-"+token.Key)
 					next.Header.Set("Content-Type", "application/json")
@@ -269,18 +276,31 @@ func TestRelayFailoverActualDispatch(t *testing.T) {
 					rec := httptest.NewRecorder()
 					engine.ServeHTTP(rec, next)
 					require.Eventually(t, func() bool { return gopool.WorkerCount() == 0 }, 5*time.Second, time.Millisecond)
-					require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+					require.Equal(t, want, rec.Code, rec.Body.String())
 				}
-				requestAgain()
-				require.EqualValues(t, 3, calls[0].Load(), "second success must keep healthy account despite polling cursor")
-				require.Zero(t, calls[1].Load())
-				require.NoError(t, db.Model(&model.Channel{}).Where("name = ?", "failover-0").Update("key", "healthy\nfailed").Error)
-				requestAgain()
-				require.EqualValues(t, 4, calls[0].Load(), "reordering must keep the same account")
-				require.Zero(t, calls[1].Load())
-				require.NoError(t, db.Model(&model.Channel{}).Where("name = ?", "failover-0").Update("key", "replacement\nfailed").Error)
-				requestAgain()
-				require.EqualValues(t, 1, calls[1].Load(), "replaced account must fall back through normal gates")
+				requestAgain(http.StatusOK)
+				require.True(t, affinityEligible)
+				require.NoError(t, db.First(&token, token.Id).Error)
+				if test.multi {
+					require.EqualValues(t, 2, calls[0].Load())
+					require.Zero(t, calls[1].Load())
+				} else {
+					require.EqualValues(t, 1, calls[0].Load())
+					require.EqualValues(t, 1, calls[1].Load())
+				}
+				if test.affinity {
+					requestAgain(http.StatusOK)
+					require.EqualValues(t, 3, calls[0].Load(), "second success must keep healthy account despite polling cursor")
+					require.Zero(t, calls[1].Load())
+					require.NoError(t, db.Model(&model.Channel{}).Where("name = ?", "failover-0").Update("key", "healthy\nfailed").Error)
+					requestAgain(http.StatusOK)
+					require.EqualValues(t, 4, calls[0].Load(), "reordering must keep the same account")
+					require.Zero(t, calls[1].Load())
+					require.NoError(t, db.Model(&model.Channel{}).Where("name = ?", "failover-0").Update("key", "replacement\nfailed").Error)
+					requestAgain(http.StatusTooManyRequests)
+					require.EqualValues(t, 5, calls[0].Load(), "replacement refusal must not trigger another send")
+					require.Zero(t, calls[1].Load())
+				}
 			}
 			if test.secondRequest {
 				next := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
@@ -293,7 +313,7 @@ func TestRelayFailoverActualDispatch(t *testing.T) {
 				require.EqualValues(t, 1, calls[0].Load(), "cooling account cannot receive a future request")
 				require.EqualValues(t, 1, calls[1].Load())
 			}
-			if (test.wantB == 1 || test.multi) && !test.autoGroups && !test.free {
+			if followup && !test.free {
 				require.Greater(t, token.UsedQuota, int64(0))
 				if test.fixed {
 					require.Equal(t, int64(5000), token.UsedQuota)
@@ -303,7 +323,7 @@ func TestRelayFailoverActualDispatch(t *testing.T) {
 				require.NoError(t, db.Where("type = ?", model.LogTypeConsume).Find(&logs).Error)
 				require.Len(t, logs, 1)
 				require.Contains(t, logs[0].Other, `"relay_attempts"`)
-				require.Contains(t, logs[0].Other, "retryable_refusal")
+				require.NotContains(t, logs[0].Other, "retryable_refusal")
 				require.Contains(t, logs[0].Other, `"outcome":"completed"`)
 			}
 		})

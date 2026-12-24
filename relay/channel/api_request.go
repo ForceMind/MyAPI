@@ -620,6 +620,12 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if state := service.RelayFailoverFromContext(c.Request.Context()); state != nil {
 		state.DispatchPossible = true
 	}
+	// An explicit HTTP refusal can release a reservation, but it cannot
+	// unsend the request. Only a new client request may select another key.
+	switch c.Request.URL.Path {
+	case "/v1/chat/completions", "/v1/responses", "/v1/responses/compact", "/v1/messages", "/v1/completions":
+		c.Set("text_http_dispatched", true)
+	}
 	var resp *http.Response
 	var observeUpstreamResponse func(*http.Response)
 	if info.ChannelType == rootconstant.ChannelTypeCodex {

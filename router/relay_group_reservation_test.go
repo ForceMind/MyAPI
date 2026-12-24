@@ -148,8 +148,9 @@ func TestRelayFailoverGroupReservation(t *testing.T) {
 						require.NoError(t, channel.AddAbilities(nil))
 					}
 					engine := gin.New()
+					requestID := "initial-group-request"
 					engine.Use(func(c *gin.Context) {
-						c.Set(common.RequestIdKey, "group-reservation-request")
+						c.Set(common.RequestIdKey, requestID)
 						common.SetContextKey(c, constant.ContextKeyAuditLogged, true)
 						c.Next()
 					})
@@ -161,6 +162,23 @@ func TestRelayFailoverGroupReservation(t *testing.T) {
 					engine.ServeHTTP(response, req)
 					require.Eventually(t, func() bool { return gopool.WorkerCount() == 0 }, 5*time.Second, time.Millisecond)
 					require.EqualValues(t, 1, calls[0].Load(), response.Body.String())
+					require.Equal(t, http.StatusTooManyRequests, response.Code, response.Body.String())
+					require.Zero(t, calls[1].Load(), "a refusal must not replay into the paid group")
+					require.NoError(t, db.First(&token, token.Id).Error)
+					require.NoError(t, db.First(&user, user.Id).Error)
+					require.Equal(t, initialToken, token.RemainQuota)
+					require.Equal(t, initialUser, user.Quota)
+
+					// A new client request can independently use the paid group.
+					requestID = "group-reservation-request"
+					require.NoError(t, db.Model(&model.Token{}).Where("id = ?", token.Id).Update("group", "vip").Error)
+					req = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"public","messages":[{"role":"user","content":"hi"}],"max_tokens":10}`))
+					req.Header.Set("Authorization", "Bearer sk-"+token.Key)
+					req.Header.Set("Content-Type", "application/json")
+					response = httptest.NewRecorder()
+					engine.ServeHTTP(response, req)
+					require.Eventually(t, func() bool { return gopool.WorkerCount() == 0 }, 5*time.Second, time.Millisecond)
+					require.EqualValues(t, 1, calls[0].Load(), "paid request cannot revisit the original account")
 					wantPaid, wantStatus, charged := 1, test.status, actual
 					unknown := test.disconnect || test.status == 503
 					if unknown {

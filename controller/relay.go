@@ -136,10 +136,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			if sensitive || chatTerminalError {
 				displayError = service.RelayErrorWithoutContent(c, newAPIError)
 			}
-			if sensitive {
-				logger.LogErrorMetadata(c, displayError.ToOpenAIError().Type, string(displayError.GetErrorCode()), displayError.StatusCode)
-			} else {
-				logger.LogError(c, fmt.Sprintf("relay error: %s", common.LocalLogPreview(newAPIError.Error())))
+			diagnostic := service.RelayErrorWithoutContent(c, newAPIError)
+			logger.LogErrorMetadata(c, diagnostic.ToOpenAIError().Type, string(diagnostic.GetErrorCode()), diagnostic.StatusCode)
+			if !sensitive {
 				if !chatTerminalError {
 					displayError.SetMessage(common.MessageWithRequestId(displayError.Error(), requestId))
 				}
@@ -509,6 +508,9 @@ func shouldRetry(c *gin.Context, openaiErr *types.NewAPIError, retryTimes int) b
 	if openaiErr == nil {
 		return false
 	}
+	if c != nil && c.GetBool("text_http_dispatched") {
+		return false
+	}
 	if retryTimes <= 0 || types.IsSkipRetryError(openaiErr) || service.ShouldSkipRetryAfterChannelAffinityFailure(c) {
 		return false
 	}
@@ -546,11 +548,8 @@ func shouldRetry(c *gin.Context, openaiErr *types.NewAPIError, retryTimes int) b
 
 func processChannelError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError) error {
 	displayError := service.SafeRelayError(c, err)
-	if common.SensitiveRequestDiagnostics(c) {
-		logger.LogErrorMetadata(c, displayError.ToOpenAIError().Type, string(displayError.GetErrorCode()), displayError.StatusCode)
-	} else {
-		logger.LogError(c, fmt.Sprintf("channel error (channel #%d, status code: %d): %s", channelError.ChannelId, err.StatusCode, common.LocalLogPreview(err.Error())))
-	}
+	diagnostic := service.RelayErrorWithoutContent(c, err)
+	logger.LogErrorMetadata(c, diagnostic.ToOpenAIError().Type, string(diagnostic.GetErrorCode()), diagnostic.StatusCode)
 	usageLimit := channelError.ChannelType == constant.ChannelTypeCodex && service.IsCodexUsageLimitError(err)
 	var markerErr error
 	if usageLimit {

@@ -166,7 +166,10 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				imageCounter.Commit(info)
 				imageCommitted = true
 			}
-		case "response.failed", "response.incomplete", "response.cancelled", "response.canceled":
+		case "error", "response.error", "response.failed", "response.incomplete", "response.cancelled", "response.canceled":
+			if streamResponse.Type != "response.incomplete" {
+				c.Set("relay_completion_unverified", true)
+			}
 			if streamResponse.Response != nil && streamResponse.Response.Usage != nil {
 				*usage = responsesUsageForBilling(streamResponse.Response.Usage)
 				markResponsesUsageEvidence(usage, []byte(data), true)

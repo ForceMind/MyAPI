@@ -436,6 +436,10 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		holdUnverifiedTextUsageWithDisposition(ctx, relayInfo, reason, summary, disposition)
 		return
 	}
+	if relayInfo.PriceData.UsePrice && ctx.GetBool("relay_completion_unverified") {
+		holdUnverifiedTextUsageWithDisposition(ctx, relayInfo, "incomplete_response", summary, textUsageReviewDisposition(ctx, relayInfo, originUsage))
+		return
+	}
 	if !relayInfo.PriceData.UsePrice {
 		if reason := publishedPriceUsageReviewReason(ctx, relayInfo, originUsage); reason != "" {
 			holdUnverifiedTextUsageWithDisposition(ctx, relayInfo, reason, summary, textUsageReviewDisposition(ctx, relayInfo, originUsage))
@@ -513,7 +517,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	if settlementErr == nil && ctx != nil && ctx.Request != nil {
 		if state := RelayFailoverFromContext(ctx.Request.Context()); state != nil {
 			outcome := "completed"
-			if relayInfo.IsStream && textUsageReviewReason(ctx, originUsage) != "" || relayInfo.StreamStatus != nil && (!relayInfo.StreamStatus.IsNormalEnd() || relayInfo.StreamStatus.HasErrors()) {
+			if ctx.GetBool("relay_completion_unverified") || relayInfo.IsStream && textUsageReviewReason(ctx, originUsage) != "" || relayInfo.StreamStatus != nil && (!relayInfo.StreamStatus.IsNormalEnd() || relayInfo.StreamStatus.HasErrors()) {
 				ctx.Set("relay_completion_unverified", true)
 				outcome = "failed"
 			}

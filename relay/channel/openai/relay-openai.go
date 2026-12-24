@@ -107,10 +107,16 @@ type chatResponseCompletionEvidence struct {
 	seenChoices     map[int]struct{}
 	finishedChoices map[int]struct{}
 	invalid         bool
+	upstreamError   *types.NewAPIError
 }
 
 func (e *chatResponseCompletionEvidence) observe(c *gin.Context, data []byte, upstreamStatus int) (plainText bool) {
-	if sensitiveOpenAIResponseError(data, upstreamStatus) != nil {
+	if failure := sensitiveOpenAIResponseError(data, upstreamStatus); failure != nil {
+		// Malformed chunks invalidate billing evidence separately. Explicit
+		// error envelopes must also stop the stream before its normal tail.
+		if failure.GetErrorCode() != types.ErrorCodeBadResponseBody {
+			e.upstreamError = failure
+		}
 		e.invalid = true
 		return false
 	}
@@ -221,6 +227,11 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			if info.RelayMode == relayconstant.RelayModeChatCompletions {
 				lastPlainText = completionEvidence.observe(c, common.StringToByteSlice(data), resp.StatusCode) &&
 					info.RelayFormat == types.RelayFormatOpenAI && !info.ChannelSetting.ForceFormat && !info.ChannelSetting.ThinkingToContent
+				if completionEvidence.upstreamError != nil && !common.SensitiveRequestDiagnostics(c) {
+					sensitiveStreamError = service.RelayErrorWithoutContent(c, completionEvidence.upstreamError)
+					sr.Stop(sensitiveStreamError)
+					return
+				}
 			}
 			if common.SensitiveRequestDiagnostics(c) {
 				if sensitiveStreamError = sensitiveOpenAIResponseError(common.StringToByteSlice(data), resp.StatusCode); sensitiveStreamError != nil {
@@ -301,7 +312,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	if err := handleLastResponse(lastStreamData, &responseId, &createAt, &systemFingerprint, &model, &usage,
 		&containStreamUsage, info, &shouldSendLastResp); err != nil {
 		completionEvidence.invalid = true
-		logger.LogError(c, fmt.Sprintf("error handling last response: %s, lastStreamData: [%s]", err.Error(), lastStreamData))
+		logger.LogError(c, "invalid final Chat stream chunk")
 	}
 
 	if info.RelayFormat == types.RelayFormatOpenAI {
