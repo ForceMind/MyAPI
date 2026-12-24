@@ -32,7 +32,7 @@ func writeFullContentLogTestFile(t *testing.T, dir string, records []fullContent
 
 func TestFullContentLogModelConsistency(t *testing.T) {
 	dir := t.TempDir()
-	audit := &common.ModelAudit{Requested: "public", Sent: "mapped", Returned: "different", Status: "mismatch"}
+	audit := &common.ModelAudit{Requested: "public", Sent: "mapped", Returned: "different", Status: "mismatch", Codex: &common.CodexDispatch{ChannelID: 3, Binding: "switched", PrefixInjected: common.GetPointer(true)}}
 	writeFullContentLogTestFile(t, dir, []fullContentLogRecord{
 		{Timestamp: "2026-08-27T10:00:00Z", RequestID: "mapped", Phase: "request", Body: `{"model":"public"}`, Encoding: "json"},
 		{RequestID: "mapped", Phase: "response_end", Status: 200, ModelAudit: audit},
@@ -49,6 +49,18 @@ func TestFullContentLogModelConsistency(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, audit, detail.ModelAudit)
+	for _, injected := range []*bool{nil, common.GetPointer(false)} {
+		dir := t.TempDir()
+		audit.Codex.PrefixInjected = injected
+		writeFullContentLogTestFile(t, dir, []fullContentLogRecord{
+			{RequestID: "partial", Phase: "request"},
+			{RequestID: "partial", Phase: "response_end", Status: 200, ModelAudit: audit},
+		})
+		saved, found, err := loadFullContentLogDetail(dir, "partial")
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, audit, saved.ModelAudit)
+	}
 }
 
 func TestQueryFullContentLogsFiltersAndPaginates(t *testing.T) {

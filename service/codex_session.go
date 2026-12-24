@@ -26,7 +26,8 @@ type codexSessionRoute struct {
 	key, namespace, group   string
 	bound                   channelAccountAffinity
 	continuation, switching bool
-	switched                bool
+	switched, reused        bool
+	prefixInjected          bool
 	outboundIdentity        string
 	previousDigest          string
 }
@@ -264,7 +265,9 @@ func IsolateCodexSession(c *gin.Context, info *relaycommon.RelayInfo, data []byt
 	prefix := "[cache:" + codexDigest("prefix", r.namespace, identity)[:16] + "]\n"
 	body["instructions"], _ = common.Marshal(prefix + instructions)
 	body["prompt_cache_key"], _ = common.Marshal(codexDigest("cache", r.key, identity))
-	return common.Marshal(body)
+	data, err := common.Marshal(body)
+	r.prefixInjected = err == nil
+	return data, err
 }
 
 // ApplyCodexSessionHeaders finalizes account isolation before dispatch guards
@@ -306,9 +309,37 @@ func BindCodexSession(c *gin.Context, req *http.Request, info *relaycommon.Relay
 		!r.claim(c.Request.Context(), next) {
 		return false
 	}
+	r.reused = r.bound.Identity != "" && !r.switching
 	r.switched = r.switching
 	r.bound = next
 	return true
+}
+
+// CodexDispatchEvidence is sampled only after an upstream response. The same
+// channel can serve several accounts, so use the confirmed binding decision.
+func CodexDispatchEvidence(c *gin.Context, info *relaycommon.RelayInfo) *common.CodexDispatch {
+	if info.ChannelType != constant.ChannelTypeCodex || info.ChannelId <= 0 {
+		return nil
+	}
+	audit := &common.CodexDispatch{ChannelID: info.ChannelId, Binding: "inactive"}
+	r := codexSession(c)
+	if r == nil {
+		audit.PrefixInjected = common.GetPointer(false)
+		return audit
+	}
+	if r.bound.ChannelID != info.ChannelId || r.bound.Identity == "" || r.bound.Identity != r.outboundIdentity {
+		return nil
+	}
+	switch {
+	case r.switched:
+		audit.Binding = "switched"
+	case r.reused:
+		audit.Binding = "reused"
+	default:
+		audit.Binding = "new"
+	}
+	audit.PrefixInjected = common.GetPointer(r.prefixInjected)
+	return audit
 }
 
 func RecordCodexResponseOwner(c *gin.Context, id string) {

@@ -8,13 +8,22 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+// CodexDispatch contains only displayable facts about the outbound request.
+// A missing object is not evidence of an unchanged account or absent prefix.
+type CodexDispatch struct {
+	ChannelID      int    `json:"channel_id"`
+	Binding        string `json:"binding"`
+	PrefixInjected *bool  `json:"prefix_injected,omitempty"`
+}
+
 // ModelAudit is log-only evidence from one attempt. It is never a source
 // for pricing, route selection or a response sent to the client.
 type ModelAudit struct {
-	Requested string `json:"requested,omitempty"`
-	Sent      string `json:"sent"`
-	Returned  string `json:"returned,omitempty"`
-	Status    string `json:"model_consistency"`
+	Requested string         `json:"requested,omitempty"`
+	Sent      string         `json:"sent"`
+	Returned  string         `json:"returned,omitempty"`
+	Status    string         `json:"model_consistency"`
+	Codex     *CodexDispatch `json:"codex,omitempty"`
 }
 
 const modelAuditKey = "relay_model_audit"
@@ -53,9 +62,9 @@ func ResetModelAudit(c *gin.Context) {
 
 // RecordModelDispatch is called after receiving an upstream HTTP response,
 // not during route selection (which may be followed by a local refusal).
-func RecordModelDispatch(c *gin.Context, requested, sent string) {
+func RecordModelDispatch(c *gin.Context, requested, sent string, codex *CodexDispatch) {
 	if sent = auditModelName(sent); sent != "" {
-		c.Set(modelAuditKey, ModelAudit{Requested: auditModelName(requested), Sent: sent, Status: "missing"})
+		c.Set(modelAuditKey, ModelAudit{Requested: auditModelName(requested), Sent: sent, Status: "missing", Codex: codex})
 	}
 }
 

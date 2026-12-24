@@ -204,7 +204,7 @@ func chatCompletionsViaResponses(c *gin.Context, info *relaycommon.RelayInfo, ad
 	statusCodeMappingStr := c.GetString("status_code_mapping")
 
 	httpResp = resp.(*http.Response)
-	common.RecordModelDispatch(c, info.OriginModelName, sentModel)
+	common.RecordModelDispatch(c, info.OriginModelName, sentModel, service.CodexDispatchEvidence(c, info))
 	clientStream := info.IsStream
 	upstreamStream := responsesUpstreamIsStream(httpResp)
 	info.IsStream = clientStream || upstreamStream

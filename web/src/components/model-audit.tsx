@@ -1,4 +1,4 @@
-import { TriangleAlert } from 'lucide-react'
+import { Check, Link2, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -15,6 +15,11 @@ export interface ModelAudit {
   requested?: string
   sent: string
   returned?: string
+  codex?: {
+    channel_id: number
+    binding: 'new' | 'reused' | 'switched' | 'inactive'
+    prefix_injected?: boolean
+  }
   model_consistency: 'match' | 'mismatch' | 'variant' | 'conflict' | 'missing'
 }
 
@@ -82,6 +87,77 @@ export function ModelAuditBadge({ audit }: { audit?: ModelAudit }) {
   )
 }
 
+function ChannelAffinityDetails({ codex }: { codex?: ModelAudit['codex'] }) {
+  const { t } = useTranslation()
+  const unknown = t('Not recorded')
+  const binding = codex?.binding
+  const switched = binding === 'switched'
+  const reused = binding === 'reused'
+  const injected = codex?.prefix_injected
+  let session = unknown
+  if (binding === 'new') session = t('First binding')
+  if (reused) session = t('Reused binding')
+  if (switched) session = t('Rebound')
+  if (binding === 'inactive') session = t('Not applied')
+
+  const rows = [
+    {
+      label: t('Actual channel'),
+      value: codex && Number.isSafeInteger(codex.channel_id) && codex.channel_id > 0
+        ? `#${codex.channel_id} · Codex`
+        : unknown,
+    },
+    {
+      label: t('Session binding'),
+      value: session,
+      confirmed: reused || binding === 'new',
+      warning: switched,
+    },
+    {
+      label: t('Account switch'),
+      value: switched ? t('Switched') : reused || binding === 'new' ? t('Not switched') : unknown,
+      warning: switched,
+    },
+    {
+      label: t('Cache prefix'),
+      value: injected === true ? t('Injected') : injected === false ? t('Not injected') : unknown,
+      confirmed: injected === true,
+    },
+  ]
+
+  return (
+    <section className='min-w-0 space-y-2 border-t pt-3'>
+      <h4 className='flex items-center gap-2 font-semibold'>
+        {t('Channel Affinity')}
+        <Link2 aria-hidden='true' className='text-muted-foreground size-4 shrink-0' />
+      </h4>
+      <dl className='space-y-2'>
+        {rows.map(({ label, value, confirmed, warning }) => (
+          <div key={label} className='grid min-w-0 grid-cols-[40%_minmax(0,1fr)] gap-2'>
+            <dt className='text-muted-foreground wrap-anywhere'>{label}</dt>
+            <dd
+              className={cn(
+                'min-w-0 font-medium whitespace-normal wrap-anywhere',
+                value === unknown && 'text-muted-foreground',
+                confirmed && 'text-emerald-700 dark:text-emerald-300',
+                warning && 'text-orange-700 dark:text-orange-300'
+              )}
+            >
+              {confirmed && <Check aria-hidden='true' className='me-1 inline size-4' />}
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {injected === true && (
+        <p className='text-muted-foreground text-xs'>
+          {t('The prefix was added to the upstream request. Check the returned usage for cache hits.')}
+        </p>
+      )}
+    </section>
+  )
+}
+
 export function ModelAuditDetails(props: { audit?: ModelAudit; requested?: string }) {
   const { t } = useTranslation()
   const { audit } = props
@@ -104,6 +180,7 @@ export function ModelAuditDetails(props: { audit?: ModelAudit; requested?: strin
           </div>
         ))}
       </dl>
+      <ChannelAffinityDetails codex={audit?.codex} />
       <div className='text-muted-foreground space-y-1 border-t pt-2 text-xs'>
         {audit?.model_consistency === 'conflict' && (
           <p className='text-orange-700 dark:text-orange-300'>

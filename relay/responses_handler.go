@@ -181,7 +181,7 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 	if resp != nil {
 		httpResp = resp.(*http.Response)
 		if info.RelayMode == relayconstant.RelayModeResponses && (info.ApiType == constant.APITypeOpenAI || info.ApiType == constant.APITypeCodex) {
-			common.RecordModelDispatch(c, info.OriginModelName, sentModel)
+			common.RecordModelDispatch(c, info.OriginModelName, sentModel, service.CodexDispatchEvidence(c, info))
 		}
 
 		if httpResp.StatusCode != http.StatusOK {

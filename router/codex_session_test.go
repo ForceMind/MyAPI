@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/ForceMind/MyAPI/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 func TestCodexChatSessionNeverReplaysRefusals(t *testing.T) {
@@ -66,7 +68,10 @@ func TestCodexChatSessionSwitchBeforeSend(t *testing.T) {
 			exhaustCodexTwinAfterSelection(t, f)
 			sends, response, id := codexTwinRequest(t, f, body, http.StatusOK, 1, false)
 			require.Equal(t, "0", codexTwinAssertSSE(t, response))
-			codexTwinConsumeLog(t, id, before.Id, backup, 5000)
+			log := codexTwinConsumeLog(t, id, before.Id, backup, 5000)
+			require.JSONEq(t, fmt.Sprintf(`{"channel_id":%d,"binding":"switched","prefix_injected":true}`, backup),
+				gjson.Get(log.Other, "admin_info.model_audit.codex").Raw)
+			require.True(t, gjson.Get(log.Other, "admin_info.codex_session.switched").Bool())
 			var after model.Token
 			require.NoError(t, model.DB.First(&after, before.Id).Error)
 			require.EqualValues(t, 5000, before.RemainQuota-after.RemainQuota)
@@ -189,7 +194,14 @@ func TestCodexChatSessionKeepsIdentityAcrossShorterHistoryAndCacheMiss(t *testin
 			} `json:"admin_info"`
 		}
 		require.NoError(t, common.UnmarshalJsonStr(logs[0].Other, &metadata))
-		require.Equal(t, &common.ModelAudit{Requested: codexTwinModel, Sent: codexTwinModel, Returned: codexTwinModel, Status: "match"}, metadata.Admin.Audit)
+		binding := "new"
+		if id == nextID {
+			binding = "reused"
+		}
+		require.Equal(t, &common.ModelAudit{
+			Requested: codexTwinModel, Sent: codexTwinModel, Returned: codexTwinModel, Status: "match",
+			Codex: &common.CodexDispatch{ChannelID: f.channelID, Binding: binding, PrefixInjected: common.GetPointer(true)},
+		}, metadata.Admin.Audit)
 		require.NotNil(t, other.Evidence.Cache)
 		require.Equal(t, want, *other.Evidence.Cache)
 	}
@@ -256,6 +268,66 @@ func TestCodexSessionHeadersLegacyMessageHistory(t *testing.T) {
 	require.Equal(t, "call_1", sent.Input[4]["call_id"])
 	require.EqualValues(t, 1, f.calls.Load())
 	require.Zero(t, f.external.Load())
+}
+
+func TestCodexSessionHeadersDispatchLogs(t *testing.T) {
+	for _, tc := range []struct {
+		name, enabled, binding string
+		refused                bool
+	}{
+		{"bound", "true", "new", false},
+		{"inactive", "false", "inactive", false},
+		{"refused locally", "true", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("FULL_CONTENT_LOG_DIR", dir)
+			t.Setenv("FULL_CONTENT_LOG_MAX_FILES", "0")
+			t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", tc.enabled)
+			f := newCodexSessionHeadersFixture(t, codexTwinModel, false, false, "", func(f *codexSessionHeadersFixture) {
+				f.contentLog = true
+				f.observedBodies = make(chan []byte, 1)
+				f.responseSSE = codexTwinSuccessStream(codexTwinModel, codexTwinCachedDetails)
+			})
+			common.LogConsumeEnabled = true
+			if tc.refused {
+				exhaustCodexTwinAfterSelection(t, f)
+			}
+			body := []byte(fmt.Sprintf(`{"model":%q,"stream":true,"input":[{"role":"user","content":"hello"}]}`, codexTwinModel))
+			response := f.request(t, "/v1/responses", body, true)
+			require.Zero(t, f.external.Load())
+			files, err := filepath.Glob(filepath.Join(dir, "full-content-*.jsonl"))
+			require.NoError(t, err)
+			require.Len(t, files, 1)
+			data, err := os.ReadFile(files[0])
+			require.NoError(t, err)
+			var ends []gjson.Result
+			for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+				phase := gjson.Get(line, "phase").String()
+				require.NotEqual(t, "upstream_request", phase)
+				if phase == "response_end" {
+					ends = append(ends, gjson.Parse(line))
+				}
+			}
+			require.Len(t, ends, 1)
+			dispatch := ends[0].Get("model_audit.codex")
+			if tc.refused {
+				require.Equal(t, http.StatusServiceUnavailable, response.Code)
+				require.Zero(t, f.calls.Load())
+				require.False(t, dispatch.Exists())
+				return
+			}
+			require.Equal(t, http.StatusOK, response.Code)
+			require.Len(t, f.observedBodies, 1)
+			injected := strings.HasPrefix(gjson.GetBytes(<-f.observedBodies, "instructions").String(), "[cache:")
+			require.Equal(t, tc.enabled == "true", injected)
+			want := fmt.Sprintf(`{"channel_id":%d,"binding":%q,"prefix_injected":%t}`, f.channelID, tc.binding, injected)
+			require.JSONEq(t, want, dispatch.Raw)
+			var log model.Log
+			require.NoError(t, model.LOG_DB.Where("type = ? AND request_id = ?", model.LogTypeConsume, ends[0].Get("request_id").String()).First(&log).Error)
+			require.JSONEq(t, want, gjson.Get(log.Other, "admin_info.model_audit.codex").Raw)
+		})
+	}
 }
 
 func TestCodexSessionHeadersResponsesPreSendQuota(t *testing.T) {

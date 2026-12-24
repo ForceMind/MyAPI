@@ -43,7 +43,7 @@ func TestFullContentLoggerCapturesRequestAndStreamingResponse(t *testing.T) {
 		body, err := io.ReadAll(c.Request.Body)
 		require.NoError(t, err)
 		handlerBody = string(body)
-		common.RecordModelDispatch(c, "public", "mapped")
+		common.RecordModelDispatch(c, "public", "mapped", &common.CodexDispatch{ChannelID: 3, Binding: "reused", PrefixInjected: common.GetPointer(true)})
 		common.ObserveResponseModel(c, "actual", "response.completed")
 		c.Header("Content-Type", "text/event-stream")
 		_, err = c.Writer.WriteString("data: first\n\n")
@@ -130,7 +130,7 @@ func TestFullContentLoggerCapturesRequestAndStreamingResponse(t *testing.T) {
 
 	endEntry := entries[3]
 	assert.Nil(t, requestEntry.ModelAudit)
-	assert.Equal(t, &common.ModelAudit{Requested: "public", Sent: "mapped", Returned: "actual", Status: "mismatch"}, endEntry.ModelAudit)
+	assert.Equal(t, &common.ModelAudit{Requested: "public", Sent: "mapped", Returned: "actual", Status: "mismatch", Codex: &common.CodexDispatch{ChannelID: 3, Binding: "reused", PrefixInjected: common.GetPointer(true)}}, endEntry.ModelAudit)
 	assert.Equal(t, "response_end", endEntry.Phase)
 	assert.Equal(t, http.StatusOK, endEntry.Status)
 	assert.Equal(t, int64(2), endEntry.Sequence)

@@ -209,7 +209,7 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 	if resp != nil {
 		httpResp = resp.(*http.Response)
 		if info.RelayMode == relayconstant.RelayModeChatCompletions && (info.ApiType == constant.APITypeOpenAI || info.ApiType == constant.APITypeCodex) {
-			common.RecordModelDispatch(c, info.OriginModelName, sentModel)
+			common.RecordModelDispatch(c, info.OriginModelName, sentModel, nil)
 		}
 		info.IsStream = info.IsStream || strings.HasPrefix(httpResp.Header.Get("Content-Type"), "text/event-stream")
 		if httpResp.StatusCode != http.StatusOK {

@@ -21,11 +21,11 @@ func TestUpstreamModelDeclarations(t *testing.T) {
 		{"public", "mismatch"}, {"mapped-mini", "mismatch"}, {"", "missing"},
 		{strings.Repeat("x", 257), "missing"},
 	} {
-		RecordModelDispatch(c, "public", sent)
+		RecordModelDispatch(c, "public", sent, nil)
 		ObserveResponseModel(c, tc.name, "")
 		require.Equal(t, tc.status, ModelAuditSnapshot(c).Status, tc.name)
 	}
-	RecordModelDispatch(c, "public", sent)
+	RecordModelDispatch(c, "public", sent, nil)
 	ObserveResponseModel(c, "early", "response.created")
 	first := ModelAuditSnapshot(c)
 	ObserveResponseModel(c, "mapped", "response.completed")

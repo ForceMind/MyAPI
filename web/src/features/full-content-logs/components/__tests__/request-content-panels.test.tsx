@@ -240,6 +240,42 @@ describe('saved request content panels', () => {
     expect(read).toHaveBeenCalledTimes(1)
   })
 
+  test.each([
+    ['new', true, 'First binding', 'Not switched', 'Injected'],
+    ['reused', true, 'Reused binding', 'Not switched', 'Injected'],
+    ['switched', true, 'Rebound', 'Switched', 'Injected'],
+    ['inactive', false, 'Not applied', 'Not recorded', 'Not injected'],
+    ['reused', undefined, 'Reused binding', 'Not switched', 'Not recorded'],
+  ] as const)('saved %s dispatch with prefix %s shows only the recorded affinity evidence', async (
+    binding, injected, session, change, prefix
+  ) => {
+    const { read, client } = setup()
+    read.mockResolvedValueOnce({
+      success: true,
+      data: {
+        ...DETAIL,
+        model_audit: {
+          sent: 'saved-model',
+          model_consistency: 'missing',
+          codex: { channel_id: 3, binding, prefix_injected: injected },
+        },
+      },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <FullContentLogDetailsDialog requestId={DETAIL.request_id} open onOpenChange={() => undefined} />
+      </QueryClientProvider>
+    )
+    const heading = await screen.findByRole('heading', { name: 'Channel Affinity' })
+    const section = heading.closest('section')
+    expect(section).toHaveTextContent('Actual channel#3 · Codex')
+    expect(section).toHaveTextContent(`Session binding${session}`)
+    expect(section).toHaveTextContent(`Account switch${change}`)
+    expect(section).toHaveTextContent(`Cache prefix${prefix}`)
+    expect(Boolean(section?.textContent?.includes('Check the returned usage'))).toBe(injected === true)
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
   test('the legacy dialog retains Request/Response tabs with one shared raw-mode control', async () => {
     const { read, client } = setup()
     const user = userEvent.setup()
@@ -249,6 +285,7 @@ describe('saved request content panels', () => {
       </QueryClientProvider>
     )
     await screen.findByRole('tab', { name: 'Request' })
+    expect(screen.getByText('Cache prefix').closest('dl')).toHaveTextContent('Cache prefixNot recorded')
     expect(screen.getAllByRole('button', { name: 'Raw data' })).toHaveLength(1)
     await user.click(screen.getByRole('button', { name: 'Raw data' }))
     expect(screen.getByRole('region', { name: 'Raw request body' }).querySelector('pre')?.textContent).toBe(DETAIL.request_body)
