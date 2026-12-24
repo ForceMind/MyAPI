@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ForceMind/MyAPI/common"
@@ -68,6 +69,7 @@ func TestResponsesChatZeroUsageAndFailedEvidence(t *testing.T) {
 				evidence         bool
 			}{
 				{"completed", `{"input_tokens":0,"output_tokens":0,"total_tokens":0}`, false},
+				{"completed", `{"input_tokens":0,"output_tokens":0,"total_tokens":0,"input_tokens_details":{"cached_tokens":0}}`, false},
 				{"failed", `{"input_tokens":20,"output_tokens":3,"total_tokens":23}`, true},
 				{"failed", `{"input_tokens":20,"output_tokens":3,"total_tokens":22}`, false},
 				{"failed", `{"input_tokens":20}`, false},
@@ -101,6 +103,13 @@ func TestResponsesChatZeroUsageAndFailedEvidence(t *testing.T) {
 				require.NotNil(t, usage.BillingUsage)
 				assert.False(t, usage.BillingUsage.Estimated)
 				assert.False(t, usage.BillingUsage.Incomplete)
+				if strings.Contains(tc.counters, "cached_tokens") {
+					require.NotNil(t, usage.BillingUsage.ResponsesTextEvidence)
+					require.NotNil(t, usage.BillingUsage.ResponsesTextEvidence.CacheRead)
+					assert.Zero(t, *usage.BillingUsage.ResponsesTextEvidence.CacheRead)
+				} else {
+					assert.Nil(t, usage.BillingUsage.ResponsesTextEvidence)
+				}
 				assert.False(t, common.GetContextKeyBool(c, constant.ContextKeyLocalCountTokens))
 				assert.Contains(t, out.Body.String(), `"prompt_tokens":0`)
 			}

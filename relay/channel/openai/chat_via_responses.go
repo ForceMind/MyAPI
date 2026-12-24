@@ -142,7 +142,7 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	// Cache-field presence is recorded only after the client body is marshalled:
 	// chatResp shares this usage envelope and internal evidence must not be sent.
-	if upstreamUsage && usage.BillingUsage != nil {
+	if upstreamUsage {
 		observedUsage.captureEvidence(usage)
 	}
 
@@ -293,7 +293,7 @@ func OaiResponsesToChatBufferedStreamHandler(c *gin.Context, info *relaycommon.R
 
 	// Recorded only after the client body is marshalled: chatResp shares this
 	// usage envelope and internal evidence must not be sent.
-	if upstreamUsage && usage.BillingUsage != nil {
+	if upstreamUsage {
 		observedUsage.captureEvidence(usage)
 	}
 
@@ -502,7 +502,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 	}
 	// Recorded only after every client frame is emitted: the final usage frame
 	// shares this usage envelope and internal evidence must not be sent.
-	if upstreamUsage && usage.BillingUsage != nil {
+	if upstreamUsage {
 		observedUsage.captureEvidence(usage)
 	}
 	return usage, nil

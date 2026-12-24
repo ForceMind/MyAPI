@@ -131,7 +131,7 @@ func TestChatResponseCompletionMarkerRequiresFinishedDeliveredStream(t *testing.
 		{name: "empty stream", interrupted: true},
 		{name: "eof after content", interrupted: true, body: "data: " + completionContentChunk + "\n\n"},
 		{name: "eof without done", interrupted: true, body: "data: " + completionContentChunk + "\n\ndata: " + completionFinishChunk + "\n\n"},
-		{name: "error envelope", body: "data: " + completionContentChunk + "\n\ndata: {\"error\":{\"type\":\"server_error\",\"message\":\"upstream failed\"}}\n\ndata: [DONE]\n\n"},
+		{name: "error envelope", interrupted: true, body: "data: " + completionContentChunk + "\n\ndata: {\"error\":{\"type\":\"server_error\",\"message\":\"upstream failed\"}}\n\ndata: [DONE]\n\n"},
 		{name: "parse failure", body: "data: {bad}\n\ndata: [DONE]\n\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -161,8 +161,17 @@ func (observed responsesChatUsage) clientBody(value any, chat bool) ([]byte, err
 }
 
 func (observed responsesChatUsage) captureEvidence(usage *dto.Usage) {
-	if usage == nil || usage.BillingUsage == nil {
+	if usage == nil {
 		return
+	}
+	if usage.BillingUsage == nil {
+		if !observed.present {
+			return
+		}
+		// The shared converter intentionally drops all-zero counters. Restore
+		// their provenance only here, after client serialization, and validate
+		// field presence below before accepting a reported zero.
+		usage.BillingUsage = responsesUsageForBilling(usage).BillingUsage
 	}
 	if !observed.present {
 		usage.BillingUsage.Incomplete = true

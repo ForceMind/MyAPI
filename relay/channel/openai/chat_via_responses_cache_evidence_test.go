@@ -141,12 +141,14 @@ func TestResponsesToChatEstimatedUsageCarriesNoCacheEvidence(t *testing.T) {
 	constant.StreamingTimeout = 30
 	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
 
-	body := `{"id":"resp_1","object":"response","model":"gpt-test","status":"completed","output":[],"usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0,"input_tokens_details":{"cached_tokens":0}}}`
+	body := `{"id":"resp_1","object":"response","model":"gpt-test","status":"completed","output":[],"usage":null}`
 	c, _, resp, info := newResponsesChatTestContext(t, body, false)
+	info.SetEstimatePromptTokens(17)
 
 	usage, apiErr := OaiResponsesToChatHandler(c, info, resp)
 	require.Nil(t, apiErr)
 	require.NotNil(t, usage)
+	assert.Equal(t, 17, usage.PromptTokens)
 	if usage.BillingUsage != nil {
 		assert.Nil(t, usage.BillingUsage.ResponsesTextEvidence)
 	}

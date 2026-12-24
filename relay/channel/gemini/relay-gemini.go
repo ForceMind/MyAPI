@@ -194,7 +194,13 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	})
 
 	if info.StreamStatus == nil || !info.StreamStatus.IsNormalEnd() || info.StreamStatus.HasErrors() {
-		return nil, types.NewOpenAIError(errors.New("incomplete Gemini stream"), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+		failure := types.NewOpenAIError(errors.New("incomplete Gemini stream"), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+		if usage.BillingUsage != nil {
+			// Keep previously reported counters as incomplete evidence only.
+			usage.BillingUsage.Incomplete = true
+			return usage, failure
+		}
+		return nil, failure
 	}
 	if !hasBillableUsageMetadata {
 		if info.ReceivedResponseCount > 0 {

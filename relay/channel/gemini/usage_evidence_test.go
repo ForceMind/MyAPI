@@ -11,6 +11,7 @@ import (
 	"github.com/ForceMind/MyAPI/constant"
 	relaycommon "github.com/ForceMind/MyAPI/relay/common"
 	"github.com/ForceMind/MyAPI/relaykit/dto"
+	"github.com/ForceMind/MyAPI/relaykit/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -51,7 +52,15 @@ func TestGeminiStreamActualUsageRequiresTerminalEvidence(t *testing.T) {
 			}
 			body.WriteString("data: [DONE]\n\n")
 			usage, apiErr := geminiStreamHandler(ctx, info, &http.Response{Body: io.NopCloser(strings.NewReader(body.String()))}, func(string, *dto.GeminiChatResponse) bool { return true })
-			require.Nil(t, apiErr)
+			if tc.name == "malformed tail" {
+				require.NotNil(t, apiErr)
+				assert.True(t, types.IsSkipRetryError(apiErr))
+				assert.Equal(t, http.StatusBadGateway, apiErr.StatusCode)
+				require.NotNil(t, usage)
+				assert.Equal(t, 15, usage.TotalTokens)
+			} else {
+				require.Nil(t, apiErr)
+			}
 			require.NotNil(t, usage)
 			require.NotNil(t, usage.BillingUsage)
 			assert.Equal(t, tc.unresolved, usage.BillingUsage.Incomplete || usage.BillingUsage.Estimated)

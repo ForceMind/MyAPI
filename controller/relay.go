@@ -132,11 +132,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			committedSSE := c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream")
 			chatCompletions := relayFormat == types.RelayFormatOpenAI && (c.FullPath() == "/v1/chat/completions" || c.FullPath() == "/pg/chat/completions")
 			chatTerminalError := chatCompletions && committedSSE
+			diagnostic := service.RelayErrorWithoutContent(c, newAPIError)
 			displayError := newAPIError
 			if sensitive || chatTerminalError {
-				displayError = service.RelayErrorWithoutContent(c, newAPIError)
+				displayError = diagnostic
 			}
-			diagnostic := service.RelayErrorWithoutContent(c, newAPIError)
 			logger.LogErrorMetadata(c, diagnostic.ToOpenAIError().Type, string(diagnostic.GetErrorCode()), diagnostic.StatusCode)
 			if !sensitive {
 				if !chatTerminalError {

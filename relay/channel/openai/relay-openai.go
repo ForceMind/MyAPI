@@ -114,7 +114,11 @@ func (e *chatResponseCompletionEvidence) observe(c *gin.Context, data []byte, up
 	if failure := sensitiveOpenAIResponseError(data, upstreamStatus); failure != nil {
 		// Malformed chunks invalidate billing evidence separately. Explicit
 		// error envelopes must also stop the stream before its normal tail.
-		if failure.GetErrorCode() != types.ErrorCodeBadResponseBody {
+		var envelope struct {
+			Error any    `json:"error"`
+			Type  string `json:"type"`
+		}
+		if common.Unmarshal(data, &envelope) == nil && (envelope.Error != nil || envelope.Type == "error") {
 			e.upstreamError = failure
 		}
 		e.invalid = true
