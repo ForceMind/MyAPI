@@ -12,6 +12,7 @@ import (
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/model"
 	"github.com/ForceMind/MyAPI/relaykit/types"
+	"github.com/ForceMind/MyAPI/service"
 	"github.com/ForceMind/MyAPI/setting/ratio_setting"
 	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/gin-gonic/gin"
@@ -352,6 +353,7 @@ func TestResponsesChatInterruptionNeverSwitchesOrSettles(t *testing.T) {
 }
 
 func TestNativeResponsesCannotSettleAnUnfinishedFixedPriceCall(t *testing.T) {
+	service.InitTokenEncoders()
 	for _, tail := range []string{"", `data: {"type":"response.done","response":{"status":"failed","usage":{"input_tokens":20,"output_tokens":3,"total_tokens":23}}}`} {
 		t.Run("native", func(t *testing.T) {
 			f := newCodexSessionHeadersFixture(t, codexTwinModel, false, false, "", func(f *codexSessionHeadersFixture) {

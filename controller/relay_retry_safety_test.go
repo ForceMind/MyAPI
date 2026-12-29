@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/ForceMind/MyAPI/model"
 	"github.com/ForceMind/MyAPI/relay/channel"
 	relaycommon "github.com/ForceMind/MyAPI/relay/common"
 	"github.com/ForceMind/MyAPI/relaykit/dto"
@@ -46,6 +47,9 @@ func TestRetrySafetyGuardsPrecedeChannelErrors(t *testing.T) {
 }
 
 func TestGeminiRefusalCannotSelectAnotherUpstream(t *testing.T) {
+	db := subscriptionShareControllerFixture(t)
+	var token model.Token
+	require.NoError(t, db.First(&token, 11).Error)
 	service.InitHttpClient()
 	var first, second atomic.Int32
 	a := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +63,10 @@ func TestGeminiRefusalCannotSelectAnotherUpstream(t *testing.T) {
 	for _, path := range []string{"/v1beta/models/gemini:generateContent", "/v1/models/gemini:streamGenerateContent"} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodPost, path+"?alt=sse", nil)
-		info := &relaycommon.RelayInfo{Request: &dto.GeminiChatRequest{}, ChannelMeta: &relaycommon.ChannelMeta{}}
+		info := &relaycommon.RelayInfo{
+			UserId: token.UserId, TokenId: token.Id, TokenCredentialVersion: token.CredentialVersion,
+			Request: &dto.GeminiChatRequest{}, ChannelMeta: &relaycommon.ChannelMeta{},
+		}
 		first.Store(0)
 		for _, target := range []string{a.URL, b.URL} {
 			req, err := http.NewRequest(http.MethodPost, target, strings.NewReader("{}"))

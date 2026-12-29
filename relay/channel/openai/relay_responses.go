@@ -113,6 +113,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	var usage = &dto.Usage{}
 	hasUpstreamUsage := false
 	terminal := false
+	var completedID string
 	var responseTextBuilder strings.Builder
 	imageCounter := &relaycommon.ImageGenerationCallCounter{}
 	imageCommitted := false
@@ -139,43 +140,25 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		}
 		switch event {
 		case "response.completed", "response.done":
-			terminal = true
-			if !c.GetBool("relay_completion_unverified") {
-				service.RecordCodexResponseOwner(c, streamResponse.Response.ID)
-			}
-			if streamResponse.Response != nil {
-				if streamResponse.Response.Usage != nil {
-					*usage = responsesUsageForBilling(streamResponse.Response.Usage)
-					markResponsesUsageEvidence(usage, []byte(data), true)
-					hasUpstreamUsage = true
-				}
-				if !imageCommitted {
-					if relaycommon.IsNonBillableResponsesStatus(streamResponse.Response.Status) {
-						imageCounter.Reset()
-						imageCounter.Commit(info)
-						imageCommitted = true
-					} else {
-						for i := range streamResponse.Response.Output {
-							idx := i
-							imageCounter.Observe(&streamResponse.Response.Output[i], &idx)
-						}
-						imageCounter.Commit(info)
-						imageCommitted = true
-					}
-				}
-			} else if !imageCommitted {
-				imageCounter.Commit(info)
-				imageCommitted = true
-			}
+			completedID = streamResponse.Response.ID
+			fallthrough
 		case "response.failed", "response.incomplete":
 			terminal = true
-			if streamResponse.Response != nil && streamResponse.Response.Usage != nil {
-				*usage = responsesUsageForBilling(streamResponse.Response.Usage)
+			response := streamResponse.Response
+			if response != nil && response.Usage != nil {
+				*usage = responsesUsageForBilling(response.Usage)
 				markResponsesUsageEvidence(usage, []byte(data), true)
 				hasUpstreamUsage = true
 			}
 			if !imageCommitted {
-				imageCounter.Reset()
+				if failed || event == "response.incomplete" || response == nil || relaycommon.IsNonBillableResponsesStatus(response.Status) {
+					imageCounter.Reset()
+				} else {
+					for i := range response.Output {
+						idx := i
+						imageCounter.Observe(&response.Output[i], &idx)
+					}
+				}
 				imageCounter.Commit(info)
 				imageCommitted = true
 			}
@@ -202,6 +185,8 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	if !terminal || info.StreamStatus == nil || !info.StreamStatus.IsNormalEnd() || info.StreamStatus.HasErrors() {
 		c.Set("relay_completion_unverified", true)
+	} else if completedID != "" && !c.GetBool("relay_completion_unverified") {
+		service.RecordCodexResponseOwner(c, completedID)
 	}
 	if hasUpstreamUsage {
 		return usage, nil
