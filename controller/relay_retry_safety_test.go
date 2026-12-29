@@ -48,6 +48,7 @@ func TestRetrySafetyGuardsPrecedeChannelErrors(t *testing.T) {
 
 func TestGeminiRefusalCannotSelectAnotherUpstream(t *testing.T) {
 	db := subscriptionShareControllerFixture(t)
+	require.NoError(t, db.AutoMigrate(&model.AssignedAccessPolicy{}))
 	var token model.Token
 	require.NoError(t, db.First(&token, 11).Error)
 	service.InitHttpClient()

@@ -8,7 +8,9 @@
 
 R1、R4、R6 已共用 Responses 失败判断，补原生终态、缺响应对象及扁平错误码回归。R2、R3 复用文本派发范围与 Gemini 候选状态，区分生成是否结束与用量是否完整。R5 沿用 Chat 原始用量字段校验，R7 对普通 HTTP 错误只记分类和状态。双账号按次中断、拒绝重试、缺失与显式零、日志正文保护均已补回归。
 
-[首轮 08d1c21](https://github.com/ForceMind/MyAPI/actions/runs/52471529747) 11 项通过，后端全量发现两个新用例缺少环境。Gemini 回归改用已有订阅测试库及有效合成 Key，原生按次用例按应用启动顺序初始化分词器。另将 Gemini 合成停止帧延至候选全部结束，原生续接归属延至流结束核验后，补正常与异常工具调用对照。待同一套 Actions 复验。
+[首轮 08d1c21](https://github.com/ForceMind/MyAPI/actions/runs/52471529747) 11 项通过，后端全量发现两个新用例缺少环境。Gemini 回归改用已有订阅测试库及有效合成 Key，原生按次用例按应用启动顺序初始化分词器。另将 Gemini 合成停止帧延至候选全部结束，原生续接归属延至流结束核验后，补正常与异常工具调用对照。[第二轮 7bd29e9](https://github.com/ForceMind/MyAPI/actions/runs/52475953024) 路由按次中断及其他协议回归通过，控制器合成发送被测试库缺失的 assigned_access_policies 表拦截。仅为该用例建表，保留实际权限校验、首端一次、备用端零次断言。最终以本修订对应的 [dev CI](https://github.com/ForceMind/MyAPI/actions/workflows/ci.yml?query=branch%3Adev) 为准，回执按固定 SHA 核对。
+
+诊断边界：旧版 Chat → Responses 在上游 HTTP 200 后仍会收到协议错误。转换器将带类型的失败转为 500，未识别的错误码在核账中为 unknown_error，展示脱敏为 upstream_error。仅凭这两个值不能认定具体参数、策略或上下文问题。无可信最终用量时保留待核对，不补扣或自动退款。
 
 ### 转发异常与结算审查 01–08
 
