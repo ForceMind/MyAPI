@@ -276,6 +276,30 @@ describe('saved request content panels', () => {
     expect(read).toHaveBeenCalledTimes(1)
   })
 
+  test.each([true, false])('account cache key status %s is separate from legacy prefixes', async (scoped) => {
+    const { read, client } = setup()
+    read.mockResolvedValueOnce({
+      success: true,
+      data: {
+        ...DETAIL,
+        model_audit: {
+          sent: 'saved-model',
+          model_consistency: 'missing',
+          codex: { channel_id: 3, binding: scoped ? 'reused' : 'inactive', cache_key_scoped: scoped },
+        },
+      },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <FullContentLogDetailsDialog requestId={DETAIL.request_id} open onOpenChange={() => undefined} />
+      </QueryClientProvider>
+    )
+    const panel = (await screen.findByText('Cache key')).closest('section')
+    expect(panel).toHaveTextContent(scoped ? 'Cache keyScoped to account and session' : 'Cache keyNot applied')
+    expect(panel).not.toHaveTextContent('Cache prefix')
+    expect(Boolean(panel?.textContent?.includes('Check the returned usage'))).toBe(scoped)
+  })
+
   test('the legacy dialog retains Request/Response tabs with one shared raw-mode control', async () => {
     const { read, client } = setup()
     const user = userEvent.setup()

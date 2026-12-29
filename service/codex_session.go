@@ -27,7 +27,6 @@ type codexSessionRoute struct {
 	bound                   channelAccountAffinity
 	continuation, switching bool
 	switched, reused        bool
-	prefixInjected          bool
 	outboundIdentity        string
 	previousDigest          string
 }
@@ -262,12 +261,94 @@ func IsolateCodexSession(c *gin.Context, info *relaycommon.RelayInfo, data []byt
 	if raw := body["instructions"]; len(raw) > 0 && common.Unmarshal(raw, &instructions) != nil {
 		return nil, ErrRelayEligibilityChanged
 	}
-	prefix := "[cache:" + codexDigest("prefix", r.namespace, identity)[:16] + "]\n"
-	body["instructions"], _ = common.Marshal(prefix + instructions)
+	if raw := body["client_metadata"]; len(raw) > 0 && string(raw) != "null" {
+		scoped, err := r.scopeMetadata(c, raw, true)
+		if err != nil {
+			return nil, ErrRelayEligibilityChanged
+		}
+		body["client_metadata"] = scoped
+	}
 	body["prompt_cache_key"], _ = common.Marshal(codexDigest("cache", r.key, identity))
-	data, err := common.Marshal(body)
-	r.prefixInjected = err == nil
-	return data, err
+	return common.Marshal(body)
+}
+
+// Match the existing wire session for the current thread. Keep distinct
+// references (for example a parent thread or a fork) distinct within the account.
+func (r *codexSessionRoute) metadataID(c *gin.Context, name, value string) string {
+	if value == "" {
+		return value
+	}
+	var kind string
+	switch strings.ToLower(name) {
+	case "session_id", "session-id":
+		kind = "session"
+	case "thread_id", "thread-id", "parent_thread_id", "x-codex-parent-thread-id":
+		kind = "thread"
+	case "conversation_id", "conversation-id", "x-conversation-id":
+		kind = "conversation"
+	case "installation_id", "x-codex-installation-id":
+		kind = "installation"
+	case "turn_id", "turn-id":
+		kind = "turn"
+	case "window_id", "x-codex-window-id":
+		kind = "window"
+	case "x-client-request-id":
+		kind = "request"
+	default:
+		return value
+	}
+	if kind == "session" || kind == "thread" {
+		current := c.GetHeader(kind + "_id")
+		if current == "" {
+			current = c.GetHeader(kind + "-id")
+		}
+		parent := strings.EqualFold(name, "parent_thread_id") || strings.EqualFold(name, "x-codex-parent-thread-id")
+		if current == value || (current == "" && !parent) {
+			return codexDigest("session", r.key, r.outboundIdentity)
+		}
+	}
+	return codexDigest("metadata", r.namespace, r.outboundIdentity, kind, value)
+}
+
+// Codex sends turn metadata as a header or as JSON inside client_metadata.
+// Keep raw values for unrelated fields, including numbers and user content.
+func (r *codexSessionRoute) scopeMetadata(c *gin.Context, raw []byte, client bool) ([]byte, error) {
+	var fields map[string]json.RawMessage
+	if err := common.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return nil, ErrRelayEligibilityChanged
+	}
+	for name, encoded := range fields {
+		var value string
+		isString := len(encoded) > 0 && encoded[0] == '"'
+		if isString && common.Unmarshal(encoded, &value) != nil {
+			return nil, ErrRelayEligibilityChanged
+		}
+		if client && strings.EqualFold(name, "x-codex-turn-metadata") {
+			if isString {
+				encoded = []byte(value)
+			}
+			turn, err := r.scopeMetadata(c, encoded, false)
+			if err != nil {
+				delete(fields, name)
+				continue
+			}
+			if isString {
+				turn, _ = common.Marshal(string(turn))
+			}
+			fields[name] = turn
+			continue
+		}
+		if r.switching && strings.EqualFold(name, "x-codex-turn-state") {
+			delete(fields, name)
+			continue
+		}
+		if isString {
+			if next := r.metadataID(c, name, value); next != value {
+				fields[name], _ = common.Marshal(next)
+			}
+		}
+	}
+	return common.Marshal(fields)
 }
 
 // ApplyCodexSessionHeaders finalizes account isolation before dispatch guards
@@ -279,8 +360,23 @@ func ApplyCodexSessionHeaders(c *gin.Context, req *http.Request) {
 	}
 	sid := codexDigest("session", r.key, r.outboundIdentity)
 	req.Header.Set("Session_id", sid)
-	if req.Header.Get("Thread_id") != "" {
-		req.Header.Set("Thread_id", sid)
+	for _, name := range []string{"Thread_id", "Thread-Id", "Session-Id"} {
+		if req.Header.Get(name) != "" {
+			req.Header.Set(name, sid)
+		}
+	}
+	for _, name := range []string{"Conversation_id", "Conversation-Id", "X-Conversation-Id", "X-Codex-Parent-Thread-Id", "X-Codex-Installation-Id", "X-Codex-Window-Id", "X-Client-Request-Id", "Turn-Id", "Turn_id"} {
+		if value := req.Header.Get(name); value != "" {
+			req.Header.Set(name, r.metadataID(c, name, value))
+		}
+	}
+	if raw := req.Header.Get("X-Codex-Turn-Metadata"); raw != "" {
+		turn, err := r.scopeMetadata(c, []byte(raw), false)
+		if err != nil {
+			req.Header.Del("X-Codex-Turn-Metadata")
+		} else {
+			req.Header.Set("X-Codex-Turn-Metadata", string(turn))
+		}
 	}
 	if r.switching {
 		req.Header.Del("X-Codex-Turn-State")
@@ -324,7 +420,7 @@ func CodexDispatchEvidence(c *gin.Context, info *relaycommon.RelayInfo) *common.
 	audit := &common.CodexDispatch{ChannelID: info.ChannelId, Binding: "inactive"}
 	r := codexSession(c)
 	if r == nil {
-		audit.PrefixInjected = common.GetPointer(false)
+		audit.CacheKeyScoped = common.GetPointer(false)
 		return audit
 	}
 	if r.bound.ChannelID != info.ChannelId || r.bound.Identity == "" || r.bound.Identity != r.outboundIdentity {
@@ -338,7 +434,7 @@ func CodexDispatchEvidence(c *gin.Context, info *relaycommon.RelayInfo) *common.
 	default:
 		audit.Binding = "new"
 	}
-	audit.PrefixInjected = common.GetPointer(r.prefixInjected)
+	audit.CacheKeyScoped = common.GetPointer(true)
 	return audit
 }
 

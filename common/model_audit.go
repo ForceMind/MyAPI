@@ -13,7 +13,8 @@ import (
 type CodexDispatch struct {
 	ChannelID      int    `json:"channel_id"`
 	Binding        string `json:"binding"`
-	PrefixInjected *bool  `json:"prefix_injected,omitempty"`
+	PrefixInjected *bool  `json:"prefix_injected,omitempty"` // Historical instruction marker.
+	CacheKeyScoped *bool  `json:"cache_key_scoped,omitempty"`
 }
 
 // ModelAudit is log-only evidence from one attempt. It is never a source

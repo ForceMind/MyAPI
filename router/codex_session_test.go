@@ -69,7 +69,7 @@ func TestCodexChatSessionSwitchBeforeSend(t *testing.T) {
 			sends, response, id := codexTwinRequest(t, f, body, http.StatusOK, 1, false)
 			require.Equal(t, "0", codexTwinAssertSSE(t, response))
 			log := codexTwinConsumeLog(t, id, before.Id, backup, 5000)
-			require.JSONEq(t, fmt.Sprintf(`{"channel_id":%d,"binding":"switched","prefix_injected":true}`, backup),
+			require.JSONEq(t, fmt.Sprintf(`{"channel_id":%d,"binding":"switched","cache_key_scoped":true}`, backup),
 				gjson.Get(log.Other, "admin_info.model_audit.codex").Raw)
 			require.True(t, gjson.Get(log.Other, "admin_info.codex_session.switched").Bool())
 			var after model.Token
@@ -79,9 +79,11 @@ func TestCodexChatSessionSwitchBeforeSend(t *testing.T) {
 			require.Equal(t, "B", sends[0].Account)
 			require.NotEqual(t, first[0].CacheKey, sends[0].CacheKey)
 			require.NotEqual(t, first[0].Session, sends[0].Session)
-			require.NotEqual(t, first[0].Instructions, sends[0].Instructions)
+			require.Equal(t, first[0].Instructions, sends[0].Instructions)
 			for _, send := range []codexTwinSend{first[0], sends[0]} {
-				require.Equal(t, 1, strings.Count(send.Instructions, "[cache:"))
+				require.Equal(t, "synthetic instructions", send.Instructions)
+				require.NotEmpty(t, send.CacheKey)
+				require.NotEmpty(t, send.Session)
 				require.NotContains(t, send.Instructions, codexTwinAccountA)
 				require.NotContains(t, send.Instructions, codexTwinAccountB)
 			}
@@ -123,7 +125,7 @@ func TestCodexChatSessionPreservesLegacyOverrideInput(t *testing.T) {
 	override := `{"operations":[{"mode":"copy","from":"prompt_cache_key","to":"messages.0.content"}]}`
 	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", f.channelID).Update("param_override", override).Error)
 	sends, _, _ := codexTwinRequest(t, f, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, false)
-	require.Contains(t, sends[0].Instructions, "]\nmyapi-codex-")
+	require.True(t, strings.HasPrefix(sends[0].Instructions, "myapi-codex-"))
 	require.NotEmpty(t, sends[0].CacheKey)
 	require.NotContains(t, sends[0].CacheKey, "myapi-codex-")
 }
@@ -200,7 +202,7 @@ func TestCodexChatSessionKeepsIdentityAcrossShorterHistoryAndCacheMiss(t *testin
 		}
 		require.Equal(t, &common.ModelAudit{
 			Requested: codexTwinModel, Sent: codexTwinModel, Returned: codexTwinModel, Status: "match",
-			Codex: &common.CodexDispatch{ChannelID: f.channelID, Binding: binding, PrefixInjected: common.GetPointer(true)},
+			Codex: &common.CodexDispatch{ChannelID: f.channelID, Binding: binding, CacheKeyScoped: common.GetPointer(true)},
 		}, metadata.Admin.Audit)
 		require.NotNil(t, other.Evidence.Cache)
 		require.Equal(t, want, *other.Evidence.Cache)
@@ -319,9 +321,15 @@ func TestCodexSessionHeadersDispatchLogs(t *testing.T) {
 			}
 			require.Equal(t, http.StatusOK, response.Code)
 			require.Len(t, f.observedBodies, 1)
-			injected := strings.HasPrefix(gjson.GetBytes(<-f.observedBodies, "instructions").String(), "[cache:")
-			require.Equal(t, tc.enabled == "true", injected)
-			want := fmt.Sprintf(`{"channel_id":%d,"binding":%q,"prefix_injected":%t}`, f.channelID, tc.binding, injected)
+			wire := <-f.observedBodies
+			require.Empty(t, gjson.GetBytes(wire, "instructions").String())
+			scoped := tc.enabled == "true"
+			if scoped {
+				key := gjson.GetBytes(wire, "prompt_cache_key").String()
+				require.NotEmpty(t, key)
+				require.NotContains(t, dispatch.Raw, key)
+			}
+			want := fmt.Sprintf(`{"channel_id":%d,"binding":%q,"cache_key_scoped":%t}`, f.channelID, tc.binding, scoped)
 			require.JSONEq(t, want, dispatch.Raw)
 			var log model.Log
 			require.NoError(t, model.LOG_DB.Where("type = ? AND request_id = ?", model.LogTypeConsume, ends[0].Get("request_id").String()).First(&log).Error)
@@ -363,6 +371,58 @@ func TestCodexSessionHeadersResponsesPreSendQuota(t *testing.T) {
 	}
 }
 
+func TestCodexSessionHeadersAccountMetadata(t *testing.T) {
+	t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
+	f := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
+	const turn = `{"session_id":"client-session","thread_id":"client-thread","turn_id":"turn-a","window_id":"window-a","sequence":9007199254740993}`
+	override := fmt.Sprintf(`{"X-Codex-Turn-Metadata":%q,"X-Codex-Window-Id":"window-a"}`, turn)
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", f.channelID).Update("header_override", override).Error)
+	codexTwinAddAccount(t, f, false)
+	body := []byte(fmt.Sprintf(`{"model":%q,"stream":true,"instructions":"keep [cache:client]","input":[{"role":"user","content":"hello"}],"prompt_cache_key":"client-key",
+		"client_metadata":{"session_id":"client-session","thread_id":"client-thread","installation_id":"install-a","x-codex-window-id":"window-a","x-codex-turn-metadata":%q,"note":"keep"}}`, codexTwinModel, turn))
+	var last []string
+	for i, account := range []string{codexTwinAccountA, codexTwinAccountB, codexTwinAccountB} {
+		if i == 1 {
+			exhaustCodexTwinAfterSelection(t, f)
+		}
+		response := f.request(t, "/v1/responses", body, true)
+		require.Equal(t, http.StatusOK, response.Code)
+		require.EqualValues(t, i+1, f.calls.Load())
+		require.Len(t, f.observedBodies, 1)
+		require.Len(t, f.observed, 1)
+		headers, wire := <-f.observed, <-f.observedBodies
+		require.Equal(t, account, headers.Get("ChatGPT-Account-Id"))
+		require.Equal(t, "keep [cache:client]", gjson.GetBytes(wire, "instructions").String())
+		meta := gjson.GetBytes(wire, "client_metadata")
+		require.Equal(t, "keep", meta.Get("note").String())
+		nested := meta.Get("x-codex-turn-metadata").String()
+		require.Equal(t, "9007199254740993", gjson.Get(nested, "sequence").Raw)
+		require.JSONEq(t, nested, headers.Get("X-Codex-Turn-Metadata"))
+		require.Equal(t, headers.Get("Session_id"), meta.Get("session_id").String())
+		require.Equal(t, headers.Get("Thread_id"), meta.Get("thread_id").String())
+		require.Equal(t, headers.Get("Session_id"), gjson.Get(nested, "session_id").String())
+		require.Equal(t, headers.Get("X-Codex-Window-Id"), gjson.Get(nested, "window_id").String())
+		require.Equal(t, headers.Get("X-Codex-Window-Id"), meta.Get("x-codex-window-id").String())
+		if i == 1 {
+			require.Empty(t, headers.Get("X-Codex-Turn-State"))
+		}
+		values := []string{gjson.GetBytes(wire, "prompt_cache_key").String(), headers.Get("Session_id"), headers.Get("Thread_id"),
+			meta.Get("installation_id").String(), meta.Get("x-codex-window-id").String(), gjson.Get(nested, "turn_id").String()}
+		for j, original := range []string{"client-key", "client-session", "client-thread", "install-a", "window-a", "turn-a"} {
+			require.NotEmpty(t, values[j])
+			require.NotEqual(t, original, values[j])
+			if i == 1 {
+				require.NotEqual(t, last[j], values[j])
+			}
+			if i == 2 {
+				require.Equal(t, last[j], values[j])
+			}
+		}
+		last = values
+	}
+	require.Zero(t, f.external.Load())
+}
+
 func TestCodexSessionHeadersResponsesOwnerAndIsolation(t *testing.T) {
 	t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
 	f := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
@@ -388,7 +448,7 @@ func TestCodexSessionHeadersResponsesOwnerAndIsolation(t *testing.T) {
 		require.NotEqual(t, "client-session", send.Session)
 		require.Equal(t, send.Session, headers.Get("Thread_id"))
 		require.NotEqual(t, "explicit", send.CacheKey)
-		require.True(t, strings.HasSuffix(send.Instructions, "]\nkeep"))
+		require.Equal(t, "keep", send.Instructions)
 		if i == 0 {
 			first = send
 		} else {

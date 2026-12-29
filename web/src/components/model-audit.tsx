@@ -19,6 +19,7 @@ export interface ModelAudit {
     channel_id: number
     binding: 'new' | 'reused' | 'switched' | 'inactive'
     prefix_injected?: boolean
+    cache_key_scoped?: boolean
   }
   model_consistency: 'match' | 'mismatch' | 'variant' | 'conflict' | 'missing'
 }
@@ -93,6 +94,7 @@ function ChannelAffinityDetails({ codex }: { codex?: ModelAudit['codex'] }) {
   const binding = codex?.binding
   const switched = binding === 'switched'
   const retained = binding === 'new' || binding === 'reused'
+  const scoped = codex?.cache_key_scoped
   const injected = codex?.prefix_injected
   let session = unknown
   if (binding === 'new') session = t('First binding')
@@ -104,9 +106,11 @@ function ChannelAffinityDetails({ codex }: { codex?: ModelAudit['codex'] }) {
   if (retained) change = t('Not switched')
   if (switched) change = t('Switched')
 
-  let prefix = unknown
-  if (injected === true) prefix = t('Injected')
-  if (injected === false) prefix = t('Not injected')
+  let cache = unknown
+  if (injected === true) cache = t('Injected')
+  if (injected === false) cache = t('Not injected')
+  if (scoped === true) cache = t('Scoped to account and session')
+  if (scoped === false) cache = t('Not applied')
 
   const rows = [
     {
@@ -127,9 +131,9 @@ function ChannelAffinityDetails({ codex }: { codex?: ModelAudit['codex'] }) {
       warning: switched,
     },
     {
-      label: t('Cache prefix'),
-      value: prefix,
-      confirmed: injected === true,
+      label: typeof scoped === 'boolean' ? t('Cache key') : t('Cache prefix'),
+      value: cache,
+      confirmed: scoped ?? injected,
     },
   ]
 
@@ -157,7 +161,12 @@ function ChannelAffinityDetails({ codex }: { codex?: ModelAudit['codex'] }) {
           </div>
         ))}
       </dl>
-      {injected === true && (
+      {scoped === true && (
+        <p className='text-muted-foreground text-xs'>
+          {t('The cache key does not change the prompt. Check the returned usage for cache hits.')}
+        </p>
+      )}
+      {scoped === undefined && injected === true && (
         <p className='text-muted-foreground text-xs'>
           {t('The prefix was added to the upstream request. Check the returned usage for cache hits.')}
         </p>

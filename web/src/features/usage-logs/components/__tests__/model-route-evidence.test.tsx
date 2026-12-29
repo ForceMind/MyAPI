@@ -82,6 +82,24 @@ describe('actual model route evidence', () => {
       expect(screen.getByText('config-evidence')).toBeInTheDocument()
     }
   )
+  test('current dispatch shows key scope without inferring a hit or a prefix', () => {
+    const other = JSON.stringify({
+      admin_info: {
+        model_audit: {
+          requested: 'public',
+          sent: 'wire-model',
+          model_consistency: 'missing',
+          codex: { channel_id: 3, binding: 'switched', cache_key_scoped: true },
+        },
+      },
+    })
+    render(<DetailsDialog log={{ ...log, other }} isAdmin open onOpenChange={() => {}} />)
+    const panel = screen.getByText('Cache key').closest('section')
+    expect(panel).toHaveTextContent('Cache keyScoped to account and session')
+    expect(panel).toHaveTextContent('Check the returned usage for cache hits.')
+    expect(panel).not.toHaveTextContent('Cache prefix')
+    expect(panel).toHaveTextContent('Account switchSwitched')
+  })
   test('legacy logs do not infer dispatch from a model mapping', () => {
     render(
       <DetailsDialog
