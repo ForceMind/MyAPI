@@ -26,6 +26,8 @@ func TestProviderConversionStopsBeforeSyntheticTail(t *testing.T) {
 		gemini     bool
 	}{
 		{"Claude EOF", `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}`, false},
+		{"Gemini EOF", `data: {"candidates":[{"content":{"parts":[{"text":"partial"}],"role":"model"}}]}`, true},
+		{"Gemini unfinished sibling", `data: {"candidates":[{"index":0,"finishReason":"STOP","content":{"parts":[{"text":"partial"}],"role":"model"}},{"index":1,"content":{"parts":[{"text":"partial"}]}}]}`, true},
 		{"Gemini malformed", `data: {"candidates":[{"content":{"parts":[{"text":"partial"}],"role":"model"}}]}` + "\n\ndata: {invalid", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

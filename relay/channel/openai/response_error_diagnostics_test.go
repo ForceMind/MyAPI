@@ -49,6 +49,8 @@ func TestResponsesStreamPreservesSafeFailureCodeWithoutInventingUsage(t *testing
 	constant.StreamingTimeout = 30
 	t.Cleanup(func() { constant.StreamingTimeout = old })
 	for _, tc := range []struct{ name, body, code string }{
+		{"flat code", `{"type":"error","code":"context_length_exceeded","message":"private"}`, "context_length_exceeded"},
+		{"flat untrusted", `{"type":"error","code":"sk-private"}`, "unknown_error"},
 		{"explicit error", `{"type":"error","error":{"code":"context_length_exceeded","message":"private body must not enter metadata"}}`, "context_length_exceeded"},
 		{"failed response", `{"type":"response.failed","response":{"status":"failed","error":{"code":"context_length_exceeded"},"usage":null}}`, "context_length_exceeded"},
 		{"untrusted code", `{"type":"error","error":{"code":"https://private.invalid/secret"}}`, "unknown_error"},

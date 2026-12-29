@@ -221,6 +221,14 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		patchGeminiZeroCompletionUsage(c, info, usage, responseText.String(), imageCount)
 	}
 
+	// Transport EOF (or a proxy sentinel) cannot finish a partial candidate.
+	// Preserve counters for review without asking a converter to synthesize a tail.
+	if !evidence.finished {
+		if usage.BillingUsage != nil {
+			usage.BillingUsage.Incomplete = true
+		}
+		return usage, types.NewOpenAIError(errors.New("unfinished Gemini generation"), types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+	}
 	return usage, nil
 }
 

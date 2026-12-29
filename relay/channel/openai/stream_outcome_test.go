@@ -20,6 +20,9 @@ func TestResponsesTerminalRequiredBeforeChatSuccess(t *testing.T) {
 	for _, tc := range []struct{ name, tail string }{
 		{"eof", ""},
 		{"sentinel only", "data: [DONE]\n\n"},
+		{"missing response", `data: {"type":"response.completed"}`},
+		{"null response", `data: {"type":"response.done","response":null}`},
+		{"in progress", `data: {"type":"response.done","response":{"status":"in_progress"}}`},
 		{"flat error", `data: {"type":"error","code":"server_error","message":"private-test"}`},
 		{"wrapped error", `data: {"type":"error","error":{"code":"server_error"}}`},
 		{"cancelled", `data: {"type":"response.cancelled","response":{"status":"cancelled"}}`},
@@ -158,5 +161,81 @@ func TestInterruptedChatDoesNotSynthesizeSuccess(t *testing.T) {
 		require.NotNil(t, failure)
 		assert.Nil(t, usage)
 		assert.NotContains(t, out.Body.String(), "response.completed")
+	}
+}
+
+func TestNativeResponsesRequiresProtocolCompletion(t *testing.T) {
+	old := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = old })
+	for _, tc := range []struct {
+		tail string
+		hold bool
+	}{
+		{"", true},
+		{"[DONE]", true},
+		{`{"type":"response.completed"}`, true},
+		{`{"type":"response.done","response":{"status":"failed","usage":{"input_tokens":3,"output_tokens":1,"total_tokens":4}}}`, true},
+		{`{"type":"response.done","response":{"status":"queued"}}`, true},
+		{`{"type":"response.incomplete","response":{"status":"incomplete"}}`, false},
+		{`{"type":"response.completed","response":{"status":"completed"}}`, false},
+	} {
+		body := "data: " + `{"type":"response.output_text.delta","delta":"partial"}` + "\n\n"
+		if tc.tail != "" {
+			body += "data: " + tc.tail + "\n\n"
+		}
+		c, _, resp, info := newResponsesChatTestContext(t, body, true)
+		usage, failure := OaiResponsesStreamHandler(c, info, resp)
+		require.Nil(t, failure)
+		require.NotNil(t, usage)
+		assert.Equal(t, tc.hold, c.GetBool("relay_completion_unverified"), tc.tail)
+	}
+	c, _, resp, info := newResponsesChatTestContext(t, `{"status":"failed","error":{"code":"server_error"}}`, false)
+	_, failure := OaiResponsesHandler(c, info, resp)
+	require.Nil(t, failure)
+	assert.True(t, c.GetBool("relay_completion_unverified"))
+	assert.Equal(t, "server_error", info.UpstreamErrorCode)
+}
+
+func TestChatToResponsesDistinguishesZeroMissingAndPartial(t *testing.T) {
+	old := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = old })
+	for _, tc := range []struct {
+		raw        string
+		incomplete bool
+	}{
+		{`{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}`, false},
+		{`{"prompt_tokens":0}`, true},
+		{`{"prompt_tokens":0,"completion_tokens":0,"total_tokens":5}`, true},
+		{"null", false},
+	} {
+		for _, stream := range []bool{false, true} {
+			body := `{"object":"chat.completion","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":` + tc.raw + "}"
+			run := OaiChatToResponsesHandler
+			if stream {
+				body = `data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}` + "\n\n" +
+					`data: {"object":"chat.completion.chunk","choices":[],"usage":` + tc.raw + "}\n\ndata: [DONE]\n\n"
+				run = OaiChatToResponsesStreamHandler
+			}
+			c, out, resp, info := newResponsesChatTestContext(t, body, stream)
+			info.RelayFormat = types.RelayFormatOpenAIResponses
+			info.SetEstimatePromptTokens(17)
+			usage, failure := run(c, info, resp)
+			require.Nil(t, failure)
+			require.NotNil(t, usage)
+			if tc.raw == "null" {
+				assert.Equal(t, 17, usage.PromptTokens)
+				continue
+			}
+			require.NotNil(t, usage.BillingUsage, tc.raw)
+			assert.Equal(t, tc.incomplete, usage.BillingUsage.Incomplete)
+			assert.False(t, usage.BillingUsage.Estimated)
+			if !tc.incomplete {
+				assert.Zero(t, usage.TotalTokens)
+				assert.Contains(t, out.Body.String(), `"total_tokens":0`)
+				assert.False(t, common.GetContextKeyBool(c, constant.ContextKeyLocalCountTokens))
+			}
+		}
 	}
 }

@@ -30,12 +30,17 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	if err != nil {
 		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 	}
-	if oaiError := responsesResponse.GetOpenAIError(); oaiError != nil && oaiError.Type != "" {
-		return nil, types.WithOpenAIError(*oaiError, resp.StatusCode)
+	failed, upstream := responsesOutcome("", &responsesResponse, responseBody)
+	if failed {
+		c.Set("relay_completion_unverified", true)
+		recordResponsesErrorCode(info, upstream)
+		if upstream != nil && upstream.Type != "" {
+			return nil, types.WithOpenAIError(*upstream, resp.StatusCode)
+		}
+	} else {
+		service.RecordCodexResponseOwner(c, responsesResponse.ID)
 	}
-
 	common.ObserveResponseModel(c, responsesResponse.Model, "")
-	service.RecordCodexResponseOwner(c, responsesResponse.ID)
 	// 写入新的 response body
 	service.IOCopyBytesGracefully(c, resp, responseBody)
 
@@ -58,7 +63,7 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	}
 
 	imageCounter := &relaycommon.ImageGenerationCallCounter{}
-	if !relaycommon.IsNonBillableResponsesStatus(responsesResponse.Status) {
+	if !failed && !relaycommon.IsNonBillableResponsesStatus(responsesResponse.Status) {
 		for i := range responsesResponse.Output {
 			idx := i
 			imageCounter.Observe(&responsesResponse.Output[i], &idx)
@@ -107,6 +112,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	var usage = &dto.Usage{}
 	hasUpstreamUsage := false
+	terminal := false
 	var responseTextBuilder strings.Builder
 	imageCounter := &relaycommon.ImageGenerationCallCounter{}
 	imageCommitted := false
@@ -124,25 +130,20 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			common.ObserveResponseModel(c, streamResponse.Response.Model, streamResponse.Type)
 		}
 		sendResponsesStreamData(c, streamResponse, data)
-		// Preserve a safe machine code for diagnosis without storing upstream
-		// free text, credentials, or treating a failed stream as zero usage.
-		if info.UpstreamErrorCode == "" || info.UpstreamErrorCode == "unknown_error" {
-			var envelope struct {
-				Error any `json:"error"`
-			}
-			var upstreamErr *types.OpenAIError
-			if streamResponse.Response != nil {
-				upstreamErr = streamResponse.Response.GetOpenAIError()
-			}
-			if upstreamErr == nil && streamResponse.Type == "error" && common.UnmarshalJsonStr(data, &envelope) == nil {
-				upstreamErr = dto.GetOpenAIError(envelope.Error)
-			}
-			recordResponsesErrorCode(info, upstreamErr)
+		event := streamResponse.Type
+		failed, upstream := responsesOutcome(event, streamResponse.Response, common.StringToByteSlice(data))
+		if failed {
+			recordResponsesErrorCode(info, upstream)
+			c.Set("relay_completion_unverified", true)
+			event = "response.failed"
 		}
-		switch streamResponse.Type {
+		switch event {
 		case "response.completed", "response.done":
-			if streamResponse.Response != nil {
+			terminal = true
+			if !c.GetBool("relay_completion_unverified") {
 				service.RecordCodexResponseOwner(c, streamResponse.Response.ID)
+			}
+			if streamResponse.Response != nil {
 				if streamResponse.Response.Usage != nil {
 					*usage = responsesUsageForBilling(streamResponse.Response.Usage)
 					markResponsesUsageEvidence(usage, []byte(data), true)
@@ -166,10 +167,8 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				imageCounter.Commit(info)
 				imageCommitted = true
 			}
-		case "error", "response.error", "response.failed", "response.incomplete", "response.cancelled", "response.canceled":
-			if streamResponse.Type != "response.incomplete" {
-				c.Set("relay_completion_unverified", true)
-			}
+		case "response.failed", "response.incomplete":
+			terminal = true
 			if streamResponse.Response != nil && streamResponse.Response.Usage != nil {
 				*usage = responsesUsageForBilling(streamResponse.Response.Usage)
 				markResponsesUsageEvidence(usage, []byte(data), true)
@@ -201,6 +200,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		}
 	})
 
+	if !terminal || info.StreamStatus == nil || !info.StreamStatus.IsNormalEnd() || info.StreamStatus.HasErrors() {
+		c.Set("relay_completion_unverified", true)
+	}
 	if hasUpstreamUsage {
 		return usage, nil
 	}

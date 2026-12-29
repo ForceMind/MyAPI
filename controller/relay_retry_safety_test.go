@@ -3,12 +3,20 @@ package controller
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/ForceMind/MyAPI/relay/channel"
+	relaycommon "github.com/ForceMind/MyAPI/relay/common"
+	"github.com/ForceMind/MyAPI/relaykit/dto"
 	"github.com/ForceMind/MyAPI/relaykit/types"
+	"github.com/ForceMind/MyAPI/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRetrySafetyGuardsPrecedeChannelErrors(t *testing.T) {
@@ -34,5 +42,38 @@ func TestRetrySafetyGuardsPrecedeChannelErrors(t *testing.T) {
 			}
 			assert.False(t, shouldRetry(c, err, remaining))
 		})
+	}
+}
+
+func TestGeminiRefusalCannotSelectAnotherUpstream(t *testing.T) {
+	service.InitHttpClient()
+	var first, second atomic.Int32
+	a := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		first.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"code":429,"message":"synthetic"}}`))
+	}))
+	defer a.Close()
+	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { second.Add(1) }))
+	defer b.Close()
+	for _, path := range []string{"/v1beta/models/gemini:generateContent", "/v1/models/gemini:streamGenerateContent"} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, path+"?alt=sse", nil)
+		info := &relaycommon.RelayInfo{Request: &dto.GeminiChatRequest{}, ChannelMeta: &relaycommon.ChannelMeta{}}
+		first.Store(0)
+		for _, target := range []string{a.URL, b.URL} {
+			req, err := http.NewRequest(http.MethodPost, target, strings.NewReader("{}"))
+			require.NoError(t, err)
+			resp, err := channel.DoRequest(c, req, info)
+			require.NoError(t, err)
+			require.Nil(t, req.GetBody)
+			apiErr := service.RelayErrorHandler(c.Request.Context(), resp, false)
+			require.Equal(t, http.StatusTooManyRequests, apiErr.StatusCode)
+			if !shouldRetry(c, apiErr, 1) {
+				break
+			}
+		}
+		assert.EqualValues(t, 1, first.Load())
+		assert.Zero(t, second.Load())
 	}
 }

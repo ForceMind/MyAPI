@@ -3,7 +3,6 @@ package service
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -64,7 +63,7 @@ func TestResetStatusCode(t *testing.T) {
 	}
 }
 
-func TestRelayErrorHandlerTruncatesInvalidJSONBodyInLog(t *testing.T) {
+func TestRelayErrorHandlerOmitsInvalidJSONBodyInLog(t *testing.T) {
 	withDebugEnabled(t, false)
 
 	body := strings.Repeat("b", common.LocalLogContentLimit+256)
@@ -89,8 +88,8 @@ func TestRelayErrorHandlerTruncatesInvalidJSONBodyInLog(t *testing.T) {
 
 	require.NotNil(t, newAPIError)
 	require.Equal(t, "bad response status code 500", newAPIError.Error())
-	require.Contains(t, logBuffer.String(), "[truncated")
-	require.Contains(t, logBuffer.String(), fmt.Sprintf("original_length=%d", len(body)))
+	require.Contains(t, logBuffer.String(), "code=invalid_error_body status=500")
+	require.NotContains(t, logBuffer.String(), "bbbb")
 	require.NotContains(t, logBuffer.String(), strings.Repeat("b", common.LocalLogContentLimit+1))
 }
 
@@ -122,7 +121,7 @@ func TestRelayErrorHandlerKeepsOpenAIErrorMessage(t *testing.T) {
 	require.Equal(t, message, newAPIError.Error())
 }
 
-func TestRelayErrorHandlerKeepsInvalidJSONBodyInDebugLog(t *testing.T) {
+func TestRelayErrorHandlerOmitsBodiesEvenInDebugLog(t *testing.T) {
 	withDebugEnabled(t, true)
 
 	body := strings.Repeat("e", common.LocalLogContentLimit+256)
@@ -146,8 +145,15 @@ func TestRelayErrorHandlerKeepsInvalidJSONBodyInDebugLog(t *testing.T) {
 	newAPIError := RelayErrorHandler(context.Background(), resp, false)
 
 	require.NotNil(t, newAPIError)
-	require.NotContains(t, logBuffer.String(), "[truncated")
-	require.Contains(t, logBuffer.String(), body)
+	require.Contains(t, logBuffer.String(), "code=invalid_error_body status=500")
+	require.NotContains(t, logBuffer.String(), "eeee")
+	for _, raw := range []string{"<html>private-marker</html>", `{"message":"","private":"private-marker"}`} {
+		resp := &http.Response{StatusCode: 502, Body: io.NopCloser(strings.NewReader(raw))}
+		require.NotNil(t, RelayErrorHandler(context.Background(), resp, false))
+	}
+	require.Contains(t, logBuffer.String(), "code=invalid_error_body status=502")
+	require.Contains(t, logBuffer.String(), "code=empty_error_message status=502")
+	require.NotContains(t, logBuffer.String(), "private-marker")
 }
 
 func withDebugEnabled(t *testing.T, enabled bool) {

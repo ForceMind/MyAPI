@@ -12,6 +12,7 @@ type geminiStreamUsageEvidence struct {
 	candidates    map[int64]bool
 	latest        *dto.GeminiUsageMetadata
 	terminalUsage bool
+	finished      bool
 	invalid       bool
 }
 
@@ -48,6 +49,9 @@ func (s *geminiStreamUsageEvidence) observe(response *dto.GeminiChatResponse) {
 	}
 	if len(s.candidates) == 0 && response.PromptFeedback != nil && response.PromptFeedback.BlockReason != nil && strings.TrimSpace(*response.PromptFeedback.BlockReason) != "" {
 		terminal = true
+	}
+	if len(s.candidates) > 0 || terminal {
+		s.finished = terminal
 	}
 	if metadata := response.GetUsageMetadata(); dto.HasGeminiUsageEvidence(metadata) {
 		if prior := s.latest; prior != nil && (metadata.PromptTokenCount < prior.PromptTokenCount || metadata.ToolUsePromptTokenCount < prior.ToolUsePromptTokenCount ||

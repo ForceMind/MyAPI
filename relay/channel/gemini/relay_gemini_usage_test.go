@@ -116,7 +116,8 @@ func TestGeminiStreamHandlerCompletionTokensExcludeToolUsePromptTokens(t *testin
 	usage, newAPIError := geminiStreamHandler(c, info, resp, func(_ string, _ *dto.GeminiChatResponse) bool {
 		return true
 	})
-	require.Nil(t, newAPIError)
+	require.NotNil(t, newAPIError)
+	require.True(t, types.IsSkipRetryError(newAPIError))
 	require.NotNil(t, usage)
 	require.Equal(t, 18480, usage.PromptTokens)
 	require.Equal(t, 2209, usage.CompletionTokens)
@@ -275,7 +276,8 @@ func TestGeminiStreamHandlerUsesEstimatedPromptTokensWhenUsagePromptMissing(t *t
 	usage, newAPIError := geminiStreamHandler(c, info, resp, func(_ string, _ *dto.GeminiChatResponse) bool {
 		return true
 	})
-	require.Nil(t, newAPIError)
+	require.NotNil(t, newAPIError)
+	require.True(t, types.IsSkipRetryError(newAPIError))
 	require.NotNil(t, usage)
 	require.Equal(t, 20, usage.PromptTokens)
 	require.Equal(t, 100, usage.CompletionTokens)
@@ -416,7 +418,8 @@ func TestGeminiStreamHandlerPromptOnlyUsageMetadataEstimatesCompletionTokens(t *
 	usage, newAPIError := geminiStreamHandler(c, info, resp, func(_ string, _ *dto.GeminiChatResponse) bool {
 		return true
 	})
-	require.Nil(t, newAPIError)
+	require.NotNil(t, newAPIError)
+	require.True(t, types.IsSkipRetryError(newAPIError))
 	require.NotNil(t, usage)
 	require.Equal(t, 151, usage.PromptTokens)
 	require.Greater(t, usage.CompletionTokens, 0)
@@ -510,7 +513,8 @@ func TestGeminiStreamHandlerEmptyUsageMetadataBuildsEstimatedBillingUsage(t *tes
 	usage, newAPIError := geminiStreamHandler(c, info, resp, func(_ string, _ *dto.GeminiChatResponse) bool {
 		return true
 	})
-	require.Nil(t, newAPIError)
+	require.NotNil(t, newAPIError)
+	require.True(t, types.IsSkipRetryError(newAPIError))
 	require.NotNil(t, usage)
 	require.Equal(t, 20, usage.PromptTokens)
 	require.NotNil(t, usage.BillingUsage)

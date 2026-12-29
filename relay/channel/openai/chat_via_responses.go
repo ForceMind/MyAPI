@@ -21,13 +21,15 @@ import (
 )
 
 // A transport EOF or [DONE] alone does not complete a Responses request.
-func responsesFailure(c *gin.Context, info *relaycommon.RelayInfo, event string, response *dto.OpenAIResponsesResponse, data []byte) *types.NewAPIError {
+// Classify before conversion or owner registration. A transport EOF is not a
+// terminal event, and a terminal event cannot override an explicit failure.
+func responsesOutcome(event string, response *dto.OpenAIResponsesResponse, data []byte) (bool, *types.OpenAIError) {
 	var upstream *types.OpenAIError
 	var status string
 	if response != nil {
 		upstream = response.GetOpenAIError()
-		if len(response.Status) != 0 {
-			_ = common.Unmarshal(response.Status, &status)
+		if len(response.Status) != 0 && common.Unmarshal(response.Status, &status) != nil {
+			return true, upstream
 		}
 	}
 	switch event {
@@ -46,10 +48,19 @@ func responsesFailure(c *gin.Context, info *relaycommon.RelayInfo, event string,
 				}
 			}
 		}
-	default:
-		if upstream == nil && status != "failed" && status != "cancelled" && status != "canceled" {
-			return nil
+		return true, upstream
+	case "", "response.completed", "response.done", "response.incomplete":
+		if response == nil || (status != "" && status != "completed" && status != "incomplete") {
+			return true, upstream
 		}
+	}
+	return upstream != nil || status == "failed" || status == "cancelled" || status == "canceled", upstream
+}
+
+func responsesFailure(c *gin.Context, info *relaycommon.RelayInfo, event string, response *dto.OpenAIResponsesResponse, data []byte) *types.NewAPIError {
+	failed, upstream := responsesOutcome(event, response, data)
+	if !failed {
+		return nil
 	}
 	recordResponsesErrorCode(info, upstream)
 	if response != nil && response.Usage != nil && common.ValidateUniqueJSONKeys(data) == nil {
@@ -441,7 +452,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		// event that carries one.
 		switch streamResp.Type {
 		case "response.completed", "response.done", "response.incomplete":
-			terminal = terminal || streamResp.Response != nil || streamResp.Type == "response.incomplete"
+			terminal = true
 			if streamResp.Response != nil && streamResp.Response.Usage != nil {
 				observedUsage = observed
 			}

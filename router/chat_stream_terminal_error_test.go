@@ -350,3 +350,34 @@ func TestResponsesChatInterruptionNeverSwitchesOrSettles(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeResponsesCannotSettleAnUnfinishedFixedPriceCall(t *testing.T) {
+	for _, tail := range []string{"", `data: {"type":"response.done","response":{"status":"failed","usage":{"input_tokens":20,"output_tokens":3,"total_tokens":23}}}`} {
+		t.Run("native", func(t *testing.T) {
+			f := newCodexSessionHeadersFixture(t, codexTwinModel, false, false, "", func(f *codexSessionHeadersFixture) {
+				f.responseSSE = "data: " + codexTwinOutputDelta + "\n\n" + tail + "\n\n"
+			})
+			common.LogConsumeEnabled = true
+			common.RetryTimes = 2
+			codexTwinAddAccount(t, f, false)
+			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-6.1-sol":0.01}`))
+			var before, after model.Token
+			require.NoError(t, model.DB.Where("key = ?", f.tokenKey).First(&before).Error)
+			response := f.request(t, "/v1/responses", []byte(`{"model":"gpt-6.1-sol","input":"synthetic hello","stream":true}`), true)
+			require.Equal(t, http.StatusOK, response.Code)
+			require.Contains(t, response.Body.String(), "response.output_text.delta")
+			require.EqualValues(t, 1, f.calls.Load())
+			require.Zero(t, f.external.Load())
+			const id = "synthetic-header-request-0"
+			review, err := model.GetUsageReview(context.Background(), model.DB, before.UserId, id)
+			require.NoError(t, err)
+			require.Equal(t, "usage_unknown", review.State)
+			require.Nil(t, review.ActualQuota)
+			require.NoError(t, model.DB.First(&after, before.Id).Error)
+			require.EqualValues(t, 5000, before.RemainQuota-after.RemainQuota)
+			var count int64
+			require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("request_id = ? AND type = ?", id, model.LogTypeConsume).Count(&count).Error)
+			require.Zero(t, count)
+		})
+	}
+}

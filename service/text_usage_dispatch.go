@@ -19,20 +19,26 @@ func textUsageDispatchSession(c *gin.Context, info *relaycommon.RelayInfo) *Bill
 	if info.PriceData.UsePrice && RelayFailoverFromContext(c.Request.Context()) == nil {
 		return nil
 	}
-	// Query parameters cannot bypass a guard for the same billable route.
-	switch c.Request.URL.Path {
+	if !IsTextGenerationRequest(c.Request.URL.Path, info) {
+		return nil
+	}
+	session, _ := info.Billing.(*BillingSession)
+	return session
+}
+
+// IsTextGenerationRequest is shared by the reservation journal and the
+// transport. A definite refusal clears the former, never the sent marker.
+func IsTextGenerationRequest(path string, info *relaycommon.RelayInfo) bool {
+	switch path {
 	case "/v1/chat/completions", "/v1/completions", "/v1/messages", "/v1/responses", "/v1/responses/compact":
+		return true
 	default:
 		// Existing Gemini wildcard routes select generation from the validated
 		// request, and the adaptor constructs the upstream action itself. Checking
 		// just a URL action suffix would leave alternate accepted spellings unguarded.
 		generation, ok := info.Request.(*dto.GeminiChatRequest)
-		if !ok || generation == nil || (!strings.HasPrefix(c.Request.URL.Path, "/v1beta/models/") && !strings.HasPrefix(c.Request.URL.Path, "/v1/models/")) {
-			return nil
-		}
+		return ok && generation != nil && (strings.HasPrefix(path, "/v1beta/models/") || strings.HasPrefix(path, "/v1/models/"))
 	}
-	session, _ := info.Billing.(*BillingSession)
-	return session
 }
 
 // Ordinary text dispatch preserves evidence on existing writer rows before

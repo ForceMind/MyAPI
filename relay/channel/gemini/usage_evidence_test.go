@@ -52,13 +52,18 @@ func TestGeminiStreamActualUsageRequiresTerminalEvidence(t *testing.T) {
 			}
 			body.WriteString("data: [DONE]\n\n")
 			usage, apiErr := geminiStreamHandler(ctx, info, &http.Response{Body: io.NopCloser(strings.NewReader(body.String()))}, func(string, *dto.GeminiChatResponse) bool { return true })
-			if tc.name == "malformed tail" {
+			switch tc.name {
+			case "nonterminal", "new candidate after terminal", "unfinished second candidate":
+				require.NotNil(t, apiErr)
+				assert.True(t, types.IsSkipRetryError(apiErr))
+				assert.Equal(t, http.StatusBadGateway, apiErr.StatusCode)
+			case "malformed tail":
 				require.NotNil(t, apiErr)
 				assert.True(t, types.IsSkipRetryError(apiErr))
 				assert.Equal(t, http.StatusBadGateway, apiErr.StatusCode)
 				require.NotNil(t, usage)
 				assert.Equal(t, 15, usage.TotalTokens)
-			} else {
+			default:
 				require.Nil(t, apiErr)
 			}
 			require.NotNil(t, usage)
