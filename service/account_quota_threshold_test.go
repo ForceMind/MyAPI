@@ -39,7 +39,7 @@ func TestAccountThresholdRoutingSkipsLowAndUnsupportedChannels(t *testing.T) {
 	recordThresholdAccount(t, db, 7101, "threshold-a", "low-a", 90, now)
 	recordThresholdAccount(t, db, 7102, "threshold-b", "healthy-b", 10, now)
 	ctx := common.WithAccountQuotaThreshold(context.Background(), common.AccountQuotaThreshold{MinimumRemainingBPS: 2000, MaxAgeSeconds: 300})
-	selected, err := getRandomQuotaSatisfiedChannel(ctx, "default", "gpt-5-codex", 0, "/v1/responses")
+	selected, err := getRandomQuotaSatisfiedChannel(ctx, "default", "gpt-5-codex", 0, "/v1/responses", nil)
 	require.NoError(t, err)
 	require.NotNil(t, selected)
 	assert.Equal(t, 7102, selected.Id)

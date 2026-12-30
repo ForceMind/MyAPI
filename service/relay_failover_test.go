@@ -85,7 +85,7 @@ func TestRelayFailoverSelectionKeepsHealthyPeerAndSameTarget(t *testing.T) {
 	common.SetContextKey(c, constant.ContextKeyChannelKey, "healthy")
 	state.StartAttempt(c)
 	state.FinishAttempt(c, "retryable_refusal", 429, true)
-	selected, err := getRandomQuotaSatisfiedChannel(c.Request.Context(), "default", "public", 99, "/v1/chat/completions")
+	selected, err := getRandomQuotaSatisfiedChannel(c.Request.Context(), "default", "public", 99, "/v1/chat/completions", c)
 	require.NoError(t, err)
 	assert.Nil(t, selected, "exhausted candidates must not loop back to the last tier")
 }

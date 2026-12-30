@@ -196,6 +196,50 @@ type channelRoutingPreviewTier struct {
 	Channels      []channelRoutingPreviewCandidate `json:"channels"`
 }
 
+func GetChannelDistribution(c *gin.Context) {
+	group, name := strings.TrimSpace(c.Query("group")), strings.TrimSpace(c.Query("model"))
+	start, startErr := strconv.ParseInt(c.Query("start_time"), 10, 64)
+	end, endErr := strconv.ParseInt(c.Query("end_time"), 10, 64)
+	if startErr != nil || endErr != nil || start <= 0 || end < start || end-start > 7*86400 ||
+		group == "" || name == "" || len(name) > 256 || len(group) > 256 || strings.EqualFold(group, "auto") {
+		channelRoutingPreviewError(c, http.StatusBadRequest, channelRoutingPreviewInvalidParamsCode, i18n.MsgInvalidParams)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	result, err := model.GetChannelDistribution(ctx, model.LOG_DB, group, name, start, end)
+	if errors.Is(err, model.ErrDistributionRange) {
+		channelRoutingPreviewError(c, http.StatusBadRequest, "distribution_range", i18n.MsgInvalidParams)
+		return
+	}
+	if err != nil {
+		channelRoutingPreviewError(c, http.StatusInternalServerError, channelRoutingPreviewDatabaseErrorCode, i18n.MsgDatabaseError)
+		return
+	}
+	common.ApiSuccess(c, result)
+}
+
+func GetCodexRefreshHistory(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		channelRoutingPreviewError(c, http.StatusBadRequest, channelRoutingPreviewInvalidParamsCode, i18n.MsgInvalidParams)
+		return
+	}
+	channel, err := model.GetChannelById(id, false)
+	if err != nil || channel == nil || channel.Type != constant.ChannelTypeCodex {
+		channelRoutingPreviewError(c, http.StatusNotFound, channelRoutingPreviewInvalidParamsCode, i18n.MsgInvalidParams)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	events, more, err := model.ListCodexRefreshHistory(ctx, model.LOG_DB, id)
+	if err != nil {
+		channelRoutingPreviewError(c, http.StatusInternalServerError, channelRoutingPreviewDatabaseErrorCode, i18n.MsgDatabaseError)
+		return
+	}
+	common.ApiSuccess(c, gin.H{"events": events, "more": more})
+}
+
 func GetChannelRoutingPreview(c *gin.Context) {
 	group := strings.TrimSpace(c.Query("group"))
 	modelName := strings.TrimSpace(c.Query("model"))
@@ -752,7 +796,7 @@ func RefreshCodexChannelCredential(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
 
-	oauthKey, ch, err := service.RefreshCodexChannelCredential(ctx, channelId, service.CodexCredentialRefreshOptions{ResetCaches: true})
+	oauthKey, ch, err := service.RefreshCodexChannelCredential(ctx, channelId, service.CodexCredentialRefreshOptions{Source: "manual", ResetCaches: true})
 	if err != nil {
 		common.SysError("failed to refresh codex channel credential: " + err.Error())
 		if errors.Is(err, service.ErrCodexCredentialSubjectUnknown) {

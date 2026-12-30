@@ -27,6 +27,8 @@ type codexCredentialRefreshLease struct {
 }
 
 type CodexCredentialRefreshOptions struct {
+	Source string
+
 	// ResetCaches is retained for caller compatibility. Credential persistence
 	// now updates the affected channel cache entry directly, so a full cache
 	// rebuild is neither required nor performed here.
@@ -93,6 +95,7 @@ func RefreshCodexChannelCredential(ctx context.Context, channelID int, opts Code
 	defer finish()
 	var oauthKey *CodexOAuthKey
 	var channel *model.Channel
+	var reused, attempted bool
 	err = model.WithChannelCredentialUpdateGate(ctx, channelID, func(gateCtx context.Context) error {
 		lease, err := acquireCodexCredentialRefreshLease(gateCtx, channelID)
 		if err != nil {
@@ -128,6 +131,7 @@ func RefreshCodexChannelCredential(ctx context.Context, channelID int, opts Code
 			}
 			oauthKey = currentKey
 			channel = current
+			reused = true
 			return nil
 		}
 		if strings.TrimSpace(currentKey.RefreshToken) == "" {
@@ -144,6 +148,7 @@ func RefreshCodexChannelCredential(ctx context.Context, channelID int, opts Code
 		persisted := false
 		defer func() { migration.finish(gateCtx, persisted) }()
 		refreshCtx, refreshCancel := context.WithTimeout(gateCtx, 10*time.Second)
+		attempted = true
 		res, err := RefreshCodexOAuthTokenWithProxy(refreshCtx, currentKey.RefreshToken, current.GetSetting().Proxy)
 		refreshCancel()
 		if err != nil {
@@ -200,6 +205,10 @@ func RefreshCodexChannelCredential(ctx context.Context, channelID int, opts Code
 		channel = current
 		return nil
 	})
+	if opts.Source == "" {
+		opts.Source = "on_demand"
+	}
+	recordCodexRefresh(ctx, channelID, opts.Source, oauthKey, reused, attempted, err)
 	if err != nil {
 		return nil, nil, err
 	}

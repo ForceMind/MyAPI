@@ -114,7 +114,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			if !slices.Contains(autoGroups, selectedGroup) {
 				return nil, selectedGroup, nil
 			}
-			channel, err := getRandomQuotaSatisfiedChannel(routingCtx, selectedGroup, param.ModelName, param.GetRetry(), param.RequestPath)
+			channel, err := getRandomQuotaSatisfiedChannel(routingCtx, selectedGroup, param.ModelName, param.GetRetry(), param.RequestPath, param.Ctx)
 			if state, ok := routingCtx.Value(assignedAccessRoutingContextKey{}).(AssignedAccessState); ok && state.Assigned() && channel == nil && err == nil {
 				err = ErrAssignedAccessDenied
 			}
@@ -139,7 +139,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			}
 			logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
 
-			channel, err = getRandomQuotaSatisfiedChannel(routingCtx, autoGroup, param.ModelName, priorityRetry, param.RequestPath)
+			channel, err = getRandomQuotaSatisfiedChannel(routingCtx, autoGroup, param.ModelName, priorityRetry, param.RequestPath, param.Ctx)
 			if err != nil {
 				return nil, autoGroup, err
 			}
@@ -180,7 +180,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			break
 		}
 	} else {
-		channel, err = getRandomQuotaSatisfiedChannel(routingCtx, param.TokenGroup, param.ModelName, param.GetRetry(), param.RequestPath)
+		channel, err = getRandomQuotaSatisfiedChannel(routingCtx, param.TokenGroup, param.ModelName, param.GetRetry(), param.RequestPath, param.Ctx)
 		if err != nil {
 			return nil, param.TokenGroup, err
 		}

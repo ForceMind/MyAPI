@@ -197,12 +197,18 @@ func TestCodexChatSessionKeepsIdentityAcrossShorterHistoryAndCacheMiss(t *testin
 		}
 		require.NoError(t, common.UnmarshalJsonStr(logs[0].Other, &metadata))
 		binding := "new"
+		decision := &common.ChannelDecision{
+			ChannelID: f.channelID, Group: "default", Kind: "weighted",
+			Candidates: []common.ChannelCandidate{{ChannelID: f.channelID, Weight: 1, Share: 1, Reason: "selected"}},
+		}
 		if id == nextID {
 			binding = "reused"
+			decision = &common.ChannelDecision{ChannelID: f.channelID, Group: "default", Kind: "reused"}
 		}
 		require.Equal(t, &common.ModelAudit{
 			Requested: codexTwinModel, Sent: codexTwinModel, Returned: codexTwinModel, Status: "match",
 			Codex: &common.CodexDispatch{ChannelID: f.channelID, Binding: binding, CacheKeyScoped: common.GetPointer(true)},
+			Route: decision,
 		}, metadata.Admin.Audit)
 		require.NotNil(t, other.Evidence.Cache)
 		require.Equal(t, want, *other.Evidence.Cache)

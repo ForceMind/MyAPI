@@ -138,6 +138,8 @@ func TestValidateTrustedCodexCredentialContinuityRequiresSameSubject(t *testing.
 }
 
 func TestRefreshCodexChannelCredentialPersistsRotatedTokenAfterRequestCancellation(t *testing.T) {
+	previousLogs := model.LOG_DB
+	t.Cleanup(func() { model.LOG_DB = previousLogs })
 	previousDB := model.DB
 	previousMemoryCacheEnabled := common.MemoryCacheEnabled
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
@@ -150,6 +152,8 @@ func TestRefreshCodexChannelCredentialPersistsRotatedTokenAfterRequestCancellati
 		common.MemoryCacheEnabled = previousMemoryCacheEnabled
 	})
 
+	require.NoError(t, db.AutoMigrate(&model.Log{}))
+	model.LOG_DB = db
 	channel := &model.Channel{
 		Type: constant.ChannelTypeCodex,
 		Name: "refresh-cancellation-fixture",
@@ -182,10 +186,21 @@ func TestRefreshCodexChannelCredentialPersistsRotatedTokenAfterRequestCancellati
 		}, nil
 	})
 
-	refreshed, _, err := RefreshCodexChannelCredential(ctx, channel.Id, CodexCredentialRefreshOptions{ResetCaches: true})
+	refreshed, _, err := RefreshCodexChannelCredential(ctx, channel.Id, CodexCredentialRefreshOptions{Source: "scheduled", ResetCaches: true})
 
 	require.NoError(t, err)
 	require.NotNil(t, refreshed)
+	history, more, err := model.ListCodexRefreshHistory(t.Context(), db, channel.Id)
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+	assert.False(t, more)
+	assert.Equal(t, "scheduled", history[0].Source)
+	assert.Equal(t, "success", history[0].Result)
+	assert.Positive(t, history[0].Expires)
+	var saved model.Log
+	require.NoError(t, db.First(&saved).Error)
+	assert.NotContains(t, saved.Other, "new-refresh")
+	assert.NotContains(t, saved.Other, "account-123456")
 	assert.Equal(t, "new-refresh", refreshed.RefreshToken)
 	var stored model.Channel
 	require.NoError(t, db.First(&stored, channel.Id).Error)

@@ -673,7 +673,7 @@ func listFullContentLogFiles(dir string) (FullContentLogFileStats, error) {
 func matchesFullContentLogQuery(summary FullContentLogSummary, query fullContentLogQuery) bool {
 	if query.Consistency != "" {
 		status := "unrecorded"
-		if summary.ModelAudit != nil {
+		if summary.ModelAudit != nil && summary.ModelAudit.Status != "" {
 			status = summary.ModelAudit.Status
 		}
 		if query.Consistency != status {

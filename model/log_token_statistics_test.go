@@ -184,6 +184,7 @@ func TestLogTokenStatisticsConfiguredDatabases(t *testing.T) {
 			}
 			require.NoError(t, db.AutoMigrate(&Log{}, &BillingLogProjectionIdentity{}))
 			logTokenStatisticsContract(t, db)
+			channelObservationsContract(t, db)
 		})
 	}
 }

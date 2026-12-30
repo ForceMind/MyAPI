@@ -307,6 +307,7 @@ func RefreshCodexChannelCredentialElement(ctx context.Context, channelID int, ex
 	}
 	defer finish()
 	var refreshed *CodexOAuthKey
+	attempted := false
 	err = model.WithChannelCredentialUpdateGate(ctx, channelID, func(gateCtx context.Context) error {
 		lease, err := acquireCodexCredentialRefreshLease(gateCtx, channelID)
 		if err != nil {
@@ -353,6 +354,7 @@ func RefreshCodexChannelCredentialElement(ctx context.Context, channelID int, ex
 		persisted := false
 		defer func() { migration.finish(gateCtx, persisted) }()
 		refreshCtx, cancel := context.WithTimeout(gateCtx, 10*time.Second)
+		attempted = true
 		result, err := RefreshCodexOAuthTokenWithProxy(refreshCtx, key.RefreshToken, proxyURL)
 		cancel()
 		if err != nil {
@@ -398,6 +400,7 @@ func RefreshCodexChannelCredentialElement(ctx context.Context, channelID int, ex
 		refreshed = key
 		return nil
 	})
+	recordCodexRefresh(ctx, channelID, "on_demand", refreshed, false, attempted, err)
 	return refreshed, err
 }
 

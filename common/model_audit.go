@@ -20,11 +20,12 @@ type CodexDispatch struct {
 // ModelAudit is log-only evidence from one attempt. It is never a source
 // for pricing, route selection or a response sent to the client.
 type ModelAudit struct {
-	Requested string         `json:"requested,omitempty"`
-	Sent      string         `json:"sent"`
-	Returned  string         `json:"returned,omitempty"`
-	Status    string         `json:"model_consistency"`
-	Codex     *CodexDispatch `json:"codex,omitempty"`
+	Requested string           `json:"requested,omitempty"`
+	Sent      string           `json:"sent"`
+	Returned  string           `json:"returned,omitempty"`
+	Status    string           `json:"model_consistency,omitempty"`
+	Codex     *CodexDispatch   `json:"codex,omitempty"`
+	Route     *ChannelDecision `json:"route,omitempty"`
 }
 
 const modelAuditKey = "relay_model_audit"
@@ -59,6 +60,7 @@ func OutboundModel(body []byte) string {
 
 func ResetModelAudit(c *gin.Context) {
 	c.Set(modelAuditKey, nil)
+	c.Set(channelDecisionKey, nil)
 }
 
 // RecordModelDispatch is called after receiving an upstream HTTP response,
@@ -75,7 +77,9 @@ func ModelAuditSnapshot(c *gin.Context) *ModelAudit {
 	}
 	v, _ := c.Get(modelAuditKey)
 	a, ok := v.(ModelAudit)
-	if !ok {
+	decision, _ := c.Get(channelDecisionKey)
+	a.Route, _ = decision.(*ChannelDecision)
+	if !ok && a.Route == nil {
 		return nil
 	}
 	return &a

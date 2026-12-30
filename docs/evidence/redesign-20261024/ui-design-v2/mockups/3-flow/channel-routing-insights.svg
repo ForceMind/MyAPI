@@ -1,0 +1,205 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1584 1122" width="1584" height="1122" font-family="'Microsoft YaHei UI','PingFang SC','Noto Sans CJK SC',sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">MyAPI 渠道分配、请求选路与续期历史视觉方案</title>
+<desc id="desc">三个已有管理员入口的示例，展示首次加权分配占比、单次请求选路原因和连接续期历史。图中使用虚构数据。</desc>
+<rect x="0" y="0" width="1584" height="1122" rx="0" fill="#F3F6FC" stroke="none" stroke-width="1"/>
+<text x="40" y="44" font-size="30" font-weight="700" fill="#1746EE" text-anchor="start" dominant-baseline="central">MyAPI</text>
+<line x1="165" x2="165" y1="30" y2="58" stroke="#CAD5E8" stroke-width="1.3" stroke-linecap="round"/>
+<text x="189" y="44" font-size="23" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">渠道分配与请求选路</text>
+<text x="1426" y="44" font-size="16" font-weight="400" fill="#51617F" text-anchor="end" dominant-baseline="central">管理员视图</text>
+<rect x="1445" y="29" width="97" height="30" rx="8" fill="#E6ECF6" stroke="none" stroke-width="1"/>
+<text x="1493.5" y="44" font-size="14" font-weight="700" fill="#51617F" text-anchor="middle" dominant-baseline="central">示例数据</text>
+<rect x="40" y="87" width="945" height="605" rx="16" fill="#FFFFFF" stroke="#D9E3F3" stroke-width="1"/>
+<text x="68" y="121" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">上游</text>
+<line x1="117" x2="122" y1="116" y2="121" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="122" x2="117" y1="121" y2="126" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<text x="139" y="121" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">连接</text>
+<line x1="187" x2="192" y1="116" y2="121" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="192" x2="187" y1="121" y2="126" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<text x="210" y="121" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">路由预览</text>
+<text x="68" y="171" font-size="26" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">渠道分配</text>
+<rect x="323" y="151" width="156" height="40" rx="8" fill="#FFFFFF" stroke="#CFDAED" stroke-width="1"/>
+<text x="337" y="171" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">最近 24 小时</text>
+<line x1="454" x2="459" y1="169" y2="174" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="459" x2="464" y1="174" y2="169" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<rect x="490" y="151" width="130" height="40" rx="8" fill="#FFFFFF" stroke="#CFDAED" stroke-width="1"/>
+<text x="504" y="171" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">默认分组</text>
+<line x1="595" x2="600" y1="169" y2="174" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="600" x2="605" y1="174" y2="169" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<rect x="631" y="151" width="217" height="40" rx="8" fill="#FFFFFF" stroke="#CFDAED" stroke-width="1"/>
+<text x="645" y="171" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">gpt-6.3-astra</text>
+<line x1="823" x2="828" y1="169" y2="174" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="828" x2="833" y1="174" y2="169" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<rect x="859" y="151" width="98" height="40" rx="8" fill="#1746EE" stroke="none" stroke-width="1"/>
+<text x="908" y="171" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">查询</text>
+<rect x="68" y="216" width="888" height="100" rx="11" fill="#F6F8FD" stroke="none" stroke-width="1"/>
+<text x="92" y="242" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">首次加权分配</text>
+<text x="92" y="283" font-size="32" font-weight="700" fill="#1746EE" text-anchor="start" dominant-baseline="central">44</text>
+<line x1="290" x2="290" y1="236" y2="296" stroke="#D9E3F3" stroke-width="1" stroke-linecap="round"/>
+<text x="314" y="242" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">复用原会话</text>
+<text x="314" y="283" font-size="32" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">127</text>
+<line x1="512" x2="512" y1="236" y2="296" stroke="#D9E3F3" stroke-width="1" stroke-linecap="round"/>
+<text x="536" y="242" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">发送前切换</text>
+<text x="536" y="283" font-size="32" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">2</text>
+<line x1="734" x2="734" y1="236" y2="296" stroke="#D9E3F3" stroke-width="1" stroke-linecap="round"/>
+<text x="758" y="242" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">指定渠道</text>
+<text x="758" y="283" font-size="32" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">1</text>
+<text x="68" y="356" font-size="19" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">新会话分配占比</text>
+<text x="236" y="357" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">共 44 次</text>
+<rect x="674" y="351" width="18" height="10" rx="3" fill="#1746EE" stroke="none" stroke-width="1"/>
+<text x="702" y="356" font-size="14" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">实际占比</text>
+<line x1="799" x2="799" y1="348" y2="364" stroke="#111D36" stroke-width="2.5" stroke-linecap="round"/>
+<text x="812" y="356" font-size="14" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">按当时权重预期</text>
+<rect x="68" y="384" width="888" height="41" rx="6" fill="#F6F8FD" stroke="none" stroke-width="1"/>
+<text x="83" y="404" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">渠道</text>
+<text x="208" y="404" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">首次</text>
+<text x="301" y="404" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">复用</text>
+<text x="384" y="404" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">切换</text>
+<text x="468" y="404" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">指定</text>
+<text x="552" y="404" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">实际分配</text>
+<text x="780" y="404" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">实际</text>
+<text x="879" y="404" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">预期</text>
+<rect x="82" y="446" width="40" height="32" rx="8" fill="#EDF3FF" stroke="none" stroke-width="1"/>
+<text x="102" y="462" font-size="15" font-weight="700" fill="#1746EE" text-anchor="middle" dominant-baseline="central">#2</text>
+<text x="132" y="462" font-size="15" font-weight="700" fill="#293955" text-anchor="start" dominant-baseline="central">plus</text>
+<text x="212" y="462" font-size="17" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">39</text>
+<text x="305" y="462" font-size="17" font-weight="400" fill="#111D36" text-anchor="start" dominant-baseline="central">111</text>
+<text x="390" y="462" font-size="17" font-weight="400" fill="#111D36" text-anchor="start" dominant-baseline="central">1</text>
+<text x="473" y="462" font-size="17" font-weight="400" fill="#111D36" text-anchor="start" dominant-baseline="central">1</text>
+<rect x="552" y="457" width="202" height="10" rx="5" fill="#E6ECF9" stroke="none" stroke-width="1"/>
+<rect x="552" y="457" width="179" height="10" rx="5" fill="#1746EE" stroke="none" stroke-width="1"/>
+<line x1="736" x2="736" y1="453" y2="471" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+<line x1="736" x2="736" y1="454" y2="470" stroke="#111D36" stroke-width="2.6" stroke-linecap="round"/>
+<text x="776" y="462" font-size="16" font-weight="700" fill="#1746EE" text-anchor="start" dominant-baseline="central">88.6%</text>
+<text x="874" y="462" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">90.9%</text>
+<line x1="80" x2="945" y1="495" y2="495" stroke="#E7EDF6" stroke-width="1" stroke-linecap="round"/>
+<rect x="82" y="513" width="40" height="32" rx="8" fill="#F6F8FD" stroke="none" stroke-width="1"/>
+<text x="102" y="529" font-size="15" font-weight="700" fill="#51617F" text-anchor="middle" dominant-baseline="central">#3</text>
+<text x="132" y="529" font-size="15" font-weight="700" fill="#293955" text-anchor="start" dominant-baseline="central">plus</text>
+<text x="212" y="529" font-size="17" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">5</text>
+<text x="305" y="529" font-size="17" font-weight="400" fill="#111D36" text-anchor="start" dominant-baseline="central">16</text>
+<text x="390" y="529" font-size="17" font-weight="400" fill="#111D36" text-anchor="start" dominant-baseline="central">1</text>
+<text x="473" y="529" font-size="17" font-weight="400" fill="#111D36" text-anchor="start" dominant-baseline="central">0</text>
+<rect x="552" y="524" width="202" height="10" rx="5" fill="#E6ECF9" stroke="none" stroke-width="1"/>
+<rect x="552" y="524" width="23" height="10" rx="5" fill="#1746EE" stroke="none" stroke-width="1"/>
+<line x1="570" x2="570" y1="520" y2="538" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+<line x1="570" x2="570" y1="521" y2="537" stroke="#111D36" stroke-width="2.6" stroke-linecap="round"/>
+<text x="776" y="529" font-size="16" font-weight="700" fill="#1746EE" text-anchor="start" dominant-baseline="central">11.4%</text>
+<text x="874" y="529" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">9.1%</text>
+<line x1="80" x2="945" y1="562" y2="562" stroke="#E7EDF6" stroke-width="1" stroke-linecap="round"/>
+<rect x="82" y="580" width="40" height="32" rx="8" fill="#F6F8FD" stroke="none" stroke-width="1"/>
+<text x="102" y="596" font-size="15" font-weight="700" fill="#51617F" text-anchor="middle" dominant-baseline="central">#1</text>
+<text x="132" y="596" font-size="15" font-weight="700" fill="#293955" text-anchor="start" dominant-baseline="central">plus</text>
+<text x="212" y="596" font-size="17" font-weight="700" fill="#61708B" text-anchor="start" dominant-baseline="central">0</text>
+<text x="305" y="596" font-size="17" font-weight="400" fill="#61708B" text-anchor="start" dominant-baseline="central">0</text>
+<text x="390" y="596" font-size="17" font-weight="400" fill="#61708B" text-anchor="start" dominant-baseline="central">0</text>
+<text x="473" y="596" font-size="17" font-weight="400" fill="#61708B" text-anchor="start" dominant-baseline="central">0</text>
+<text x="552" y="596" font-size="15" font-weight="400" fill="#61708B" text-anchor="start" dominant-baseline="central">未参与该模型分配</text>
+<text x="790" y="596" font-size="15" font-weight="400" fill="#61708B" text-anchor="start" dominant-baseline="central">—</text>
+<text x="888" y="596" font-size="15" font-weight="400" fill="#61708B" text-anchor="start" dominant-baseline="central">—</text>
+<line x1="80" x2="945" y1="629" y2="629" stroke="#E7EDF6" stroke-width="1" stroke-linecap="round"/>
+<circle cx="84" cy="659" r="9" fill="#DAE6FF"/>
+<text x="84" y="659" font-size="14" font-weight="700" fill="#1746EE" text-anchor="middle" dominant-baseline="central">i</text>
+<text x="104" y="659" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">仅比较首次加权分配。复用、切换和指定单独统计。</text>
+<text x="921" y="659" font-size="15" font-weight="700" fill="#1746EE" text-anchor="end" dominant-baseline="central">查看相关请求</text>
+<line x1="934" x2="939" y1="654" y2="659" stroke="#1746EE" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="939" x2="934" y1="659" y2="664" stroke="#1746EE" stroke-width="1.6" stroke-linecap="round"/>
+<rect x="40" y="714" width="945" height="342" rx="16" fill="#FFFFFF" stroke="#D9E3F3" stroke-width="1"/>
+<text x="68" y="747" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">上游</text>
+<line x1="117" x2="122" y1="742" y2="747" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="122" x2="117" y1="747" y2="752" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<text x="139" y="747" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">连接</text>
+<line x1="187" x2="192" y1="742" y2="747" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="192" x2="187" y1="747" y2="752" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<text x="210" y="747" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">#2  plus</text>
+<line x1="290" x2="295" y1="742" y2="747" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="295" x2="290" y1="747" y2="752" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<text x="311" y="747" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">历史</text>
+<text x="68" y="793" font-size="23" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">续期历史</text>
+<rect x="694" y="772" width="127" height="40" rx="8" fill="#FFFFFF" stroke="#CFDAED" stroke-width="1"/>
+<text x="708" y="792" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">全部来源</text>
+<line x1="796" x2="801" y1="790" y2="795" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="801" x2="806" y1="795" y2="790" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<rect x="832" y="772" width="124" height="40" rx="8" fill="#FFFFFF" stroke="#CFDAED" stroke-width="1"/>
+<text x="846" y="792" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">全部结果</text>
+<line x1="931" x2="936" y1="790" y2="795" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="936" x2="941" y1="795" y2="790" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="68" x2="956" y1="831" y2="831" stroke="#E7EDF6" stroke-width="1" stroke-linecap="round"/>
+<line x1="84" x2="84" y1="866" y2="1009" stroke="#D9E3F3" stroke-width="2" stroke-linecap="round"/>
+<circle cx="84" cy="870" r="10" fill="#FFFFFF"/>
+<circle cx="84" cy="870" r="6" fill="#08764F"/>
+<text x="112" y="870" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">12-29  08:12</text>
+<text x="305" y="870" font-size="16" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">定时续期</text>
+<rect x="469" y="855" width="64" height="30" rx="8" fill="#E5F7EE" stroke="none" stroke-width="1"/>
+<text x="501" y="870" font-size="14" font-weight="700" fill="#08764F" text-anchor="middle" dominant-baseline="central">成功</text>
+<text x="571" y="870" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">有效期延至 01-08  08:12</text>
+<line x1="110" x2="945" y1="905" y2="905" stroke="#E7EDF6" stroke-width="1" stroke-linecap="round"/>
+<circle cx="84" cy="940" r="10" fill="#FFFFFF"/>
+<circle cx="84" cy="940" r="6" fill="#A64C0D"/>
+<text x="112" y="940" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">12-29  08:02</text>
+<text x="305" y="940" font-size="16" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">定时续期</text>
+<rect x="469" y="925" width="64" height="30" rx="8" fill="#FFF2E5" stroke="none" stroke-width="1"/>
+<text x="501" y="940" font-size="14" font-weight="700" fill="#A64C0D" text-anchor="middle" dominant-baseline="central">失败</text>
+<text x="571" y="940" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">上游响应超时</text>
+<line x1="110" x2="945" y1="975" y2="975" stroke="#E7EDF6" stroke-width="1" stroke-linecap="round"/>
+<circle cx="84" cy="1010" r="10" fill="#FFFFFF"/>
+<circle cx="84" cy="1010" r="6" fill="#08764F"/>
+<text x="112" y="1010" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">12-19  10:36</text>
+<text x="305" y="1010" font-size="16" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">手动续期</text>
+<rect x="469" y="995" width="64" height="30" rx="8" fill="#E5F7EE" stroke="none" stroke-width="1"/>
+<text x="501" y="1010" font-size="14" font-weight="700" fill="#08764F" text-anchor="middle" dominant-baseline="central">成功</text>
+<text x="571" y="1010" font-size="16" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">有效期延至 12-30  10:36</text>
+<rect x="1007" y="87" width="537" height="969" rx="16" fill="#FFFFFF" stroke="#D9E3F3" stroke-width="1"/>
+<text x="1037" y="121" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">请求</text>
+<line x1="1086" x2="1091" y1="116" y2="121" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="1091" x2="1086" y1="121" y2="126" stroke="#61708B" stroke-width="1.6" stroke-linecap="round"/>
+<text x="1108" y="121" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">日志详情</text>
+<line x1="1490" x2="1504" y1="114" y2="128" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<line x1="1490" x2="1504" y1="128" y2="114" stroke="#51617F" stroke-width="1.6" stroke-linecap="round"/>
+<text x="1037" y="171" font-size="23" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">这次为什么选了 2 号？</text>
+<rect x="1037" y="202" width="126" height="30" rx="8" fill="#EDF3FF" stroke="none" stroke-width="1"/>
+<text x="1100" y="217" font-size="14" font-weight="700" fill="#1746EE" text-anchor="middle" dominant-baseline="central">首次加权分配</text>
+<text x="1181" y="217" font-size="15" font-weight="400" fill="#61708B" text-anchor="start" dominant-baseline="central">12-29  14:32:08</text>
+<line x1="1037" x2="1514" y1="254" y2="254" stroke="#E7EDF6" stroke-width="1" stroke-linecap="round"/>
+<text x="1037" y="289" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">请求模型</text>
+<text x="1512" y="289" font-size="17" font-weight="700" fill="#111D36" text-anchor="end" dominant-baseline="central">gpt-6.3-astra</text>
+<text x="1037" y="334" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">分组</text>
+<text x="1512" y="334" font-size="17" font-weight="700" fill="#111D36" text-anchor="end" dominant-baseline="central">默认分组</text>
+<text x="1037" y="379" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">实际渠道</text>
+<text x="1512" y="379" font-size="17" font-weight="700" fill="#111D36" text-anchor="end" dominant-baseline="central">#2  plus</text>
+<line x1="1037" x2="1514" y1="415" y2="415" stroke="#E7EDF6" stroke-width="1" stroke-linecap="round"/>
+<text x="1037" y="453" font-size="19" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">当次候选渠道</text>
+<rect x="1037" y="480" width="477" height="109" rx="10" fill="#F1F6FF" stroke="#C5D9FF" stroke-width="1"/>
+<rect x="1053" y="494" width="40" height="32" rx="8" fill="#EDF3FF" stroke="none" stroke-width="1"/>
+<text x="1073" y="510" font-size="15" font-weight="700" fill="#1746EE" text-anchor="middle" dominant-baseline="central">#2</text>
+<text x="1104" y="510" font-size="17" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">plus</text>
+<rect x="1420" y="495" width="76" height="30" rx="8" fill="#E5F7EE" stroke="none" stroke-width="1"/>
+<text x="1458" y="510" font-size="14" font-weight="700" fill="#08764F" text-anchor="middle" dominant-baseline="central">已选中</text>
+<text x="1055" y="554" font-size="15" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">优先级 10</text>
+<text x="1173" y="554" font-size="15" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">权重 200</text>
+<text x="1494" y="554" font-size="16" font-weight="700" fill="#1746EE" text-anchor="end" dominant-baseline="central">预期 90.9%</text>
+<rect x="1053" y="612" width="40" height="32" rx="8" fill="#F6F8FD" stroke="none" stroke-width="1"/>
+<text x="1073" y="628" font-size="15" font-weight="700" fill="#51617F" text-anchor="middle" dominant-baseline="central">#3</text>
+<text x="1104" y="628" font-size="17" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">plus</text>
+<rect x="1406" y="613" width="90" height="30" rx="8" fill="#F6F8FD" stroke="none" stroke-width="1"/>
+<text x="1451" y="628" font-size="14" font-weight="700" fill="#51617F" text-anchor="middle" dominant-baseline="central">未抽中</text>
+<text x="1055" y="669" font-size="15" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">优先级 10</text>
+<text x="1173" y="669" font-size="15" font-weight="400" fill="#293955" text-anchor="start" dominant-baseline="central">权重 20</text>
+<text x="1494" y="669" font-size="16" font-weight="700" fill="#293955" text-anchor="end" dominant-baseline="central">预期 9.1%</text>
+<line x1="1047" x2="1506" y1="704" y2="704" stroke="#E7EDF6" stroke-width="1" stroke-linecap="round"/>
+<rect x="1053" y="725" width="40" height="32" rx="8" fill="#F6F8FD" stroke="none" stroke-width="1"/>
+<text x="1073" y="741" font-size="15" font-weight="700" fill="#51617F" text-anchor="middle" dominant-baseline="central">#1</text>
+<text x="1104" y="741" font-size="17" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">plus</text>
+<rect x="1406" y="726" width="90" height="30" rx="8" fill="#F6F8FD" stroke="none" stroke-width="1"/>
+<text x="1451" y="741" font-size="14" font-weight="700" fill="#51617F" text-anchor="middle" dominant-baseline="central">未参与</text>
+<text x="1055" y="780" font-size="16" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">优先级 7，低于本次选用的优先级 10</text>
+<line x1="1037" x2="1514" y1="818" y2="818" stroke="#E7EDF6" stroke-width="1" stroke-linecap="round"/>
+<text x="1037" y="857" font-size="19" font-weight="700" fill="#111D36" text-anchor="start" dominant-baseline="central">会话与缓存</text>
+<text x="1037" y="905" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">会话绑定</text>
+<text x="1512" y="905" font-size="16" font-weight="700" fill="#293955" text-anchor="end" dominant-baseline="central">首次绑定</text>
+<text x="1037" y="955" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">账号切换</text>
+<text x="1512" y="955" font-size="16" font-weight="700" fill="#293955" text-anchor="end" dominant-baseline="central">未切换</text>
+<text x="1037" y="1005" font-size="15" font-weight="400" fill="#51617F" text-anchor="start" dominant-baseline="central">缓存键</text>
+<text x="1512" y="1005" font-size="16" font-weight="700" fill="#08764F" text-anchor="end" dominant-baseline="central">已按账号和会话隔离</text>
+<text x="41" y="1088" font-size="15" font-weight="400" fill="#61708B" text-anchor="start" dominant-baseline="central">三个现有入口的局部预览</text>
+<text x="1543" y="1088" font-size="15" font-weight="400" fill="#61708B" text-anchor="end" dominant-baseline="central">调用记录与请求正文 / SSE 共用同一份选路详情</text>
+</svg>

@@ -55,6 +55,8 @@ func TestChannelQuotaChangesRouteUsesReadPermission(t *testing.T) {
 
 func TestChannelRoutingPreviewRouteUsesReadPermission(t *testing.T) {
 	assertChannelRoutePermission(t, http.MethodGet, "/routing-preview", authz.ChannelRead, controller.GetChannelRoutingPreview)
+	assertChannelRoutePermission(t, http.MethodGet, "/distribution", authz.ChannelRead, controller.GetChannelDistribution)
+	assertChannelRoutePermission(t, http.MethodGet, "/:id/codex/refresh/history", authz.ChannelRead, controller.GetCodexRefreshHistory)
 }
 
 func TestCodexLocalAuthRoutesUseSensitiveWritePermission(t *testing.T) {

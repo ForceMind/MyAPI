@@ -122,7 +122,7 @@ func runCodexCredentialAutoRefreshOnce() {
 
 			refreshCtx, cancel := context.WithTimeout(ctx, codexCredentialRefreshTimeout)
 			expectedKey := ch.Key
-			newKey, _, err := RefreshCodexChannelCredential(refreshCtx, ch.Id, CodexCredentialRefreshOptions{ExpectedKey: &expectedKey})
+			newKey, _, err := RefreshCodexChannelCredential(refreshCtx, ch.Id, CodexCredentialRefreshOptions{Source: "scheduled", ExpectedKey: &expectedKey})
 			cancel()
 			if errors.Is(err, model.ErrCodexMigrationPaused) {
 				continue

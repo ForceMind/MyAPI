@@ -669,6 +669,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if resp == nil {
 		return nil, errors.New("resp is nil")
 	}
+	service.ObserveChannelDispatch(c, info)
 	service.ObserveTextUsageDispatchResponse(info, resp.StatusCode)
 	service.ObserveRelayFailoverResponse(c, resp.StatusCode)
 	if common2.DebugEnabled {

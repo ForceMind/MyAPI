@@ -9,6 +9,7 @@ import (
 
 	"github.com/ForceMind/MyAPI/constant"
 	"github.com/ForceMind/MyAPI/model"
+	"github.com/gin-gonic/gin"
 )
 
 var ErrCodexQuotaRoutingUnavailable = errors.New("Codex quota routing state is unavailable")
@@ -118,7 +119,7 @@ func evaluateRelayRoutingCandidate(ctx context.Context, value model.ChannelRouti
 	return value
 }
 
-func getRandomQuotaSatisfiedChannel(ctx context.Context, group, modelName string, retry int, requestPath string) (*model.Channel, error) {
+func getRandomQuotaSatisfiedChannel(ctx context.Context, group, modelName string, retry int, requestPath string, request *gin.Context) (*model.Channel, error) {
 	view, err := GetAvailableChannelRoutingPolicy(ctx, group, modelName, requestPath)
 	if err != nil {
 		return nil, err
@@ -129,6 +130,9 @@ func getRandomQuotaSatisfiedChannel(ctx context.Context, group, modelName string
 	channelID, found, err := model.SelectChannelFromRoutingPolicy(view.Policy, retry)
 	if err != nil || !found {
 		return nil, err
+	}
+	if request != nil {
+		request.Set(weightedSelectionKey, weightedSelection{channelID, view.Policy})
 	}
 	return model.CacheGetChannel(channelID)
 }
