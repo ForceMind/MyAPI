@@ -9,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { createChannelRoutingPercentFormatter } from '@/features/channels/lib/channel-routing'
 import { cn } from '@/lib/utils'
 
 export interface ModelAudit {
@@ -21,7 +22,22 @@ export interface ModelAudit {
     prefix_injected?: boolean
     cache_key_scoped?: boolean
   }
-  model_consistency: 'match' | 'mismatch' | 'variant' | 'conflict' | 'missing'
+  route?: {
+    channel_id: number
+    name?: string
+    group: string
+    kind: 'weighted' | 'reused' | 'switched' | 'specified' | 'retry'
+    truncated?: boolean
+    candidates?: {
+      channel_id: number
+      name?: string
+      priority: number
+      weight: number
+      share: number
+      reason: string
+    }[]
+  }
+  model_consistency?: 'match' | 'mismatch' | 'variant' | 'conflict' | 'missing'
 }
 
 function useConsistencyLabels() {
@@ -175,6 +191,69 @@ function ChannelAffinityDetails({ codex }: { codex?: ModelAudit['codex'] }) {
   )
 }
 
+function ChannelDecisionDetails({ route }: { route?: ModelAudit['route'] }) {
+  const { t, i18n } = useTranslation()
+  if (!route || !Number.isSafeInteger(route.channel_id) || route.channel_id <= 0) {
+    return <p className='text-muted-foreground border-t pt-3'>{t('Selection reason not recorded')}</p>
+  }
+  const kinds = {
+    weighted: t('First weighted assignment'),
+    reused: t('Reused binding'),
+    switched: t('Switched before dispatch'),
+    specified: t('Specified channel'),
+    retry: t('Retry'),
+  }
+  const reasons: Record<string, string> = {
+    selected: t('Selected'),
+    not_drawn: t('Not drawn'),
+    other_tier: t('Different priority tier'),
+    lower_priority: t('Lower priority'),
+    zero_weight: t('Zero effective weight'),
+    account_cooling_down: t('Account cooling down'),
+    account_not_eligible: t('No eligible account'),
+    state_unavailable: t('Account status unavailable'),
+    retry_target_mismatch: t('Retry target mismatch'),
+    request_failed_credentials: t('Excluded from this retry'),
+    excluded: t('Excluded'),
+  }
+  const percent = createChannelRoutingPercentFormatter(i18n.resolvedLanguage || i18n.language)
+  const candidates = Array.isArray(route.candidates) ? route.candidates : []
+  return (
+    <section className='min-w-0 space-y-3 border-t pt-3 wrap-anywhere'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <h4 className='font-semibold'>{t('Why channel #{{id}}?', { id: route.channel_id })}</h4>
+        <span className='bg-primary/10 text-primary rounded-md px-2 py-1 font-medium'>
+          {Object.hasOwn(kinds, route.kind) ? kinds[route.kind] : t('Not recorded')}
+        </span>
+      </div>
+      <p>{t('Group')} · {route.group || t('Not recorded')} · #{route.channel_id} {route.name}</p>
+      {candidates.length > 0 && (
+        <ul className='space-y-2' aria-label={t('Candidates at dispatch')}>
+          {candidates.map((candidate) => (
+            <li
+              key={candidate.channel_id}
+              className={cn('min-w-0 space-y-2 rounded-lg border p-3', candidate.reason === 'selected' && 'border-primary/30 bg-primary/5')}
+            >
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <strong>#{candidate.channel_id} {candidate.name}</strong>
+                <span>{Object.hasOwn(reasons, candidate.reason) ? reasons[candidate.reason] : t('Not recorded')}</span>
+              </div>
+              <div className='text-muted-foreground flex flex-wrap justify-between gap-2 text-xs tabular-nums'>
+                <span>{t('Priority')} {candidate.priority}</span>
+                <span>{t('Weight')} {candidate.weight}</span>
+                {candidate.share > 0 && (
+                  <span>{t('Expected share')} {percent.format(candidate.share)}</span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {route.truncated && <p role='status'>{t('Candidate list truncated')}</p>}
+    </section>
+  )
+}
+
 export function ModelAuditDetails(props: { audit?: ModelAudit; requested?: string }) {
   const { t } = useTranslation()
   const { audit } = props
@@ -197,6 +276,7 @@ export function ModelAuditDetails(props: { audit?: ModelAudit; requested?: strin
           </div>
         ))}
       </dl>
+      <ChannelDecisionDetails route={audit?.route} />
       <ChannelAffinityDetails codex={audit?.codex} />
       <div className='text-muted-foreground space-y-1 border-t pt-2 text-xs'>
         {audit?.model_consistency === 'conflict' && (

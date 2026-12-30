@@ -38,6 +38,52 @@ func setupChannelRoutingPreviewTest(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestSavedChannelObservationsRejectAmbiguousScopesAndKeepCredentialsPrivate(t *testing.T) {
+	db := setupChannelRoutingPreviewTest(t)
+	previousLogs := model.LOG_DB
+	model.LOG_DB = db
+	t.Cleanup(func() { model.LOG_DB = previousLogs })
+	require.NoError(t, db.AutoMigrate(&model.Log{}, &model.BillingLogProjectionIdentity{}))
+	require.NoError(t, db.Create(&model.Channel{Id: 1, Type: constant.ChannelTypeOpenAI, Key: "synthetic-api-key"}).Error)
+	require.NoError(t, db.Create(&model.Channel{Id: 2, Type: constant.ChannelTypeCodex, Key: "synthetic-codex-key"}).Error)
+	require.NoError(t, model.RecordCodexRefresh(t.Context(), db, 2, model.CodexRefreshEvent{
+		Source: "manual", Result: "failed", Reason: "timeout",
+	}))
+	engine := gin.New()
+	engine.GET("/distribution", GetChannelDistribution)
+	engine.GET("/:id/codex/refresh/history", GetCodexRefreshHistory)
+	for _, tc := range []struct {
+		path   string
+		status int
+	}{
+		{"/distribution?group=auto&model=alpha&start_time=1&end_time=2", http.StatusBadRequest},
+		{"/distribution?group=default&model=alpha&start_time=1&end_time=604802", http.StatusBadRequest},
+		{"/distribution?group=default&model=alpha&start_time=1&end_time=604801", http.StatusOK},
+		{"/1/codex/refresh/history", http.StatusNotFound},
+		{"/0/codex/refresh/history", http.StatusBadRequest},
+		{"/2/codex/refresh/history", http.StatusOK},
+	} {
+		recorder := httptest.NewRecorder()
+		engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		require.Equal(t, tc.status, recorder.Code, tc.path)
+		assert.NotContains(t, recorder.Body.String(), "synthetic-")
+		if tc.path == "/2/codex/refresh/history" {
+			var response struct {
+				Data struct {
+					Events []model.CodexRefreshEvent `json:"events"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+			require.Len(t, response.Data.Events, 1)
+			assert.Equal(t, "timeout", response.Data.Events[0].Reason)
+			assert.Equal(t, "manual", response.Data.Events[0].Source)
+		}
+	}
+	var count int64
+	require.NoError(t, db.Model(&model.Log{}).Count(&count).Error)
+	assert.EqualValues(t, 1, count, "history reads must not trigger another refresh")
+}
+
 func TestGetChannelRoutingPreviewReturnsRedactedPolicy(t *testing.T) {
 	setupChannelRoutingPreviewTest(t)
 	priorityHigh := int64(20)

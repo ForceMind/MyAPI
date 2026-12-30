@@ -371,9 +371,13 @@ func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 				var other struct {
 					Admin struct {
 						Attempts []service.RelayAttempt `json:"relay_attempts"`
+						Audit    common.ModelAudit      `json:"model_audit"`
 					} `json:"admin_info"`
 				}
 				require.NoError(t, common.Unmarshal([]byte(log.Other), &other))
+				require.NotNil(t, other.Admin.Audit.Route)
+				require.Equal(t, "switched", other.Admin.Audit.Route.Kind)
+				require.Equal(t, backupID, other.Admin.Audit.Route.ChannelID)
 				require.Len(t, other.Admin.Attempts, 2)
 				require.Equal(t, fixture.channelID, other.Admin.Attempts[0].ChannelID)
 				require.Equal(t, http.StatusForbidden, other.Admin.Attempts[0].Status)

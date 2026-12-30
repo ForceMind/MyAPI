@@ -36,6 +36,7 @@ import type { ChannelTaskReadState } from './channel-task-state'
 import { ChannelQuotaChangesPanel } from './components/channel-quota-changes-panel'
 import { ChannelQuotaEvents } from './components/channel-quota-events'
 import { ChannelRoutingPreview } from './components/channel-routing-preview'
+import { ChannelDistribution } from './components/channel-distribution'
 import { ChannelsDialogs } from './components/channels-dialogs'
 import { ChannelsPrimaryButtons } from './components/channels-primary-buttons'
 import { ChannelsProvider } from './components/channels-provider'
@@ -227,6 +228,9 @@ function ChannelWorkspace(props: { identity: string }) {
             {canRead && visited[item.mode] && <>
               {item.mode === 'quota' && <ChannelQuotaChangesPanel active={active === 'quota'} onReadStateChange={reportQuota} />}
               {item.mode === 'events' && <ChannelQuotaEvents active={active === 'events'} onReadStateChange={reportEvents} />}
+              {item.mode === 'routing' && (user?.role ?? 0) >= ROLE.ADMIN && (
+                <ChannelDistribution active={active === 'routing'} identity={props.identity} />
+              )}
               {item.mode === 'routing' && <ChannelRoutingPreview active={active === 'routing'} onReadStateChange={reportRouting} />}
             </>}
           </section>)}

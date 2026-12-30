@@ -6,6 +6,7 @@ import "github.com/gin-gonic/gin"
 // Shares are probabilities at the time of selection, never billing multipliers.
 type ChannelCandidate struct {
 	ChannelID int     `json:"channel_id"`
+	Name      string  `json:"name,omitempty"`
 	Priority  int64   `json:"priority"`
 	Weight    uint    `json:"weight"`
 	Share     float64 `json:"share"`
@@ -14,6 +15,7 @@ type ChannelCandidate struct {
 
 type ChannelDecision struct {
 	ChannelID  int                `json:"channel_id"`
+	Name       string             `json:"name,omitempty"`
 	Group      string             `json:"group"`
 	Kind       string             `json:"kind"`
 	Candidates []ChannelCandidate `json:"candidates,omitempty"`

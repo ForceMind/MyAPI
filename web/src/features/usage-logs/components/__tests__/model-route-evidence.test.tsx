@@ -40,6 +40,7 @@ const log: UsageLog = {
         sent: 'wire-model',
         returned: 'upstream-declaration',
         model_consistency: 'mismatch',
+        route: { channel_id: 3, name: 'synthetic-route', group: 'default', kind: 'switched' },
         codex: { channel_id: 3, binding: 'switched', prefix_injected: true },
       },
       model_route: {
@@ -69,6 +70,10 @@ describe('actual model route evidence', () => {
       expect(screen.getByText('wire-model')).toBeInTheDocument()
       expect(screen.getByText('upstream-declaration')).toBeInTheDocument()
       expect(screen.getByText('Inconsistent')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Why channel #3?' })).toBeInTheDocument()
+      expect(screen.getByText('Switched before dispatch')).toBeInTheDocument()
+      expect(screen.getByText(/synthetic-route/)).toBeInTheDocument()
+      expect(screen.queryByRole('list', { name: 'Candidates at dispatch' })).not.toBeInTheDocument()
       const affinity = screen.getByRole('heading', { name: 'Channel Affinity' }).closest('section')
       expect(affinity).toHaveTextContent('#3 · Codex')
       expect(affinity).toHaveTextContent('Session bindingRebound')
@@ -128,6 +133,8 @@ describe('actual model route evidence', () => {
       <DetailsDialog log={log} isAdmin={false} open onOpenChange={() => {}} />
     )
     expect(screen.queryByText('Actual route evidence')).not.toBeInTheDocument()
+    expect(screen.queryByText(/synthetic-route/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Switched before dispatch')).not.toBeInTheDocument()
     expect(screen.queryByText('Model routing')).not.toBeInTheDocument()
     expect(screen.queryByText('Channel Affinity')).not.toBeInTheDocument()
     expect(screen.queryByText('Switched')).not.toBeInTheDocument()

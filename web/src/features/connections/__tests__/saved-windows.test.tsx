@@ -116,9 +116,45 @@ test.each(['/connections', '/connections/7'])(
   }
 )
 
+test('Codex history filters saved refresh outcomes locally without initiating an exchange', async () => {
+  const path = '/api/channel/7/codex/refresh/history'
+  const fixture = await mount({
+    entry: '/connections/7',
+    extraReads: {
+      [path]: {
+        more: true,
+        events: [
+          { id: 3, time: now, source: 'scheduled', result: 'success', expires: now + 3600 },
+          { id: 2, time: now, source: 'on_demand', result: 'reused' },
+          { id: 1, time: now - 60, source: 'manual', result: 'failed', reason: 'persistence' },
+        ],
+      },
+    },
+  })
+  const user = userEvent.setup()
+  const history = await screen.findByRole('tab', { name: 'History' })
+  expect(fixture.requests.some((entry) => entry.path === path)).toBe(false)
+  await user.click(history)
+  const section = within(await screen.findByRole('region', { name: 'Refresh history' }))
+  expect(await section.findByText('Filters apply to the latest 100 records.')).toBeVisible()
+  expect(section.getAllByRole('listitem')).toHaveLength(3)
+  expect(section.getByText('Another refresh completed. Its result was reused.')).toBeVisible()
+  expect(section.getByText('Valid until ' + formatTimestampToDate(now + 3600))).toBeVisible()
+  await user.selectOptions(section.getByLabelText('Refresh result'), 'failed')
+  expect(section.getAllByRole('listitem')).toHaveLength(1)
+  expect(section.getByText('Upstream refreshed but local save failed')).toBeVisible()
+  await user.selectOptions(section.getByLabelText('Refresh source'), 'scheduled')
+  expect(section.getByText('No matching records')).toBeVisible()
+  await user.click(section.getByRole('button', { name: 'Clear filters' }))
+  expect(section.getAllByRole('listitem')).toHaveLength(3)
+  expect(fixture.requests.filter((entry) => entry.path === path)).toHaveLength(1)
+  expect(fixture.requests.every((request) => request.method === 'get')).toBe(true)
+})
+
 test('channel detail separates unsupported Codex balance history from window status and local consumption', async () => {
   const fixture = await mount({
     entry: '/connections/7',
+    extraReads: { '/api/channel/7/codex/refresh/history': { events: [], more: false } },
     windows: [
       {
         ...saved,
@@ -164,6 +200,7 @@ test('channel detail separates unsupported Codex balance history from window sta
   expect(screen.queryByText('5 hours')).not.toBeInTheDocument()
   expect(screen.queryByText('Balance sample failed')).not.toBeInTheDocument()
   await userEvent.setup().click(screen.getByRole('tab', { name: 'History' }))
+  expect(await screen.findByText('No matching records')).toBeVisible()
   expect(await screen.findByText(/Balance query.*Balance query unsupported/)).toBeVisible()
   expect(fixture.requests.every((request) => request.method === 'get')).toBe(true)
 })

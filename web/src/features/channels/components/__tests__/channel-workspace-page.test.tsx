@@ -39,6 +39,18 @@ beforeEach(() => {
     if (path === '/api/user/self') return { data: { success: true, data: useAuthStore.getState().auth.user } }
     if (path === '/api/channel/ops') return { data: { success: true, data: { retry_times: 3 } } }
     if (path === '/api/group/') return { data: { success: true, data: ['default'] } }
+    if (path === '/api/channel/models') return { data: { success: true, data: [{ id: 'alpha' }] } }
+    if (path === '/api/channel/distribution') {
+      if (failEvidence) throw new Error('Synthetic distribution unavailable')
+      return { data: { success: true, data: {
+        unrecorded: 2, other: 0,
+        channels: [
+          { channel_id: 23, name: 'plus', weighted: 3, reused: 38, switched: 1, specified: 4, expected: 0.6 },
+          { channel_id: 24, weighted: 1, reused: 2, switched: 0, specified: 0, expected: 0.4 },
+          { channel_id: 25, weighted: 0, reused: 1, switched: 0, specified: 0, expected: 0 },
+        ],
+      } } }
+    }
     if (path === '/api/channel' || path === '/api/channel/search') return { data: { success: true, data: { items: [item], total: 220, type_counts: { 1: 220 } } } }
     if (path === '/api/channel/quota/changes') {
       if (failEvidence) throw new Error('Synthetic saved evidence read failed')
@@ -123,6 +135,43 @@ test('routing hash preserves the original draft and only an explicit submit read
   await user.click(screen.getByRole('button', { name: 'Back to inventory' }))
   await user.click(within(nav).getByRole('link', { name: 'Routing Preview' }))
   expect(requests.filter((request) => request.path === '/api/channel/routing-preview')).toHaveLength(before)
+})
+
+test('distribution compares only first assignments and links to the original request interval', async () => {
+  await page('/channels/#channel-routing')
+  const user = userEvent.setup()
+  const form = within(await screen.findByRole('form', { name: 'Channel distribution' }))
+  const submit = form.getByRole('button', { name: 'Query distribution' })
+  expect(submit).toBeDisabled()
+  const model = form.getByLabelText('Distribution model')
+  await user.type(model, 'alpha')
+  const reads = () => requests.filter(({ path }) => path === '/api/channel/distribution')
+  expect(reads()).toHaveLength(0)
+  failEvidence = true
+  await user.click(submit)
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  expect(model).toHaveValue('alpha')
+  failEvidence = false
+  await user.click(retry)
+  const link = await screen.findByRole('link', { name: 'View related requests' })
+  expect(reads()).toHaveLength(2)
+  const filter = reads()[0].params
+  expect(reads()[1].params).toEqual(filter)
+  expect(filter).toMatchObject({ model: 'alpha', group: 'default' })
+  expect(Number(filter.end_time) - Number(filter.start_time)).toBe(86400)
+  const url = new URL(link.getAttribute('href') ?? '', 'https://example.invalid')
+  expect(url.pathname).toBe('/usage-logs/common')
+  expect(url.searchParams.get('model')).toBe('alpha')
+  expect(url.searchParams.get('group')).toBe('default')
+  expect(url.searchParams.get('startTime')).toBe(String(Number(filter.start_time) * 1000))
+  expect(url.searchParams.get('endTime')).toBe(String(Number(filter.end_time) * 1000))
+  expect(screen.getByText('Actual share 75%')).toBeVisible()
+  expect(screen.getByText('Expected share 60%')).toBeVisible()
+  expect(screen.getByText('Not recorded · 2')).toBeVisible()
+  expect(screen.getByText('No comparable assignments')).toBeVisible()
+  await user.clear(model)
+  expect(link).not.toBeInTheDocument()
+  expect(reads()).toHaveLength(2)
 })
 
 test('a known task read failure remains visible outside the closed task without being presented as channel health', async () => {

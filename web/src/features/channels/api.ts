@@ -224,6 +224,58 @@ export async function getChannelRoutingPreview(
   return res.data
 }
 
+export interface DistributionQuery {
+  group: string
+  model: string
+  start_time: number
+  end_time: number
+}
+
+export interface ChannelDistributionData {
+  channels: {
+    channel_id: number
+    name?: string
+    weighted: number
+    reused: number
+    switched: number
+    specified: number
+    expected: number
+  }[]
+  unrecorded: number
+  other: number
+}
+
+export interface CodexRefreshEvent {
+  id: number
+  time: number
+  source: 'scheduled' | 'manual' | 'on_demand'
+  result: 'success' | 'failed' | 'reused'
+  reason?: 'timeout' | 'persistence' | 'upstream' | 'unavailable'
+  expires?: number
+}
+
+export async function getChannelDistribution(params: DistributionQuery, signal: AbortSignal) {
+  const res = await api.get<{ success: boolean; data?: ChannelDistributionData }>(
+    '/api/channel/distribution',
+    channelActionConfig({ params, signal, disableDuplicate: true })
+  )
+  if (!res.data.success || !res.data.data || !Array.isArray(res.data.data.channels)) {
+    throw new Error('distribution_unavailable')
+  }
+  return res.data.data
+}
+
+export async function getCodexRefreshHistory(channelId: number, signal: AbortSignal) {
+  const res = await api.get<{ success: boolean; data?: { events: CodexRefreshEvent[]; more: boolean } }>(
+    `/api/channel/${channelId}/codex/refresh/history`,
+    channelActionConfig({ signal, disableDuplicate: true })
+  )
+  if (!res.data.success || !res.data.data || !Array.isArray(res.data.data.events)) {
+    throw new Error('refresh_history_unavailable')
+  }
+  return res.data.data
+}
+
 /**
  * Create new channel(s)
  * Supports single, batch, and multi-key modes

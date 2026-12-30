@@ -12,6 +12,7 @@ const codexRefreshLog = "codex_credential_refresh"
 // Only opaque classifications and timestamps are admitted, including when
 // reading historical rows. Never store a token, identity or upstream text.
 type CodexRefreshEvent struct {
+	ID      int    `json:"id,omitempty"`
 	Time    int64  `json:"time"`
 	Source  string `json:"source"`
 	Result  string `json:"result"`
@@ -59,7 +60,7 @@ func ListCodexRefreshHistory(ctx context.Context, db *gorm.DB, channelID int) ([
 	}
 	const limit = 100
 	var rows []Log
-	err := db.WithContext(ctx).Model(&Log{}).Select("created_at", "other").
+	err := db.WithContext(ctx).Model(&Log{}).Select("id", "created_at", "other").
 		Where("channel_id = ? AND type = ? AND content = ?", channelID, LogTypeSystem, codexRefreshLog).
 		Order("created_at DESC, id DESC").Limit(limit + 1).Find(&rows).Error
 	if err != nil {
@@ -80,6 +81,7 @@ func ListCodexRefreshHistory(ctx context.Context, db *gorm.DB, channelID int) ([
 			continue
 		}
 		event := metadata.Admin.Event
+		event.ID = row.Id
 		event.Time = row.CreatedAt
 		events = append(events, event)
 	}

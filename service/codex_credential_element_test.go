@@ -28,7 +28,10 @@ func TestRefreshCodexCredentialElementPreservesOtherAccountsAndRejectsConflicts(
 			sqlDB, err := db.DB()
 			require.NoError(t, err)
 			sqlDB.SetMaxOpenConns(1)
-			require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.SystemTaskLock{}))
+			require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.SystemTaskLock{}, &model.Log{}))
+			previousLogs := model.LOG_DB
+			model.LOG_DB = db
+			t.Cleanup(func() { model.LOG_DB = previousLogs })
 			previousDB, previousCache := model.DB, common.MemoryCacheEnabled
 			model.DB, common.MemoryCacheEnabled = db, false
 			t.Cleanup(func() { model.DB, common.MemoryCacheEnabled = previousDB, previousCache; _ = sqlDB.Close() })
@@ -91,8 +94,15 @@ func TestRefreshCodexCredentialElementPreservesOtherAccountsAndRejectsConflicts(
 			}
 			var persisted model.Channel
 			require.NoError(t, db.First(&persisted, channel.Id).Error)
+			history, more, readErr := model.ListCodexRefreshHistory(t.Context(), db, channel.Id)
+			require.NoError(t, readErr)
+			require.Len(t, history, 1)
+			assert.False(t, more)
+			assert.Equal(t, "on_demand", history[0].Source)
 			switch scenario {
 			case "rotate one account", "single formatted credential", "request canceled after rotation":
+				assert.Equal(t, "success", history[0].Result)
+				assert.Positive(t, history[0].Expires)
 				require.NoError(t, err)
 				require.NotNil(t, refreshed)
 				assert.Equal(t, "account-a", refreshed.AccountID)
@@ -110,17 +120,22 @@ func TestRefreshCodexCredentialElementPreservesOtherAccountsAndRejectsConflicts(
 				assert.NotContains(t, persisted.Key, "synthetic-old")
 				assert.Equal(t, 1, requests)
 			case "invalid expiry", "single invalid expiry", "different account", "unknown refreshed account":
+				assert.Equal(t, "failed", history[0].Result)
+				assert.Zero(t, history[0].Expires)
 				assert.Error(t, err)
 				assert.Nil(t, refreshed)
 				assert.Equal(t, channel.Key, persisted.Key, "untrusted refreshed credentials must not replace the target")
 				assert.Equal(t, 1, requests)
 			case "changed during refresh":
+				assert.Equal(t, "failed", history[0].Result)
+				assert.Equal(t, "persistence", history[0].Reason)
 				var persistenceErr *CodexCredentialPersistenceError
 				require.ErrorAs(t, err, &persistenceErr)
 				assert.Nil(t, refreshed)
 				assert.Equal(t, "operator-during", persisted.Key)
 				assert.Equal(t, 1, requests)
 			default:
+				assert.Equal(t, "unavailable", history[0].Reason)
 				require.Error(t, err)
 				assert.Nil(t, refreshed)
 				assert.Zero(t, requests)

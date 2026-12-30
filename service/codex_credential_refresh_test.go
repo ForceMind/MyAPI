@@ -120,6 +120,37 @@ func TestRefreshCodexChannelCredentialSerializesConcurrentRotationAndBlocksUnpro
 	assert.Zero(t, lockCount)
 }
 
+func TestCodexRefreshHistoryDistinguishesConcurrentReuse(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.SystemTaskLock{}, &model.Log{}))
+	previousDB, previousLogs, cache := model.DB, model.LOG_DB, common.MemoryCacheEnabled
+	model.DB, model.LOG_DB, common.MemoryCacheEnabled = db, db, false
+	t.Cleanup(func() {
+		model.DB, model.LOG_DB, common.MemoryCacheEnabled = previousDB, previousLogs, cache
+		_ = sqlDB.Close()
+	})
+	// Both views have a trusted reference to the same account. There is
+	// deliberately no refresh token available for a second exchange.
+	old := `{"access_token":"previous"}`
+	channel := &model.Channel{Type: constant.ChannelTypeCodex, Key: `{"access_token":"current","expired":"2030-01-01T00:00:00Z"}`}
+	require.NoError(t, db.Create(channel).Error)
+	establishCodexCredentialSubjectEvidence(t, db, channel.Id, old, "account-a")
+	establishCodexCredentialSubjectEvidence(t, db, channel.Id, channel.Key, "account-a")
+	key, _, err := RefreshCodexChannelCredential(t.Context(), channel.Id, CodexCredentialRefreshOptions{ExpectedKey: &old, Source: "scheduled"})
+	require.NoError(t, err)
+	require.NotNil(t, key)
+	assert.Equal(t, "current", key.AccessToken)
+	history, _, err := model.ListCodexRefreshHistory(t.Context(), db, channel.Id)
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+	assert.Equal(t, "scheduled", history[0].Source)
+	assert.Equal(t, "reused", history[0].Result)
+}
+
 func TestValidateTrustedCodexCredentialContinuityRequiresSameSubject(t *testing.T) {
 	previousDB := model.DB
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})

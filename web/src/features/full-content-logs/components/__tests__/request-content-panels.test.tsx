@@ -240,6 +240,43 @@ describe('saved request content panels', () => {
     expect(read).toHaveBeenCalledTimes(1)
   })
 
+  test('saved routing shows the original selection and exclusions without fetching current channels', async () => {
+    const { read, client } = setup()
+    read.mockResolvedValueOnce({
+      success: true,
+      data: {
+        ...DETAIL,
+        model_audit: {
+          sent: 'saved-model',
+          model_consistency: 'match',
+          route: {
+            channel_id: 2, name: 'plus', group: 'default', kind: 'weighted', truncated: true,
+            candidates: [
+              { channel_id: 2, name: 'plus', priority: 10, weight: 3, share: 0.75, reason: 'selected' },
+              { channel_id: 3, priority: 10, weight: 1, share: 0.25, reason: 'not_drawn' },
+              { channel_id: 1, priority: 7, weight: 3, share: 0, reason: 'lower_priority' },
+              { channel_id: 4, priority: 10, weight: 2, share: 0, reason: 'account_cooling_down' },
+            ],
+          },
+        },
+      },
+    })
+    const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('Unexpected second read'))
+    render(
+      <QueryClientProvider client={client}>
+        <FullContentLogDetailsDialog requestId={DETAIL.request_id} open onOpenChange={() => undefined} />
+      </QueryClientProvider>
+    )
+    const candidates = within(await screen.findByRole('list', { name: 'Candidates at dispatch' }))
+    expect(screen.getByRole('heading', { name: 'Why channel #2?' })).toBeVisible()
+    expect(candidates.getByText('Selected').closest('li')).toHaveTextContent('Expected share 75%')
+    expect(candidates.getByText('Not drawn').closest('li')).toHaveTextContent('Expected share 25%')
+    expect(candidates.getByText('Lower priority').closest('li')).not.toHaveTextContent('Expected share')
+    expect(candidates.getByText('Account cooling down')).toBeVisible()
+    expect(screen.getByText('Candidate list truncated')).toBeVisible()
+    expect(get).not.toHaveBeenCalled()
+  })
+
   test.each([
     ['new', true, 'First binding', 'Not switched', 'Injected'],
     ['reused', true, 'Reused binding', 'Not switched', 'Injected'],
@@ -267,6 +304,7 @@ describe('saved request content panels', () => {
       </QueryClientProvider>
     )
     const heading = await screen.findByRole('heading', { name: 'Channel Affinity' })
+    expect(screen.getByText('Selection reason not recorded')).toBeVisible()
     const section = heading.closest('section')
     expect(section).toHaveTextContent('Actual channel#3 · Codex')
     expect(section).toHaveTextContent(`Session binding${session}`)

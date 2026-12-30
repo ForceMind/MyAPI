@@ -20,7 +20,7 @@ func channelObservationsContract(t *testing.T, db *gorm.DB) {
 		ChannelID: 2, Group: "ops", Kind: "weighted",
 		Candidates: []common.ChannelCandidate{
 			{ChannelID: 2, Reason: "selected", Share: 0.75},
-			{ChannelID: 3, Reason: "not_drawn", Share: 0.25},
+			{ChannelID: 3, Name: "plus", Reason: "not_drawn", Share: 0.25},
 			{ChannelID: 1, Reason: "other_tier"},
 		},
 	}
@@ -50,7 +50,7 @@ func channelObservationsContract(t *testing.T, db *gorm.DB) {
 	assert.Equal(t, 2, got.Unrecorded)
 	assert.Equal(t, []*ChannelAllocation{
 		{ChannelID: 2, Weighted: 2, Expected: 0.5, Reused: 1, Switched: 1, Specified: 1},
-		{ChannelID: 1}, {ChannelID: 3, Expected: 0.5},
+		{ChannelID: 1}, {ChannelID: 3, Name: "plus", Expected: 0.5},
 	}, got.Channels)
 	outside, err := GetChannelDistribution(ctx, db, "ops", "test_1", 857, 858)
 	require.NoError(t, err)
@@ -69,6 +69,8 @@ func channelObservationsContract(t *testing.T, db *gorm.DB) {
 	events, more, err := ListCodexRefreshHistory(ctx, db, 2)
 	require.NoError(t, err)
 	require.Len(t, events, 3)
+	assert.Positive(t, events[0].ID)
+	assert.NotEqual(t, events[0].ID, events[1].ID)
 	assert.False(t, more)
 	assert.Equal(t, "persistence", events[0].Reason)
 	assert.Equal(t, "reused", events[1].Result)

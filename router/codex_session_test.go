@@ -198,12 +198,12 @@ func TestCodexChatSessionKeepsIdentityAcrossShorterHistoryAndCacheMiss(t *testin
 		require.NoError(t, common.UnmarshalJsonStr(logs[0].Other, &metadata))
 		binding := "new"
 		decision := &common.ChannelDecision{
-			ChannelID: f.channelID, Group: "default", Kind: "weighted",
-			Candidates: []common.ChannelCandidate{{ChannelID: f.channelID, Weight: 1, Share: 1, Reason: "selected"}},
+			ChannelID: f.channelID, Name: "synthetic-header-channel", Group: "default", Kind: "weighted",
+			Candidates: []common.ChannelCandidate{{ChannelID: f.channelID, Name: "synthetic-header-channel", Weight: 1, Share: 1, Reason: "selected"}},
 		}
 		if id == nextID {
 			binding = "reused"
-			decision = &common.ChannelDecision{ChannelID: f.channelID, Group: "default", Kind: "reused"}
+			decision = &common.ChannelDecision{ChannelID: f.channelID, Name: "synthetic-header-channel", Group: "default", Kind: "reused"}
 		}
 		require.Equal(t, &common.ModelAudit{
 			Requested: codexTwinModel, Sent: codexTwinModel, Returned: codexTwinModel, Status: "match",
@@ -319,12 +319,16 @@ func TestCodexSessionHeadersDispatchLogs(t *testing.T) {
 			}
 			require.Len(t, ends, 1)
 			dispatch := ends[0].Get("model_audit.codex")
+			decision := ends[0].Get("model_audit.route")
 			if tc.refused {
 				require.Equal(t, http.StatusServiceUnavailable, response.Code)
 				require.Zero(t, f.calls.Load())
 				require.False(t, dispatch.Exists())
+				require.False(t, decision.Exists())
 				return
 			}
+			require.Equal(t, "weighted", decision.Get("kind").String())
+			require.EqualValues(t, f.channelID, decision.Get("channel_id").Int())
 			require.Equal(t, http.StatusOK, response.Code)
 			require.Len(t, f.observedBodies, 1)
 			wire := <-f.observedBodies
@@ -340,6 +344,7 @@ func TestCodexSessionHeadersDispatchLogs(t *testing.T) {
 			var log model.Log
 			require.NoError(t, model.LOG_DB.Where("type = ? AND request_id = ?", model.LogTypeConsume, ends[0].Get("request_id").String()).First(&log).Error)
 			require.JSONEq(t, want, gjson.Get(log.Other, "admin_info.model_audit.codex").Raw)
+			require.JSONEq(t, decision.Raw, gjson.Get(log.Other, "admin_info.model_audit.route").Raw)
 		})
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 type ChannelAllocation struct {
 	ChannelID int     `json:"channel_id"`
+	Name      string  `json:"name,omitempty"`
 	Weighted  int     `json:"weighted"`
 	Reused    int     `json:"reused"`
 	Switched  int     `json:"switched"`
@@ -47,9 +48,18 @@ func GetChannelDistribution(ctx context.Context, db *gorm.DB, group, name string
 	}
 	defer rows.Close()
 	allocations := make(map[int]*ChannelAllocation)
-	byChannel := func(id int) *ChannelAllocation {
+	renamed := make(map[int]bool)
+	byChannel := func(id int, label string) *ChannelAllocation {
 		if allocations[id] == nil {
 			allocations[id] = &ChannelAllocation{ChannelID: id}
+		}
+		if label != "" && !renamed[id] {
+			if previous := allocations[id].Name; previous != "" && previous != label {
+				// A channel can have multiple historical names within the interval.
+				renamed[id] = true
+				label = ""
+			}
+			allocations[id].Name = label
 		}
 		return allocations[id]
 	}
@@ -98,16 +108,16 @@ func GetChannelDistribution(ctx context.Context, db *gorm.DB, group, name string
 				continue
 			}
 			draws++
-			byChannel(d.ChannelID).Weighted++
+			byChannel(d.ChannelID, d.Name).Weighted++
 			for _, v := range d.Candidates {
-				byChannel(v.ChannelID).Expected += v.Share
+				byChannel(v.ChannelID, v.Name).Expected += v.Share
 			}
 		case "specified":
-			byChannel(d.ChannelID).Specified++
+			byChannel(d.ChannelID, d.Name).Specified++
 		case "reused":
-			byChannel(d.ChannelID).Reused++
+			byChannel(d.ChannelID, d.Name).Reused++
 		case "switched":
-			byChannel(d.ChannelID).Switched++
+			byChannel(d.ChannelID, d.Name).Switched++
 		case "retry":
 			result.Other++
 		default:

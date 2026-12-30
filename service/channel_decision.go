@@ -2,6 +2,8 @@ package service
 
 import (
 	"strconv"
+	"strings"
+	"unicode"
 
 	"github.com/ForceMind/MyAPI/common"
 	"github.com/ForceMind/MyAPI/constant"
@@ -29,19 +31,31 @@ func ObserveChannelDispatch(c *gin.Context, info *relaycommon.RelayInfo) {
 	if group == "auto" || group == "" {
 		group = common.GetContextKeyString(c, constant.ContextKeyAutoGroup)
 	}
-	d := &common.ChannelDecision{ChannelID: id, Group: group}
+	d := &common.ChannelDecision{ChannelID: id, Name: channelDisplayName(common.GetContextKeyString(c, constant.ContextKeyChannelName)), Group: group}
 	raw, _ := c.Get(weightedSelectionKey)
 	selection, _ := raw.(weightedSelection)
 	specified, _ := common.GetContextKey(c, constant.ContextKeyTokenSpecificChannelId)
 	session := codexSession(c)
+	account, _ := c.Get(accountAffinityIndexKey)
+	binding, _ := account.(channelAccountAffinity)
 	affinity, _ := c.Get(ginKeyChannelAffinityLogInfo)
 	meta, _ := affinity.(map[string]interface{})
+	switchedBeforeSend := false
+	if info.RetryIndex == 1 && c.Request != nil {
+		state := RelayFailoverFromContext(c.Request.Context())
+		switchedBeforeSend = state != nil && len(state.Attempts) == 2 &&
+			state.Attempts[0].Outcome == "quota_exhausted_before_send" && state.Attempts[1].ChannelID == id
+	}
 	switch {
 	case specified == strconv.Itoa(id):
 		d.Kind = "specified"
-	case session != nil && session.switched:
+	case switchedBeforeSend || session != nil && session.switched:
 		d.Kind = "switched"
 	case session != nil && session.reused:
+		d.Kind = "reused"
+	case binding.CodexChat && binding.ChannelID == id && info.RetryIndex == 0:
+		// The Chat account preference can win even when the discarded
+		// weighted draw happened to pick the same channel.
 		d.Kind = "reused"
 	case selection.id != id && meta["channel_id"] == id:
 		d.Kind = "reused"
@@ -58,6 +72,13 @@ func ObserveChannelDispatch(c *gin.Context, info *relaycommon.RelayInfo) {
 	common.RecordChannelDecision(c, d)
 }
 
+func channelDisplayName(name string) string {
+	if len(name) > 96 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return ""
+	}
+	return name
+}
+
 // Bound the evidence in the two existing logs, keeping the selected candidate
 // even for a large pool. Never pass on a provider error, mapping or credential.
 func appendRoutingCandidates(d *common.ChannelDecision, policy model.ChannelRoutingPolicy) {
@@ -69,7 +90,8 @@ func appendRoutingCandidates(d *common.ChannelDecision, policy model.ChannelRout
 			if v.ChannelID == d.ChannelID {
 				tierIndex, found = i, true
 				d.Candidates = append(d.Candidates, common.ChannelCandidate{
-					ChannelID: v.ChannelID, Priority: v.Priority, Weight: v.EffectiveWeight, Share: v.ExpectedShare, Reason: "selected",
+					ChannelID: v.ChannelID, Name: channelDisplayName(v.ChannelName), Priority: v.Priority,
+					Weight: v.EffectiveWeight, Share: v.ExpectedShare, Reason: "selected",
 				})
 			}
 		}
@@ -86,8 +108,10 @@ func appendRoutingCandidates(d *common.ChannelDecision, policy model.ChannelRout
 				d.Truncated = true
 				return
 			}
-			candidate := common.ChannelCandidate{ChannelID: v.ChannelID, Priority: v.Priority, Weight: v.EffectiveWeight}
+			candidate := common.ChannelCandidate{ChannelID: v.ChannelID, Name: channelDisplayName(v.ChannelName), Priority: v.Priority, Weight: v.EffectiveWeight}
 			switch {
+			case i > tierIndex:
+				candidate.Reason = "lower_priority"
 			case i != tierIndex:
 				candidate.Reason = "other_tier"
 			case v.EffectiveWeight == 0:
@@ -110,6 +134,6 @@ func appendRoutingCandidates(d *common.ChannelDecision, policy model.ChannelRout
 		case "account_state_unavailable", "channel_state_unavailable":
 			reason = "state_unavailable"
 		}
-		d.Candidates = append(d.Candidates, common.ChannelCandidate{ChannelID: v.ChannelID, Priority: v.Priority, Weight: v.Weight, Reason: reason})
+		d.Candidates = append(d.Candidates, common.ChannelCandidate{ChannelID: v.ChannelID, Name: channelDisplayName(v.ChannelName), Priority: v.Priority, Weight: v.Weight, Reason: reason})
 	}
 }

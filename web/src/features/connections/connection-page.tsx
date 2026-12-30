@@ -67,6 +67,7 @@ import {
   type ConnectionSummary,
 } from './connection-state'
 import { ConnectionWindows } from './connection-windows'
+import { CodexRefreshHistory } from './codex-refresh-history'
 import { describeConnectionWindow } from './window-state'
 import { useConnectionSwitch } from './use-connection-switch'
 import { useConnectionTest } from './use-connection-test'
@@ -349,7 +350,10 @@ function ConnectionPageContent(props: {
               onOpen={openRequest}
             />
           </TabsContent>
-          <TabsContent value='history' className='min-w-0'>
+          <TabsContent value='history' className='min-w-0 space-y-4'>
+            {props.tab === 'history' && access.canRead && item.type === SUBSCRIPTION_CONNECTION_TYPE && (
+              <CodexRefreshHistory channelId={item.id} identity={access.identity} />
+            )}
             <ConnectionHistory
               item={item}
               windows={savedWindows}
