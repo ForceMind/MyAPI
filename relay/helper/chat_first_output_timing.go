@@ -23,9 +23,22 @@ type chatFirstOutputTiming struct {
 	writeFailed bool
 }
 
-// ChatFirstOutputTiming records phase timings and the first Chat SSE output.
+// Reuse the request clock for access logs. Inspect SSE only when the existing
+// opt-in Chat first-output diagnostic is enabled.
 func ChatFirstOutputTiming(c *gin.Context) {
-	if c.FullPath() != "/v1/chat/completions" || c.Request.Method != http.MethodPost {
+	if c.Request.Method != http.MethodPost {
+		c.Next()
+		return
+	}
+	switch c.FullPath() {
+	case "/v1/chat/completions", "/v1/responses", "/v1/responses/compact", "/v1/completions", "/v1/messages":
+	default:
+		c.Next()
+		return
+	}
+	ingress := time.Now()
+	dispatchTiming := common.StartChatDispatchTiming(c, ingress)
+	if c.FullPath() != "/v1/chat/completions" {
 		c.Next()
 		return
 	}
@@ -35,9 +48,8 @@ func ChatFirstOutputTiming(c *gin.Context) {
 		return
 	}
 
-	timing := &chatFirstOutputTiming{ingressAt: time.Now()}
+	timing := &chatFirstOutputTiming{ingressAt: ingress}
 	c.Set(chatFirstOutputTimingKey, timing)
-	dispatchTiming := common.StartChatDispatchTiming(c, timing.ingressAt)
 	c.Next()
 
 	isStream := common.GetContextKeyBool(c, constant.ContextKeyIsStream)

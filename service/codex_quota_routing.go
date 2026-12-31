@@ -6,10 +6,9 @@ import (
 	"strings"
 
 	"github.com/ForceMind/MyAPI/common"
-
 	"github.com/ForceMind/MyAPI/constant"
 	"github.com/ForceMind/MyAPI/model"
-	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 var ErrCodexQuotaRoutingUnavailable = errors.New("Codex quota routing state is unavailable")
@@ -20,31 +19,35 @@ var ErrCodexQuotaRoutingUnavailable = errors.New("Codex quota routing state is u
 // Invalid credentials are not counted as usable; unrelated providers and
 // generic 429 observations do not change eligibility.
 func CodexQuotaEligibleKeys(ctx context.Context, channel *model.Channel) (map[int]bool, bool, error) {
-	if channel == nil {
-		return nil, false, ErrCodexQuotaRoutingUnavailable
-	}
-	if channel.Type != constant.ChannelTypeCodex {
-		if share, ok := common.SubscriptionShareAdmissionFromContext(ctx); ok && share.Bound {
-			return nil, false, nil
-		}
-		if _, active := common.AccountQuotaThresholdFromContext(ctx); active {
-			return nil, false, nil
-		}
-		return nil, true, nil
-	}
-	if policy, active := common.AccountQuotaThresholdFromContext(ctx); active {
-		if !common.ValidAccountQuotaThreshold(policy) {
-			return nil, false, model.ErrAccountQuotaThresholdInvalid
-		}
-		if !accountThresholdChannelSupported(channel) {
-			return nil, false, nil
-		}
-	}
-	diagnostic, err := inspectCodexQuotaRouting(ctx, channel, false)
+	state, err := accountEligibility(ctx, channel)
 	if err != nil {
 		return nil, false, err
 	}
-	return diagnostic.excluded, diagnostic.HasEligibleKey, nil
+	return state.excluded, state.HasEligibleKey, nil
+}
+
+func accountEligibility(ctx context.Context, channel *model.Channel) (*CodexQuotaRoutingDiagnostic, error) {
+	if channel == nil {
+		return nil, ErrCodexQuotaRoutingUnavailable
+	}
+	if channel.Type != constant.ChannelTypeCodex {
+		if share, ok := common.SubscriptionShareAdmissionFromContext(ctx); ok && share.Bound {
+			return &CodexQuotaRoutingDiagnostic{shareBlocked: true}, nil
+		}
+		if _, active := common.AccountQuotaThresholdFromContext(ctx); active {
+			return &CodexQuotaRoutingDiagnostic{}, nil
+		}
+		return &CodexQuotaRoutingDiagnostic{HasEligibleKey: true}, nil
+	}
+	if policy, active := common.AccountQuotaThresholdFromContext(ctx); active {
+		if !common.ValidAccountQuotaThreshold(policy) {
+			return nil, model.ErrAccountQuotaThresholdInvalid
+		}
+		if !accountThresholdChannelSupported(channel) {
+			return &CodexQuotaRoutingDiagnostic{}, nil
+		}
+	}
+	return inspectCodexQuotaRouting(ctx, channel, false)
 }
 
 // GetAvailableChannelRoutingPolicy applies the existing account eligibility gate
@@ -91,16 +94,19 @@ func evaluateRelayRoutingCandidate(ctx context.Context, value model.ChannelRouti
 		value.RouteError = "channel_state_unavailable"
 		return value
 	}
-	excluded, eligible, err := CodexQuotaEligibleKeys(ctx, channel)
+	account, err := accountEligibility(ctx, channel)
 	if err != nil {
 		value.RouteError = "account_state_unavailable"
 		return value
 	}
-	if !eligible {
+	if !account.HasEligibleKey {
 		value.RouteError = "account_not_eligible"
+		if account.shareBlocked {
+			value.RouteError = string(SelectionShareDenied)
+		}
 		return value
 	}
-	excluded, eligible, recovery, err := RelayCooldownEligibleKeys(ctx, channel, path, excluded)
+	excluded, eligible, recovery, err := RelayCooldownEligibleKeys(ctx, channel, path, account.excluded)
 	value.CooldownUntil = recovery
 	if err != nil {
 		value.RouteError = "account_state_unavailable"
@@ -119,22 +125,51 @@ func evaluateRelayRoutingCandidate(ctx context.Context, value model.ChannelRouti
 	return value
 }
 
-func getRandomQuotaSatisfiedChannel(ctx context.Context, group, modelName string, retry int, requestPath string, request *gin.Context) (*model.Channel, error) {
-	view, err := GetAvailableChannelRoutingPolicy(ctx, group, modelName, requestPath)
+func (p *RetryParam) getRandomQuotaSatisfiedChannel(ctx context.Context, group string, retry int) (*model.Channel, error) {
+	view, err := GetAvailableChannelRoutingPolicy(ctx, group, p.ModelName, p.RequestPath)
 	if err != nil {
+		p.Failure = SelectionRouteReadFailed
 		return nil, err
 	}
 	if RelayFailoverFromContext(ctx) != nil {
 		retry = 0
 	}
 	channelID, found, err := model.SelectChannelFromRoutingPolicy(view.Policy, retry)
-	if err != nil || !found {
+	if err != nil {
+		p.Failure = ""
 		return nil, err
 	}
-	if request != nil {
-		request.Set(weightedSelectionKey, weightedSelection{channelID, view.Policy})
+	if !found {
+		// Empty auto groups must not erase evidence from a previous group.
+		// Conceal shared-account access restrictions in the public response.
+		for _, candidate := range view.Policy.Rejected {
+			switch candidate.RouteError {
+			case string(SelectionShareDenied):
+				p.Failure = SelectionShareDenied
+			case "channel_state_unavailable", "account_state_unavailable":
+				if p.Failure != SelectionShareDenied {
+					p.Failure = SelectionStateUnavailable
+				}
+			default:
+				if p.Failure == "" {
+					p.Failure = SelectionChannelMissing
+				}
+			}
+		}
+		return nil, nil
 	}
-	return model.CacheGetChannel(channelID)
+	p.Failure = ""
+	if p.Ctx != nil {
+		p.Ctx.Set(weightedSelectionKey, weightedSelection{channelID, view.Policy})
+	}
+	channel, err := model.CacheGetChannel(channelID)
+	if err != nil {
+		p.Failure = SelectionChannelMissing
+		if !common.MemoryCacheEnabled && !errors.Is(err, gorm.ErrRecordNotFound) {
+			p.Failure = SelectionRouteReadFailed
+		}
+	}
+	return channel, err
 }
 
 func accountThresholdChannelSupported(channel *model.Channel) bool {

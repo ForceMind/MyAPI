@@ -23,6 +23,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"gorm.io/gorm"
 )
 
 type ModelRequest struct {
@@ -32,14 +33,21 @@ type ModelRequest struct {
 
 func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
-		common.MarkChatDispatchStage(c, common.ChatDispatchRouting)
+		if abortIfRequestEnded(c) {
+			return
+		}
 		var channel *model.Channel
 		channelId, ok := common.GetContextKey(c, constant.ContextKeyTokenSpecificChannelId)
 		modelRequest, shouldSelectChannel, err := getModelRequest(c)
+		if abortIfRequestEnded(c) {
+			return
+		}
 		if err != nil {
 			abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()}))
 			return
 		}
+		common.MarkChatDispatchStage(c, common.ChatDispatchRouting)
+		defer common.FinishChatRouting(c)
 		usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
 		selectGroup := ""
 		if ok {
@@ -49,7 +57,14 @@ func Distribute() func(c *gin.Context) {
 				return
 			}
 			channel, err = model.GetChannelById(id, true)
+			if abortIfRequestEnded(c) {
+				return
+			}
 			if err != nil {
+				if !errors.Is(err, gorm.ErrRecordNotFound) {
+					abortDistributorUnavailable(c, "channel_read_failed", i18n.T(c, i18n.MsgDatabaseError), types.ErrorCodeQueryDataError)
+					return
+				}
 				abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorInvalidChannelId))
 				return
 			}
@@ -132,34 +147,42 @@ func Distribute() func(c *gin.Context) {
 					}
 				}
 
+				if abortIfRequestEnded(c) {
+					return
+				}
 				if channel == nil {
-					channel, selectGroup, err = service.CacheGetRandomSatisfiedChannel(&service.RetryParam{
+					selection := &service.RetryParam{
 						Ctx:         c,
 						ModelName:   modelRequest.Model,
 						TokenGroup:  usingGroup,
 						RequestPath: c.Request.URL.Path,
 						Retry:       common.GetPointer(0),
-					})
-					if err != nil {
-						if errors.Is(err, service.ErrAssignedAccessDenied) {
-							abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorPolicyDenied, map[string]any{"Group": common.GetContextKeyString(c, constant.ContextKeyUsingGroup)}), types.ErrorCodeAccessDenied)
-							return
-						}
-						showGroup := usingGroup
-						if usingGroup == "auto" {
-							showGroup = fmt.Sprintf("auto(%s)", selectGroup)
-						}
-						message := i18n.T(c, i18n.MsgDistributorGetChannelFailed, map[string]any{"Group": showGroup, "Model": modelRequest.Model, "Error": err.Error()})
-						// 如果错误，但是渠道不为空，说明是数据库一致性问题
-						//if channel != nil {
-						//	common.SysError(fmt.Sprintf("渠道不存在：%d", channel.Id))
-						//	message = "数据库一致性已被破坏，请联系管理员"
-						//}
-						abortDistributorUnavailable(c, "selection_failed", message, types.ErrorCodeModelNotFound)
+					}
+					channel, selectGroup, err = service.CacheGetRandomSatisfiedChannel(selection)
+					if abortIfRequestEnded(c) {
 						return
 					}
-					if channel == nil {
-						abortDistributorUnavailable(c, "no_candidate", i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{"Group": usingGroup, "Model": modelRequest.Model}), types.ErrorCodeModelNotFound)
+					if errors.Is(err, service.ErrAssignedAccessDenied) {
+						abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorPolicyDenied, map[string]any{"Group": usingGroup}), types.ErrorCodeAccessDenied)
+						return
+					}
+					if err != nil || channel == nil {
+						reason := string(selection.Failure)
+						code := types.ErrorCodeGetChannelFailed
+						switch selection.Failure {
+						case service.SelectionPolicyReadFailed, service.SelectionRouteReadFailed:
+							abortDistributorUnavailable(c, reason, i18n.T(c, i18n.MsgDatabaseError), types.ErrorCodeQueryDataError)
+							return
+						case service.SelectionShareDenied:
+							// Do not disclose the presence of somebody else's allocation.
+							code = types.ErrorCodeModelNotFound
+						case "":
+							reason = "selection_failed"
+							if err == nil {
+								reason, code = "no_model_route", types.ErrorCodeModelNotFound
+							}
+						}
+						abortDistributorUnavailable(c, reason, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{"Group": usingGroup, "Model": modelRequest.Model}), code)
 						return
 					}
 				}
@@ -178,6 +201,9 @@ func Distribute() func(c *gin.Context) {
 			}
 			var sessionFailure string
 			channel, sessionFailure = service.SelectCodexSession(c, channel, policyGroup, modelRequest.Model)
+			if abortIfRequestEnded(c) {
+				return
+			}
 			if channel == nil {
 				abortDistributorUnavailable(c, sessionFailure, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{
 					"Group": policyGroup, "Model": modelRequest.Model,
@@ -189,7 +215,11 @@ func Distribute() func(c *gin.Context) {
 			}
 		}
 		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
-		if setupErr := SetupContextForSelectedChannel(c, channel, modelRequest.Model); setupErr != nil {
+		setupErr := SetupContextForSelectedChannel(c, channel, modelRequest.Model)
+		if abortIfRequestEnded(c) {
+			return
+		}
+		if setupErr != nil {
 			if setupErr.StatusCode >= 400 && setupErr.StatusCode < 500 {
 				abortWithOpenAiMessage(c, setupErr.StatusCode, setupErr.Error(), setupErr.GetErrorCode())
 				return
@@ -199,6 +229,7 @@ func Distribute() func(c *gin.Context) {
 			}), setupErr.GetErrorCode())
 			return
 		}
+		common.FinishChatRouting(c)
 		c.Next()
 		_, hasRelayOutcome := c.Get("relay_success")
 		if channel != nil && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest && (!hasRelayOutcome || c.GetBool("relay_success")) {

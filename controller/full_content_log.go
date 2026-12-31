@@ -30,6 +30,8 @@ import (
 )
 
 type fullContentLogRecord struct {
+	DispatchTiming *common.DispatchDurations `json:"dispatch_timing,omitempty"`
+
 	ModelAudit  *common.ModelAudit  `json:"model_audit,omitempty"`
 	Timestamp   string              `json:"timestamp"`
 	RequestID   string              `json:"request_id"`
@@ -53,7 +55,8 @@ type fullContentLogRecord struct {
 }
 
 type FullContentLogSummary struct {
-	ModelAudit *common.ModelAudit `json:"model_audit,omitempty"`
+	ModelAudit     *common.ModelAudit        `json:"model_audit,omitempty"`
+	DispatchTiming *common.DispatchDurations `json:"dispatch_timing,omitempty"`
 
 	Timestamp     string `json:"timestamp"`
 	RequestID     string `json:"request_id"`
@@ -299,6 +302,7 @@ func queryFullContentLogs(dir string, query fullContentLogQuery) (FullContentLog
 				}
 			case "response_end":
 				aggregate.Summary.ModelAudit = record.ModelAudit
+				aggregate.Summary.DispatchTiming = record.DispatchTiming
 				aggregate.Summary.Status = record.Status
 				aggregate.Summary.DurationMS = record.DurationMS
 				aggregate.Summary.ResponseBytes = record.BodyBytes
@@ -506,6 +510,7 @@ func loadFullContentLogDetailWithLimit(dir string, requestID string, maxResponse
 	}
 	if endRecord != nil {
 		summary.ModelAudit = endRecord.ModelAudit
+		summary.DispatchTiming = endRecord.DispatchTiming
 		summary.Status = endRecord.Status
 		summary.DurationMS = endRecord.DurationMS
 		summary.ResponseBytes = endRecord.BodyBytes

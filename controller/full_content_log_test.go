@@ -63,6 +63,29 @@ func TestFullContentLogModelConsistency(t *testing.T) {
 	}
 }
 
+func TestLoadFullContentLogDetailPreservesUnsentTimingAndLegacyAbsence(t *testing.T) {
+	dir := t.TempDir()
+	timing := &common.DispatchDurations{BodyReadAndStoreMS: common.GetPointer(int64(420000)), RoutingMS: common.GetPointer(int64(0))}
+	writeFullContentLogTestFile(t, dir, []fullContentLogRecord{
+		{RequestID: "cancel", Timestamp: "2026-08-27T11:00:00Z", Phase: "request"},
+		{RequestID: "cancel", Phase: "response_end", Status: 499, DispatchTiming: timing},
+		{RequestID: "legacy", Timestamp: "2026-08-27T10:00:00Z", Phase: "request"},
+		{RequestID: "legacy", Phase: "response_end", Status: 503},
+	})
+	list, err := queryFullContentLogs(dir, fullContentLogQuery{Page: 1, PageSize: 2})
+	require.NoError(t, err)
+	require.Len(t, list.Items, 2)
+	require.Equal(t, timing, list.Items[0].DispatchTiming)
+	require.Nil(t, list.Items[1].DispatchTiming)
+	for _, item := range list.Items {
+		detail, found, err := loadFullContentLogDetail(dir, item.RequestID)
+		require.NoError(t, err)
+		require.True(t, found)
+		require.Equal(t, item.DispatchTiming, detail.DispatchTiming)
+		require.Nil(t, detail.ModelAudit)
+	}
+}
+
 func TestQueryFullContentLogsFiltersAndPaginates(t *testing.T) {
 	dir := t.TempDir()
 	writeFullContentLogTestFile(t, dir, []fullContentLogRecord{

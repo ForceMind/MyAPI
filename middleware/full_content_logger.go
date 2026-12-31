@@ -32,6 +32,8 @@ const (
 )
 
 type fullContentLogEntry struct {
+	DispatchTiming *common.DispatchDurations `json:"dispatch_timing,omitempty"`
+
 	ModelAudit  *common.ModelAudit  `json:"model_audit,omitempty"`
 	Timestamp   string              `json:"timestamp"`
 	RequestID   string              `json:"request_id"`
@@ -197,6 +199,7 @@ func FullContentLogger() gin.HandlerFunc {
 		endEntry := newFullContentLogEntry(identity, "response_end")
 		if !responseWriter.omitBody {
 			endEntry.ModelAudit = common.ModelAuditSnapshot(c)
+			endEntry.DispatchTiming = common.DispatchTimingSnapshot(c)
 		}
 		endEntry.Status = c.Writer.Status()
 		endEntry.Headers = redactFullContentLogValues(c.Writer.Header())

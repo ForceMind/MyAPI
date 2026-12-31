@@ -60,6 +60,7 @@ type ChatDispatchTiming struct {
 	lastStage           ChatDispatchStage
 	bodyReadStartedAt   time.Time
 	bodyReadFinishedAt  time.Time
+	routingFinishedAt   time.Time
 	firstHTTPStartedAt  time.Time
 	firstHTTPReturnedAt time.Time
 	firstHTTPHasHeaders bool
@@ -93,6 +94,69 @@ func (t *ChatDispatchTiming) markStage(stage ChatDispatchStage, at time.Time) {
 	}
 	t.starts[stage] = at
 	t.lastStage = stage
+}
+
+// FinishChatRouting runs on early returns and immediately before the relay.
+// Only the first finish belongs to the initial selection.
+func FinishChatRouting(c *gin.Context) {
+	t := chatDispatchTimingFromContext(c)
+	if t != nil && t.routingFinishedAt.IsZero() && !t.starts[ChatDispatchRouting].IsZero() {
+		t.routingFinishedAt = time.Now()
+	}
+}
+
+// DispatchDurations keeps a measured sub-millisecond stage distinct from one
+// that never ran. The HTTP duration ends at headers or a transport error.
+type DispatchDurations struct {
+	BodyReadAndStoreMS *int64 `json:"body_read_and_store_ms,omitempty"`
+	RoutingMS          *int64 `json:"routing_ms,omitempty"`
+	GenerationHTTPMS   *int64 `json:"first_generation_http_ms,omitempty"`
+	ReceivedHeaders    *bool  `json:"first_generation_headers_received,omitempty"`
+}
+
+func DispatchTimingSnapshot(c *gin.Context) *DispatchDurations {
+	return chatDispatchTimingFromContext(c).durations()
+}
+
+func (t *ChatDispatchTiming) durations() *DispatchDurations {
+	if t == nil {
+		return nil
+	}
+	var d DispatchDurations
+	if !t.bodyReadFinishedAt.IsZero() {
+		d.BodyReadAndStoreMS = GetPointer(t.bodyReadFinishedAt.Sub(t.bodyReadStartedAt).Milliseconds())
+	}
+	if !t.routingFinishedAt.IsZero() {
+		d.RoutingMS = GetPointer(t.routingFinishedAt.Sub(t.starts[ChatDispatchRouting]).Milliseconds())
+	}
+	if !t.firstHTTPReturnedAt.IsZero() {
+		d.GenerationHTTPMS = GetPointer(t.firstHTTPReturnedAt.Sub(t.firstHTTPStartedAt).Milliseconds())
+		d.ReceivedHeaders = GetPointer(t.firstHTTPHasHeaders)
+	}
+	if d == (DispatchDurations{}) {
+		return nil
+	}
+	return &d
+}
+
+func DispatchAccessLogFields(keys map[string]any) string {
+	t, _ := keys[chatDispatchTimingKey].(*ChatDispatchTiming)
+	d := t.durations()
+	if d == nil {
+		return ""
+	}
+	var fields strings.Builder
+	fields.WriteString(" |")
+	if d.BodyReadAndStoreMS != nil {
+		fmt.Fprintf(&fields, " body_read_and_store_ms=%d", *d.BodyReadAndStoreMS)
+	}
+	if d.RoutingMS != nil {
+		fmt.Fprintf(&fields, " routing_ms=%d", *d.RoutingMS)
+	}
+	if d.GenerationHTTPMS != nil {
+		fmt.Fprintf(&fields, " first_generation_http_ms=%d first_generation_headers_received=%t", *d.GenerationHTTPMS, *d.ReceivedHeaders)
+	}
+	return fields.String()
 }
 
 // StartChatGenerationHTTP marks the first local Client.Do call for generation.

@@ -12,6 +12,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// SelectionFailure only describes a failed draw. It never decides whether
+// another group, account or attempt is allowed.
+type SelectionFailure string
+
+const (
+	SelectionPolicyReadFailed SelectionFailure = "policy_read_failed"
+	SelectionRouteReadFailed  SelectionFailure = "route_read_failed"
+	SelectionChannelMissing   SelectionFailure = "channel_unavailable"
+	SelectionStateUnavailable SelectionFailure = "channel_state_unavailable"
+	SelectionShareDenied      SelectionFailure = "share_not_eligible"
+)
+
 type RetryParam struct {
 	Ctx          *gin.Context
 	TokenGroup   string
@@ -19,6 +31,7 @@ type RetryParam struct {
 	RequestPath  string
 	Retry        *int
 	resetNextTry bool
+	Failure      SelectionFailure
 }
 
 func (p *RetryParam) GetRetry() int {
@@ -83,6 +96,7 @@ func (p *RetryParam) ResetRetryNextTry() {
 //	Retry=3: GroupB, priority1 (startRetryIndex=2, priorityRetry=1)
 //	         分组B, 优先级1
 func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, error) {
+	param.Failure = ""
 	var channel *model.Channel
 	var err error
 	routingCtx := context.Background()
@@ -91,6 +105,9 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 	}
 	routingCtx, err = assignedAccessRoutingContext(param.Ctx, routingCtx)
 	if err != nil {
+		if !errors.Is(err, ErrAssignedAccessDenied) && !errors.Is(err, model.ErrAssignedAccessPolicyInvalid) {
+			param.Failure = SelectionPolicyReadFailed
+		}
 		return nil, param.TokenGroup, err
 	}
 	selectGroup := param.TokenGroup
@@ -114,7 +131,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			if !slices.Contains(autoGroups, selectedGroup) {
 				return nil, selectedGroup, nil
 			}
-			channel, err := getRandomQuotaSatisfiedChannel(routingCtx, selectedGroup, param.ModelName, param.GetRetry(), param.RequestPath, param.Ctx)
+			channel, err := param.getRandomQuotaSatisfiedChannel(routingCtx, selectedGroup, param.GetRetry())
 			if state, ok := routingCtx.Value(assignedAccessRoutingContextKey{}).(AssignedAccessState); ok && state.Assigned() && channel == nil && err == nil {
 				err = ErrAssignedAccessDenied
 			}
@@ -139,7 +156,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			}
 			logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
 
-			channel, err = getRandomQuotaSatisfiedChannel(routingCtx, autoGroup, param.ModelName, priorityRetry, param.RequestPath, param.Ctx)
+			channel, err = param.getRandomQuotaSatisfiedChannel(routingCtx, autoGroup, priorityRetry)
 			if err != nil {
 				return nil, autoGroup, err
 			}
@@ -180,7 +197,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			break
 		}
 	} else {
-		channel, err = getRandomQuotaSatisfiedChannel(routingCtx, param.TokenGroup, param.ModelName, param.GetRetry(), param.RequestPath, param.Ctx)
+		channel, err = param.getRandomQuotaSatisfiedChannel(routingCtx, param.TokenGroup, param.GetRetry())
 		if err != nil {
 			return nil, param.TokenGroup, err
 		}

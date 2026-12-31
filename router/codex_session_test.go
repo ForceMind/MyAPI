@@ -1,8 +1,11 @@
 package router
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"gorm.io/gorm"
 )
 
 func TestCodexChatSessionNeverReplaysRefusals(t *testing.T) {
@@ -215,9 +219,72 @@ func TestCodexChatSessionKeepsIdentityAcrossShorterHistoryAndCacheMiss(t *testin
 	}
 }
 
-func TestCodexSessionHeadersRejectionMetadata(t *testing.T) {
-	t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
-	f := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
+func TestAssignedAccessRoutingStopsBeforeDispatchAndBilling(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, failure string
+		status              int
+	}{
+		{"client canceled during policy read", "/v1/chat/completions", "request_canceled", 499},
+		{"policy query failed", "/v1/responses", "policy_read_failed", http.StatusServiceUnavailable},
+		{"only database operation canceled", "/v1/chat/completions", "policy_read_failed", http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
+			logs := captureDistributorErrors(t)
+			var before model.Token
+			require.NoError(t, model.DB.Where("key = ?", f.tokenKey).Take(&before).Error)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			reads := 0
+			require.NoError(t, model.DB.Callback().Query().Before("gorm:query").Register("test:policy_read", func(tx *gorm.DB) {
+				if _, ok := tx.Statement.Dest.(*[]model.AssignedAccessPolicy); !ok {
+					return
+				}
+				reads++
+				switch tc.name {
+				case "client canceled during policy read":
+					cancel()
+				case "policy query failed":
+					tx.AddError(errors.New("private-database-diagnostic"))
+				default:
+					tx.AddError(context.Canceled)
+				}
+			}))
+			body := fmt.Sprintf(`{"model":%q,"input":"private-input","messages":[{"role":"user","content":"private-input"}]}`, codexTwinModel)
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(body)).WithContext(ctx)
+			req.Header.Set("Authorization", "Bearer sk-"+f.tokenKey)
+			req.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			f.engine.ServeHTTP(response, req)
+			require.Equal(t, 1, reads)
+			require.Equal(t, tc.status, response.Code)
+			code := "query_data_error"
+			if tc.status == 499 {
+				code = "request_canceled"
+				require.Empty(t, response.Body.String())
+			} else {
+				require.Equal(t, code, gjson.Get(response.Body.String(), "error.code").String())
+			}
+			metadata := logs()
+			require.Contains(t, metadata, fmt.Sprintf("type=distributor.%s code=%s status=%d", tc.failure, code, tc.status))
+			for _, secret := range []string{"private-database-diagnostic", "private-input", f.tokenKey, "model_not_found"} {
+				require.NotContains(t, response.Body.String()+metadata, secret)
+			}
+			require.Zero(t, f.calls.Load())
+			require.Zero(t, f.external.Load())
+			var after model.Token
+			require.NoError(t, model.DB.First(&after, before.Id).Error)
+			require.Equal(t, before.RemainQuota, after.RemainQuota)
+			require.Equal(t, before.UsedQuota, after.UsedQuota)
+			var count int64
+			require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("type = ?", model.LogTypeConsume).Count(&count).Error)
+			require.Zero(t, count)
+		})
+	}
+}
+
+func captureDistributorErrors(t *testing.T) func() string {
+	t.Helper()
 	file, err := os.CreateTemp(t.TempDir(), "routing")
 	require.NoError(t, err)
 	common.LogWriterMu.Lock()
@@ -230,7 +297,17 @@ func TestCodexSessionHeadersRejectionMetadata(t *testing.T) {
 		common.LogWriterMu.Unlock()
 		require.NoError(t, file.Close())
 	})
+	return func() string {
+		data, err := os.ReadFile(file.Name())
+		require.NoError(t, err)
+		return string(data)
+	}
+}
 
+func TestCodexSessionHeadersRejectionMetadata(t *testing.T) {
+	t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
+	f := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
+	readLogs := captureDistributorErrors(t)
 	for _, raw := range []string{`"private-owner"`, `{"id":"private-owner"}`} {
 		body := fmt.Sprintf(`{"model":%q,"input":"private-input","previous_response_id":%s,"stream":true}`, codexTwinModel, raw)
 		response := f.request(t, "/v1/responses", []byte(body), false)
@@ -240,13 +317,12 @@ func TestCodexSessionHeadersRejectionMetadata(t *testing.T) {
 	}
 	require.Zero(t, f.calls.Load())
 	require.Zero(t, f.external.Load())
-	logs, err := os.ReadFile(file.Name())
-	require.NoError(t, err)
+	logs := readLogs()
 	for _, reason := range []string{"session_owner_unavailable", "session_invalid_input"} {
-		require.Equal(t, 1, strings.Count(string(logs), "type=distributor."+reason+" code=get_channel_failed status=503"))
+		require.Equal(t, 1, strings.Count(logs, "type=distributor."+reason+" code=get_channel_failed status=503"))
 	}
 	for _, secret := range []string{"private-owner", "private-input", f.tokenKey} {
-		require.NotContains(t, string(logs), secret)
+		require.NotContains(t, logs, secret)
 	}
 }
 
@@ -279,6 +355,7 @@ func TestCodexSessionHeadersLegacyMessageHistory(t *testing.T) {
 }
 
 func TestCodexSessionHeadersDispatchLogs(t *testing.T) {
+	t.Setenv("MYAPI_CHAT_FIRST_OUTPUT_TIMING_ENABLED", "false")
 	for _, tc := range []struct {
 		name, enabled, binding string
 		refused                bool
@@ -318,6 +395,11 @@ func TestCodexSessionHeadersDispatchLogs(t *testing.T) {
 				}
 			}
 			require.Len(t, ends, 1)
+			timing := ends[0].Get("dispatch_timing")
+			for _, field := range []string{"body_read_and_store_ms", "routing_ms"} {
+				require.Equal(t, gjson.Number, timing.Get(field).Type)
+				require.GreaterOrEqual(t, timing.Get(field).Int(), int64(0))
+			}
 			dispatch := ends[0].Get("model_audit.codex")
 			decision := ends[0].Get("model_audit.route")
 			if tc.refused {
@@ -325,6 +407,8 @@ func TestCodexSessionHeadersDispatchLogs(t *testing.T) {
 				require.Zero(t, f.calls.Load())
 				require.False(t, dispatch.Exists())
 				require.False(t, decision.Exists())
+				require.False(t, timing.Get("first_generation_http_ms").Exists())
+				require.False(t, timing.Get("first_generation_headers_received").Exists())
 				return
 			}
 			require.Equal(t, "weighted", decision.Get("kind").String())
@@ -345,6 +429,9 @@ func TestCodexSessionHeadersDispatchLogs(t *testing.T) {
 			require.NoError(t, model.LOG_DB.Where("type = ? AND request_id = ?", model.LogTypeConsume, ends[0].Get("request_id").String()).First(&log).Error)
 			require.JSONEq(t, want, gjson.Get(log.Other, "admin_info.model_audit.codex").Raw)
 			require.JSONEq(t, decision.Raw, gjson.Get(log.Other, "admin_info.model_audit.route").Raw)
+			require.Equal(t, gjson.Number, timing.Get("first_generation_http_ms").Type)
+			require.True(t, timing.Get("first_generation_headers_received").Bool())
+			require.JSONEq(t, timing.Raw, gjson.Get(log.Other, "admin_info.dispatch_timing").Raw)
 		})
 	}
 }

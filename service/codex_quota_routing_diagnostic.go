@@ -38,6 +38,7 @@ type CodexQuotaRoutingDiagnostic struct {
 	AsOf           int64                     `json:"-"`
 	Keys           []CodexQuotaKeyDiagnostic `json:"-"`
 	excluded       map[int]bool
+	shareBlocked   bool
 }
 
 func (CodexQuotaRoutingDiagnostic) String() string {
@@ -226,6 +227,7 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 					return nil, err
 				}
 				if !eligible || err != nil {
+					diagnostic.shareBlocked = true
 					state.Blocked, state.ReasonCode, state.Source = true, "subscription_share_not_eligible", "subscription_share"
 					if err != nil {
 						_, state.ReasonCode, _ = SubscriptionShareErrorDetails(err)

@@ -119,6 +119,9 @@ func ObserveResponseModel(c *gin.Context, name, event string) {
 }
 
 func AppendModelAudit(c *gin.Context, admin map[string]any) {
+	if timing := DispatchTimingSnapshot(c); timing != nil {
+		admin["dispatch_timing"] = timing
+	}
 	if a := ModelAuditSnapshot(c); a != nil {
 		admin["model_audit"] = a
 	}

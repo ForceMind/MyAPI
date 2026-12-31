@@ -33,7 +33,7 @@ func SetUpLogger(server *gin.Engine) {
 		if webhookPath, ok := param.Keys[paymentWebhookLogPathKey].(string); ok {
 			path = webhookPath
 		}
-		return fmt.Sprintf("[GIN] %s | %s | %s | %3d | %13v | %15s | %7s %s\n",
+		return fmt.Sprintf("[GIN] %s | %s | %s | %3d | %13v | %15s | %7s %s%s\n",
 			param.TimeStamp.Format("2006/01/02 - 15:04:05"),
 			tag,
 			requestID,
@@ -42,6 +42,7 @@ func SetUpLogger(server *gin.Engine) {
 			param.ClientIP,
 			param.Method,
 			path,
+			common.DispatchAccessLogFields(param.Keys),
 		)
 	})
 	server.Use(func(c *gin.Context) {

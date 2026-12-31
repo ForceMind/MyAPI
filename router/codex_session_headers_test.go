@@ -21,6 +21,7 @@ import (
 	"github.com/ForceMind/MyAPI/i18n"
 	"github.com/ForceMind/MyAPI/middleware"
 	"github.com/ForceMind/MyAPI/model"
+	"github.com/ForceMind/MyAPI/relay/helper"
 	"github.com/ForceMind/MyAPI/relaykit/dto"
 	"github.com/ForceMind/MyAPI/relaykit/types"
 	"github.com/ForceMind/MyAPI/service"
@@ -422,7 +423,7 @@ func newCodexSessionHeadersFixtureWithDB(t *testing.T, setupDB func(*testing.T),
 		common.SetContextKey(c, constant.ContextKeyAuditLogged, true)
 		c.Next()
 	})
-	engine.Use(middleware.FullContentLogger())
+	engine.Use(helper.ChatFirstOutputTiming, middleware.FullContentLogger())
 	afterSelection := func(c *gin.Context) {
 		if fixture.afterSelection != nil {
 			fixture.afterSelection(c)

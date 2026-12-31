@@ -111,6 +111,49 @@ func TestCodexQuotaAdministratorDiagnosticCanProbeExhaustedAccount(t *testing.T)
 	assert.Equal(t, channel.Key, selected)
 }
 
+func TestDistributorExpiredRequestNeverReachesSelection(t *testing.T) {
+	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(1, 0))
+	defer cancel()
+	application := gin.New()
+	application.POST("/v1/responses", Distribute(), func(c *gin.Context) {
+		t.Fatal("expired request reached relay")
+	})
+	request := httptest.NewRequest(http.MethodPost, "/v1/responses", nil).WithContext(ctx)
+	response := httptest.NewRecorder()
+	application.ServeHTTP(response, request)
+	require.Equal(t, http.StatusRequestTimeout, response.Code)
+	require.Empty(t, response.Body.String())
+}
+
+func TestCodexQuotaDistributorSeparatesUnavailableAccountFromAbsentRoute(t *testing.T) {
+	db, channel := setupCodexQuotaMiddlewareTest(t)
+	require.NoError(t, db.Create(&model.Ability{
+		Group: "default", Model: channel.Models, ChannelId: channel.Id, Enabled: true, Weight: 1,
+	}).Error)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+		c.Next()
+	}, Distribute())
+	router.POST("/v1/responses", func(c *gin.Context) {
+		t.Fatal("rejected selection reached the relay")
+	})
+	for _, tc := range []struct {
+		model, code string
+	}{
+		{"absent-model", "model_not_found"},
+		{channel.Models, "get_channel_failed"},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(fmt.Sprintf(`{"model":%q,"input":"test"}`, tc.model)))
+		req.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		require.Equal(t, http.StatusServiceUnavailable, response.Code)
+		require.Contains(t, response.Body.String(), `"code":"`+tc.code+`"`)
+		require.NotContains(t, response.Body.String(), "fixture-account")
+	}
+}
+
 func TestCodexQuotaDistributorRejectsPinnedExhaustedChannelBeforeHandler(t *testing.T) {
 	_, channel := setupCodexQuotaMiddlewareTest(t)
 	gin.SetMode(gin.TestMode)
