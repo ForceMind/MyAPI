@@ -115,6 +115,11 @@ func codexTwinAddAccount(t *testing.T, fixture *codexSessionHeadersFixture, poll
 
 func codexTwinRequest(t *testing.T, fixture *codexSessionHeadersFixture, body []byte, wantStatus, wantSends int, withSession bool) ([]codexTwinSend, *httptest.ResponseRecorder, string) {
 	t.Helper()
+	return codexTwinRequestWithScope(t, fixture, body, wantStatus, wantSends, withSession, "")
+}
+
+func codexTwinRequestWithScope(t *testing.T, fixture *codexSessionHeadersFixture, body []byte, wantStatus, wantSends int, withSession bool, scopedAccount string) ([]codexTwinSend, *httptest.ResponseRecorder, string) {
+	t.Helper()
 	before := fixture.calls.Load()
 	response := fixture.request(t, "/v1/chat/completions", body, withSession)
 	require.Equal(t, wantStatus, response.Code)
@@ -137,7 +142,17 @@ func codexTwinRequest(t *testing.T, fixture *codexSessionHeadersFixture, body []
 			t.Fatal("unexpected fake upstream account")
 		}
 		sends[i].Session = headers.Get("Session_id")
-		if withSession {
+		if scopedAccount != "" {
+			require.Equal(t, scopedAccount, sends[i].Account)
+			require.NotEmpty(t, sends[i].Session)
+			require.NotEqual(t, "client-session", sends[i].Session)
+			require.Equal(t, sends[i].Session, headers.Get("Thread_id"))
+			if scopedAccount == "B" {
+				require.Empty(t, headers.Get("X-Codex-Turn-State"))
+			} else {
+				require.Equal(t, "client-turn-state", headers.Get("X-Codex-Turn-State"))
+			}
+		} else if withSession {
 			require.Equal(t, "client-thread", headers.Get("Thread_id"))
 			require.Equal(t, "client-turn-state", headers.Get("X-Codex-Turn-State"))
 		} else {
@@ -343,8 +358,7 @@ func TestCodexChatTwoAccountReserveBeforeSend(t *testing.T) {
 				}))
 			}
 			record(99, "at-limit")
-			first, _, id := codexTwinRequest(t, f, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, true)
-			require.Equal(t, "A", first[0].Account)
+			first, _, id := codexTwinRequestWithScope(t, f, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, true, "A")
 			codexTwinConsumeLog(t, id, before.Id, f.channelID, 5000)
 			if late {
 				f.afterSelection = func(c *gin.Context) {
@@ -355,8 +369,9 @@ func TestCodexChatTwoAccountReserveBeforeSend(t *testing.T) {
 			} else {
 				record(99.5, "below")
 			}
-			next, _, nextID := codexTwinRequest(t, f, codexTwinChatBody(codexTwinModel, codexTwinContinued), http.StatusOK, 1, true)
-			require.Equal(t, "B", next[0].Account)
+			next, _, nextID := codexTwinRequestWithScope(t, f, codexTwinChatBody(codexTwinModel, codexTwinContinued), http.StatusOK, 1, true, "B")
+			require.NotEqual(t, first[0].Session, next[0].Session)
+			require.NotEmpty(t, first[0].CacheKey)
 			require.NotEmpty(t, next[0].CacheKey)
 			require.NotEqual(t, first[0].CacheKey, next[0].CacheKey)
 			codexTwinConsumeLog(t, nextID, before.Id, backupID, 5000)
