@@ -355,7 +355,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.LastError = newAPIError
 		if newAPIError.GetErrorType() == types.ErrorTypeMyAPIError && newAPIError.GetErrorCode() == types.ErrorCode("relay_eligibility_changed") &&
 			failover.ReselectExhaustedCodexAccount(c) {
-			failover.FinishAttempt(c, "quota_exhausted_before_send", newAPIError.StatusCode, true)
+			outcome := "quota_exhausted_before_send"
+			if failover.BelowReserve {
+				outcome = "quota_below_reserve_before_send"
+			}
+			failover.FinishAttempt(c, outcome, newAPIError.StatusCode, true)
 			if retryParam.TokenGroup == "auto" {
 				retryParam.TokenGroup = common.GetContextKeyString(c, constant.ContextKeyAutoGroup)
 			}
@@ -469,7 +473,9 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 	}
 	if channel == nil {
 		if info.LastError != nil && info.LastError.GetErrorCode() == types.ErrorCode("relay_eligibility_changed") {
-			// The only re-selection after this guard is confirmed unsent exhaustion.
+			if state := service.RelayFailoverFromContext(c.Request.Context()); state != nil && state.BelowReserve {
+				return nil, types.NewErrorWithStatusCode(errors.New(common.TranslateMessage(c, i18n.MsgAccountThresholdUnavailable)), types.ErrorCode(service.CodexRouteKeyLowRemaining), http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
+			}
 			return nil, types.NewErrorWithStatusCode(errors.New(common.TranslateMessage(c, i18n.MsgCodexQuotaExhausted)), types.ErrorCode(service.CodexRouteKeyQuotaExhausted), http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
 		}
 		return nil, types.NewError(fmt.Errorf("分组 %s 下模型 %s 的可用渠道不存在（retry）", selectGroup, info.OriginModelName), types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())

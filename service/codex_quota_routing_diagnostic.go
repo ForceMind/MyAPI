@@ -15,6 +15,7 @@ import (
 const (
 	CodexRouteKeyEligible           = "eligible"
 	CodexRouteKeyQuotaExhausted     = "quota_exhausted"
+	CodexRouteKeyLowRemaining       = "quota_below_reserve"
 	CodexRouteKeyCredentialInvalid  = "credential_invalid"
 	CodexRouteKeyCredentialDisabled = "credential_disabled"
 )
@@ -203,6 +204,9 @@ func inspectCodexQuotaRouting(ctx context.Context, channel *model.Channel, inclu
 						Blocked: true, ReasonCode: "codex_migration_paused", Source: "codex_migration",
 					}
 				}
+			}
+			if state.BelowReserve && !state.Blocked {
+				state.Blocked, state.ReasonCode = true, CodexRouteKeyLowRemaining
 			}
 			if thresholdActive && !state.Blocked {
 				checked, err := model.ReadCodexAccountThresholdState(ctx, readDB, subjectRef, legacyRef, routingNow, threshold)

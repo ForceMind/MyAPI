@@ -321,6 +321,52 @@ func exhaustCodexTwinAfterSelection(t *testing.T, f *codexSessionHeadersFixture)
 	}
 }
 
+func TestCodexChatTwoAccountReserveBeforeSend(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprintf("after_selection_%t", late), func(t *testing.T) {
+			t.Setenv("MYAPI_CODEX_SESSION_AFFINITY_ENABLED", "true")
+			t.Setenv("MYAPI_CODEX_CHAT_ACCOUNT_AFFINITY_ENABLED", "true")
+			f := newCodexTwinFixture(t, codexTwinModel, codexTwinCachedDetails, 0, false)
+			backupID := codexTwinAddAccount(t, f, false)
+			common.RetryTimes = 1
+			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-6.1-sol":0.01}`))
+			var before model.Token
+			require.NoError(t, model.DB.Where("key = ?", f.tokenKey).First(&before).Error)
+			record := func(used float64, sample string) {
+				now, total := time.Now().Unix(), 100.0
+				require.NoError(t, model.RecordChannelQuotaSnapshot(&model.ChannelQuotaSnapshot{
+					ChannelId: f.channelID, AccountRef: model.ChannelQuotaAccountRef("codex", codexTwinAccountA),
+					ObservedAt: now, ResetAt: now + 3600, WindowSeconds: 604800,
+					MetricType: "codex_rate_limit", WindowType: "weekly", Source: "codex_wham_usage_secondary",
+					Status: "success", Unit: "percent", Available: 100 - used, Used: &used, Total: &total,
+					SampleID: sample, CodexThresholdQualified: true,
+				}))
+			}
+			record(99, "at-limit")
+			first, _, id := codexTwinRequest(t, f, codexTwinChatBody(codexTwinModel, codexTwinFirstMessages), http.StatusOK, 1, true)
+			require.Equal(t, "A", first[0].Account)
+			codexTwinConsumeLog(t, id, before.Id, f.channelID, 5000)
+			if late {
+				f.afterSelection = func(c *gin.Context) {
+					f.afterSelection = nil
+					require.Equal(t, f.channelID, c.GetInt("channel_id"))
+					record(99.5, "below")
+				}
+			} else {
+				record(99.5, "below")
+			}
+			next, _, nextID := codexTwinRequest(t, f, codexTwinChatBody(codexTwinModel, codexTwinContinued), http.StatusOK, 1, true)
+			require.Equal(t, "B", next[0].Account)
+			require.NotEmpty(t, next[0].CacheKey)
+			require.NotEqual(t, first[0].CacheKey, next[0].CacheKey)
+			codexTwinConsumeLog(t, nextID, before.Id, backupID, 5000)
+			var after model.Token
+			require.NoError(t, model.DB.First(&after, before.Id).Error)
+			require.EqualValues(t, 10000, before.RemainQuota-after.RemainQuota)
+		})
+	}
+}
+
 func TestCodexChatTwoAccountFailoverAccounting(t *testing.T) {
 	for _, test := range []struct {
 		name          string

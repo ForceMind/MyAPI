@@ -2,6 +2,7 @@ package common
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -60,6 +61,8 @@ type ChatDispatchTiming struct {
 	lastStage           ChatDispatchStage
 	bodyReadStartedAt   time.Time
 	bodyReadFinishedAt  time.Time
+	bodyReadTime        time.Duration
+	bodyStorage         string
 	routingFinishedAt   time.Time
 	firstHTTPStartedAt  time.Time
 	firstHTTPReturnedAt time.Time
@@ -108,10 +111,26 @@ func FinishChatRouting(c *gin.Context) {
 // DispatchDurations keeps a measured sub-millisecond stage distinct from one
 // that never ran. The HTTP duration ends at headers or a transport error.
 type DispatchDurations struct {
+	ReaderMS           *int64 `json:"body_reader_ms,omitempty"`
+	Storage            string `json:"body_storage,omitempty"`
 	BodyReadAndStoreMS *int64 `json:"body_read_and_store_ms,omitempty"`
 	RoutingMS          *int64 `json:"routing_ms,omitempty"`
 	GenerationHTTPMS   *int64 `json:"first_generation_http_ms,omitempty"`
 	ReceivedHeaders    *bool  `json:"first_generation_headers_received,omitempty"`
+}
+
+// Measure time inside the original reader, including network waits and any
+// decompression. The remaining time includes allocation, copying and storage.
+type timedBodyReader struct {
+	source io.Reader
+	timing *ChatDispatchTiming
+}
+
+func (r timedBodyReader) Read(p []byte) (int, error) {
+	start := time.Now()
+	n, err := r.source.Read(p)
+	r.timing.bodyReadTime += time.Since(start)
+	return n, err
 }
 
 func DispatchTimingSnapshot(c *gin.Context) *DispatchDurations {
@@ -125,6 +144,10 @@ func (t *ChatDispatchTiming) durations() *DispatchDurations {
 	var d DispatchDurations
 	if !t.bodyReadFinishedAt.IsZero() {
 		d.BodyReadAndStoreMS = GetPointer(t.bodyReadFinishedAt.Sub(t.bodyReadStartedAt).Milliseconds())
+		if t.bodyStorage != "" {
+			d.ReaderMS = GetPointer(t.bodyReadTime.Milliseconds())
+			d.Storage = t.bodyStorage
+		}
 	}
 	if !t.routingFinishedAt.IsZero() {
 		d.RoutingMS = GetPointer(t.routingFinishedAt.Sub(t.starts[ChatDispatchRouting]).Milliseconds())
@@ -149,6 +172,9 @@ func DispatchAccessLogFields(keys map[string]any) string {
 	fields.WriteString(" |")
 	if d.BodyReadAndStoreMS != nil {
 		fmt.Fprintf(&fields, " body_read_and_store_ms=%d", *d.BodyReadAndStoreMS)
+		if d.ReaderMS != nil {
+			fmt.Fprintf(&fields, " body_reader_ms=%d body_storage=%s", *d.ReaderMS, d.Storage)
+		}
 	}
 	if d.RoutingMS != nil {
 		fmt.Fprintf(&fields, " routing_ms=%d", *d.RoutingMS)

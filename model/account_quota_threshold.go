@@ -26,6 +26,19 @@ type AccountQuotaThresholdState struct {
 	ResetAt    int64
 }
 
+// Key policies exclude equality. The automatic reserve only excludes lower
+// values. Compare the provider percentage before binary subtraction.
+func compareAccountRemaining(used float64, minimumBPS int) int {
+	minimum := decimal.NewFromInt(int64(minimumBPS)).Shift(-2)
+	return decimal.NewFromInt(100).Sub(decimal.NewFromFloat(used)).Cmp(minimum)
+}
+
+func validAccountWindowPercent(row ChannelQuotaSnapshot) bool {
+	return row.Status == "success" && (row.Source == codexQuotaWindowPrimarySource || row.Source == codexQuotaWindowSecondarySource) &&
+		row.Unit == "percent" && row.Currency == "" && row.Total != nil && *row.Total == 100 &&
+		row.Used != nil && *row.Used >= 0 && *row.Used <= 100 && math.Abs(row.Available-(100-*row.Used)) <= 1e-9
+}
+
 // Uses the same opaque provider-account identity as exact-429 routing, but
 // never falls back from a failed/incomplete new batch to older success.
 func ReadCodexAccountThresholdState(ctx context.Context, db *gorm.DB, subjectRef, legacyAccountRef string, now int64, policy common.AccountQuotaThreshold) (AccountQuotaThresholdState, error) {
@@ -76,7 +89,6 @@ func ReadCodexAccountThresholdState(ctx context.Context, db *gorm.DB, subjectRef
 		return state, nil
 	}
 	active := map[string]bool{}
-	minimum := decimal.NewFromInt(int64(policy.MinimumRemainingBPS)).Shift(-2)
 	for _, row := range batch {
 		if !row.CodexThresholdQualified {
 			return state, nil
@@ -84,7 +96,7 @@ func ReadCodexAccountThresholdState(ctx context.Context, db *gorm.DB, subjectRef
 		if row.Status == "unsupported" && row.ErrorCode == "window_absent" {
 			continue
 		}
-		if row.Status != "success" || (row.Source != codexQuotaWindowPrimarySource && row.Source != codexQuotaWindowSecondarySource) || active[row.Source] || row.Unit != "percent" || row.Currency != "" || row.Total == nil || *row.Total != 100 || row.Used == nil || math.IsNaN(*row.Used) || math.IsInf(*row.Used, 0) || *row.Used < 0 || *row.Used > 100 || math.IsNaN(row.Available) || math.IsInf(row.Available, 0) || math.Abs(row.Available-(100-*row.Used)) > 1e-9 {
+		if active[row.Source] || !validAccountWindowPercent(row) {
 			return state, nil
 		}
 		if row.WindowSeconds <= 0 || row.WindowType == "" || row.WindowType == "none" || row.WindowType == "unknown" || row.ResetAt <= now || row.ResetAt <= row.ObservedAt || row.ResetAt-row.ObservedAt > row.WindowSeconds {
@@ -97,7 +109,7 @@ func ReadCodexAccountThresholdState(ctx context.Context, db *gorm.DB, subjectRef
 		}
 		// Avoid binary subtraction turning a reported 99.99% used into slightly
 		// more than 0.01% remaining and admitting a boundary request.
-		if decimal.NewFromInt(100).Sub(decimal.NewFromFloat(*row.Used)).LessThanOrEqual(minimum) {
+		if compareAccountRemaining(*row.Used, policy.MinimumRemainingBPS) <= 0 {
 			state.Reason = "threshold_reached"
 			return state, nil
 		}

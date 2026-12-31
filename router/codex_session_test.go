@@ -396,6 +396,9 @@ func TestCodexSessionHeadersDispatchLogs(t *testing.T) {
 			}
 			require.Len(t, ends, 1)
 			timing := ends[0].Get("dispatch_timing")
+			require.Equal(t, "memory", timing.Get("body_storage").String())
+			require.Equal(t, gjson.Number, timing.Get("body_reader_ms").Type)
+			require.LessOrEqual(t, timing.Get("body_reader_ms").Int(), timing.Get("body_read_and_store_ms").Int())
 			for _, field := range []string{"body_read_and_store_ms", "routing_ms"} {
 				require.Equal(t, gjson.Number, timing.Get(field).Type)
 				require.GreaterOrEqual(t, timing.Get(field).Int(), int64(0))

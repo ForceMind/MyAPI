@@ -26,6 +26,7 @@ type RelayFailover struct {
 	ResponseRefused  bool
 	DispatchPossible bool
 	exhaustedAccount string
+	BelowReserve     bool `json:"-"`
 }
 
 type RelayAttempt struct {

@@ -264,8 +264,11 @@ func ValidateRelayFailoverDispatch(c *gin.Context, info *relaycommon.RelayInfo) 
 		if channel.Type == constant.ChannelTypeCodex && !info.StrictTokenBudget && len(state.Attempts) == 1 &&
 			!state.DispatchPossible && !state.ResponseRefused && !UpstreamAcceptanceModeEnabled() {
 			identity := RelayAccountIdentity(channel, info.ApiKey)
-			if identity != "" && codexBoundQuotaExhausted(ctx, channel, identity) {
-				state.exhaustedAccount = identity
+			if identity != "" {
+				if reason := codexAccountSwitchReason(ctx, channel, identity); reason != "" {
+					state.exhaustedAccount = identity
+					state.BelowReserve = reason == CodexRouteKeyLowRemaining
+				}
 			}
 		}
 		return ErrRelayEligibilityChanged

@@ -168,7 +168,7 @@ func SelectCodexSession(c *gin.Context, fallback *model.Channel, group, name str
 		return nil, "session_channel_conflict"
 	}
 	ctx := c.Request.Context()
-	if !route.continuation && codexBoundQuotaExhausted(ctx, channel, binding.Identity) {
+	if !route.continuation && codexAccountSwitchReason(ctx, channel, binding.Identity) != "" {
 		route.switching = true
 		return fallback, ""
 	}
@@ -187,21 +187,22 @@ func SelectCodexSession(c *gin.Context, fallback *model.Channel, group, name str
 	return channel, ""
 }
 
-func codexBoundQuotaExhausted(ctx context.Context, channel *model.Channel, identity string) bool {
+func codexAccountSwitchReason(ctx context.Context, channel *model.Channel, identity string) string {
 	diag, err := InspectCodexQuotaRouting(ctx, channel)
 	if err != nil {
-		return false
+		return ""
 	}
 	keys := []string{channel.Key}
 	if channel.ChannelInfo.IsMultiKey {
 		keys = channel.GetKeys()
 	}
 	for _, item := range diag.Keys {
-		if item.ReasonCode == CodexRouteKeyQuotaExhausted && item.Index >= 0 && item.Index < len(keys) && RelayAccountIdentity(channel, keys[item.Index]) == identity {
-			return true
+		if (item.ReasonCode == CodexRouteKeyQuotaExhausted || item.ReasonCode == CodexRouteKeyLowRemaining) &&
+			item.Index >= 0 && item.Index < len(keys) && RelayAccountIdentity(channel, keys[item.Index]) == identity {
+			return item.ReasonCode
 		}
 	}
-	return false
+	return ""
 }
 
 // Prevent two concurrent first requests from sending to different accounts.

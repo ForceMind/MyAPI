@@ -44,7 +44,8 @@ func ObserveChannelDispatch(c *gin.Context, info *relaycommon.RelayInfo) {
 	if info.RetryIndex == 1 && c.Request != nil {
 		state := RelayFailoverFromContext(c.Request.Context())
 		switchedBeforeSend = state != nil && len(state.Attempts) == 2 &&
-			state.Attempts[0].Outcome == "quota_exhausted_before_send" && state.Attempts[1].ChannelID == id
+			(state.Attempts[0].Outcome == "quota_exhausted_before_send" || state.Attempts[0].Outcome == "quota_below_reserve_before_send") &&
+			state.Attempts[1].ChannelID == id
 	}
 	switch {
 	case specified == strconv.Itoa(id):

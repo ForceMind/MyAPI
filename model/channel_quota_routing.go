@@ -18,6 +18,8 @@ const (
 var ErrCodexQuotaRouteIdentity = errors.New("Codex quota routing identity is unavailable")
 
 type CodexQuotaRouteState struct {
+	BelowReserve bool
+
 	ReasonCode string
 	Blocked    bool
 	ResetAt    int64
@@ -157,9 +159,19 @@ func ReadCodexQuotaRouteState(ctx context.Context, db *gorm.DB, subjectRef, lega
 		return false
 	}
 
-	var blocked CodexQuotaRouteState
+	var blocked, reserve CodexQuotaRouteState
 	for _, snapshot := range observedWindows {
 		if snapshot.Available > 0 {
+			// Reuse the indexed observations. A low positive value is a
+			// routing preference, never a 429 hold or migration evidence.
+			if snapshot.CodexThresholdQualified && snapshot.SampleID != "" &&
+				(snapshot.WindowSeconds == 5*3600 || snapshot.WindowSeconds == 7*86400) &&
+				snapshot.ObservedAt > 0 && snapshot.ObservedAt <= now && now-snapshot.ObservedAt <= 300 &&
+				snapshot.ResetAt > now && snapshot.ResetAt-snapshot.ObservedAt <= snapshot.WindowSeconds &&
+				validAccountWindowPercent(snapshot) && *snapshot.Used >= 99 &&
+				compareAccountRemaining(*snapshot.Used, 100) < 0 && !pairedAbsence(snapshot, 0) {
+				reserve = CodexQuotaRouteState{BelowReserve: true, ObservedAt: snapshot.ObservedAt, ResetAt: snapshot.ResetAt, Source: snapshot.Source}
+			}
 			continue
 		}
 		// A reset releases only a zero observation from the preceding window.
@@ -200,7 +212,7 @@ func ReadCodexQuotaRouteState(ctx context.Context, db *gorm.DB, subjectRef, lega
 	marker, found := latest[[2]string{CodexQuotaRouteLimitSource, "error"}]
 	if !found || marker.Status != "error" || marker.ErrorCode != CodexQuotaRouteLimitCode ||
 		marker.ResetAt > 0 && marker.ResetAt <= now && marker.ObservedAt < marker.ResetAt {
-		return CodexQuotaRouteState{}, nil
+		return reserve, nil
 	}
 	// A larger row ID only proves commit order. Every window previously
 	// observed for this account must show fresh positive capacity after the
@@ -216,7 +228,7 @@ func ReadCodexQuotaRouteState(ctx context.Context, db *gorm.DB, subjectRef, lega
 		}
 	}
 	if recovered {
-		return CodexQuotaRouteState{}, nil
+		return reserve, nil
 	}
 	return CodexQuotaRouteState{Blocked: true, ResetAt: marker.ResetAt, ObservedAt: marker.ObservedAt, Source: CodexQuotaRouteLimitSource}, nil
 }

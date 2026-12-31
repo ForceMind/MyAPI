@@ -27,6 +27,50 @@ func recordCodexRouteSnapshot(t *testing.T, db *gorm.DB, snapshot ChannelQuotaSn
 	require.NoError(t, db.Create(&snapshot).Error)
 }
 
+func TestCodexReserveUsesFreshQualifiedWindows(t *testing.T) {
+	db := openQuotaIdentityDB(t)
+	require.NoError(t, db.AutoMigrate(&ChannelQuotaSnapshot{}))
+	for _, tc := range []struct {
+		name      string
+		seconds   int64
+		used      float64
+		now       int64
+		qualified bool
+		want      bool
+	}{
+		{"five-hour", 18000, 99.01, 1001, true, true},
+		{"weekly", 604800, 99.99, 1001, true, true},
+		{"equal", 18000, 99, 1001, true, false},
+		{"above", 604800, 98.99, 1001, true, false},
+		{"other", 3600, 99.5, 1001, true, false},
+		{"stale", 18000, 99.5, 1301, true, false},
+		{"reset", 18000, 99.5, 1200, true, false},
+		{"unqualified", 18000, 99.5, 1001, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ref := ChannelQuotaAccountRef("codex", tc.name)
+			total := 100.0
+			row := ChannelQuotaSnapshot{
+				ChannelId: 1, AccountRef: ref, ObservedAt: 1000, ResetAt: 1500,
+				WindowSeconds: tc.seconds, Source: codexQuotaWindowPrimarySource,
+				Available: 100 - tc.used, Used: &tc.used, Total: &total,
+				SampleID: tc.name, CodexThresholdQualified: tc.qualified,
+			}
+			if tc.name == "reset" {
+				row.ResetAt = tc.now
+			}
+			if tc.seconds == 604800 {
+				row.WindowType, row.Source = "weekly", codexQuotaWindowSecondarySource
+			}
+			recordCodexRouteSnapshot(t, db, row)
+			state, err := ReadCodexQuotaRouteState(context.Background(), db, "", ref, tc.now)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, state.BelowReserve)
+			assert.False(t, state.Blocked)
+		})
+	}
+}
+
 func TestCodexQuotaRoutingExcludesKnownExhaustedAccountUntilReset(t *testing.T) {
 	db := openQuotaIdentityDB(t)
 	require.NoError(t, db.AutoMigrate(&ChannelQuotaSnapshot{}))
