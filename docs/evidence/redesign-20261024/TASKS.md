@@ -6,9 +6,9 @@
 
 范围为 dev `998f131f` 之后的预派发诊断，仅用 GitHub Actions 合成验收。不部署、不改生产、选路权重、权限、重试或账务。
 
-1. 已实现预派发分流。请求上下文已取消时本地记 499，达到请求截止时间记 408。存活请求的策略或选路数据读取失败使用 `query_data_error`，不暴露原始异常。复用本次候选，区分渠道不可用与当前组、模型、路径下没有匹配路由。共享额度拒绝对外仍隐藏账号可见性，访问策略明确拒绝仍为 403。已补合成请求回归，待 Actions。
-2. 已复用 `ChatDispatchTiming` 与请求日志。文本入口的访问日志、完整日志 `response_end.dispatch_timing` 和调用记录 `admin_info.dispatch_timing` 分别记录请求体读取与存储、模型解析后的选路、第一次生成 HTTP 调用到响应头或传输错误的时长。仅在有测量时写入，保留 0 毫秒，不记录内容。HTTP 耗时包含网络开销，不等同于上游处理时间。首响诊断仍需单独启用。
-3. 用 Actions 核对分类与脱敏、时长缺失与零值、发送前终止无扣费、已派发不跨账号重发、结算不重复和原有三库、relaykit 门禁。
+1. 预派发时先看请求上下文。取消记 499，达到请求截止时间记 408。请求仍有效时，策略或路由查询失败返回 `query_data_error`，不暴露原始异常。匹配渠道不可用返回 `get_channel_failed`。当前分组、模型和路径没有匹配的启用路由时保留 `model_not_found`，不推断全局模型是否存在。共享额度拒绝仍对外隐藏，内部标注 `share_not_eligible`。明确的访问拒绝仍为 403。
+2. 复用 `ChatDispatchTiming`，在 Chat、Responses、Responses Compact、Completions 和 Messages 的访问日志、完整日志 `response_end.dispatch_timing` 及调用记录 `admin_info.dispatch_timing` 中使用同一组耗时。`body_read_and_store_ms` 是读取及存储请求体，`routing_ms` 从解析出模型到选路结束，`first_generation_http_ms` 是第一次生成 HTTP 调用到响应头或传输错误的耗时，含网络开销。`first_generation_headers_received` 说明是否收到响应头。保留实测的 0 毫秒，未测阶段省略。计时字段不含正文，首响诊断仍需单独启用。
+3. 固定提交 `acde3362282ed7ddb865a9e499b6b3077514c0dc` 的 [Actions](https://github.com/ForceMind/MyAPI/actions/runs/52926469001) 已通过，12 项成功，10 项按条件跳过。[后端](https://github.com/ForceMind/MyAPI/actions/runs/52926469001/job/163858671947)覆盖请求取消与数据库子查询取消、错误脱敏、无匹配模型与无可用渠道、旧日志缺值、完整日志和管理员调用记录计时一致性。合成请求验证发送前终止无消费、发送后拒绝或断连不换号重发及单次结算。SQLite、MySQL、PostgreSQL 既有回归与 relaykit 独立构建测试通过。[缓存兼容对照](https://github.com/ForceMind/MyAPI/actions/runs/52926468780)和[双端合成回归](https://github.com/ForceMind/MyAPI/actions/runs/52926468775)通过。未执行浏览器或生产验收。
 
 ### 渠道分配统计、请求选路原因与 Codex 续期历史（2026-12-30）
 
